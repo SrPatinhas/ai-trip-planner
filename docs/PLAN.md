@@ -63,6 +63,7 @@ A "Clear my data" button deletes both.
 | LiteAPI for stays | Its sandbox follows the full booking flow | A second provider to maintain |
 | Transport as links | The transfer APIs reviewed mostly need a partner agreement | Not booked inside the app |
 | Agent storage instead of browser only | Scheduled checks need data on the server | Some trip data leaves the browser |
+| Separate demo mode | Anyone can try the flow, and tests can run, without accounts | Stand-ins to maintain for each service |
 | English voice first | Keeps the first version small | Other languages come later |
 
 The interface must label test flights and live prices clearly, because they come from different sources.

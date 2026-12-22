@@ -1,12 +1,110 @@
-import { Agent, type Connection } from "agents";
-import { initialTripState, type TripState } from "./state";
+import { Agent, callable, type Connection } from "agents";
+import { formatDate, formatEuros, plural } from "../domain/format";
+import {
+  type DetailChanges,
+  isComplete,
+  mergeDetails,
+  nextMissing,
+  questionFor,
+} from "../domain/trip";
+import { type Assistant, LlmAssistant } from "./assistant";
+import { DemoAssistant } from "./demo-assistant";
+import {
+  type ChatMessage,
+  initialTripState,
+  MAX_MESSAGE_LENGTH,
+  MAX_MESSAGES,
+  type TripState,
+} from "./state";
 
 /** One agent per browser. It owns the trip and is the only writer of its state. */
 export class TripAgent extends Agent<Env, TripState> {
-  override initialState: TripState = initialTripState;
+  override initialState: TripState = { ...initialTripState, demo: this.env.DEMO === "true" };
+
+  private readonly assistant: Assistant = this.env.AI
+    ? LlmAssistant.onWorkersAI(this.env.AI)
+    : new DemoAssistant();
 
   /** Browsers can read the state but not write it. Every change goes through a method. */
   override validateStateChange(_next: TripState, source: Connection | "server"): void {
     if (source !== "server") throw new Error("The trip can only be changed by the agent");
+  }
+
+  /** Work does not survive a restart, so an agent that just started cannot be busy. */
+  override onStart(): void {
+    if (this.state.busy) this.update({ busy: false });
+  }
+
+  /** Reads a chat message, updates the trip and replies. */
+  @callable()
+  async sendMessage(text: string): Promise<void> {
+    const message = typeof text === "string" ? text.trim() : "";
+    if (!message || message.length > MAX_MESSAGE_LENGTH) throw new Error("Invalid message");
+    if (this.state.busy) throw new Error("Still working on the last message");
+
+    const history = this.state.messages;
+    this.say("user", message);
+    this.update({ busy: true });
+    try {
+      const { changes, answer } = await this.assistant.read(message, {
+        today: this.today(),
+        details: this.state.details,
+        asked: nextMissing(this.state.details),
+        history,
+      });
+      this.applyDetails(changes, answer);
+    } catch (error) {
+      console.error("Could not read a message", error);
+      this.say(
+        "assistant",
+        "Sorry, I couldn't read that just now. Please try again, or fill in the trip details form.",
+      );
+    } finally {
+      this.update({ busy: false });
+    }
+  }
+
+  /** Saves changes made in the trip details form. */
+  @callable()
+  updateDetails(changes: DetailChanges): void {
+    this.applyDetails(changes ?? {}, null);
+  }
+
+  /** Deletes everything this agent has stored. */
+  @callable()
+  async clearData(): Promise<void> {
+    this.setState(this.initialState);
+    // Destroying the agent closes the connection, so reply to the browser first.
+    await this.schedule(1, "deleteEverything");
+  }
+
+  async deleteEverything(): Promise<void> {
+    await this.destroy();
+  }
+
+  private applyDetails(changes: DetailChanges, answer: string | null): void {
+    const { details, problems } = mergeDetails(this.state.details, changes, this.today());
+    this.update({ details });
+    this.say("assistant", [answer, ...problems, this.nextStep()].filter(Boolean).join(" "));
+  }
+
+  /** The planner's next line. Code picks it, so the order of steps never depends on the LLM. */
+  private nextStep(): string {
+    const { details } = this.state;
+    if (!isComplete(details)) return questionFor(nextMissing(details)!);
+    return `Got it: ${details.origin} to ${details.destination}, ${formatDate(details.departOn)} to ${formatDate(details.returnOn)}, ${plural(details.travellers, "traveller")}, up to ${formatEuros(details.budget)}. You can change anything here or in the form.`;
+  }
+
+  private today(): string {
+    return new Date().toISOString().slice(0, 10);
+  }
+
+  private say(role: ChatMessage["role"], text: string): void {
+    const message: ChatMessage = { id: crypto.randomUUID(), role, text };
+    this.update({ messages: [...this.state.messages, message].slice(-MAX_MESSAGES) });
+  }
+
+  private update(changes: Partial<TripState>): void {
+    this.setState({ ...this.state, ...changes });
   }
 }

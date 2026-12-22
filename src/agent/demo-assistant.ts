@@ -1,0 +1,74 @@
+import type { DetailChanges } from "../domain/trip";
+import type { Assistant, Reading, ReadingContext } from "./assistant";
+
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const MONTH = `(${MONTHS.join("|")})[a-z]*`;
+const DATE = new RegExp(
+  `(\\d{4}-\\d{2}-\\d{2})|(\\d{1,2})(?:st|nd|rd|th)?(?: of)? ${MONTH}(?:,? (\\d{4}))?|${MONTH} (\\d{1,2})(?:st|nd|rd|th)?(?:,? (\\d{4}))?`,
+  "gi",
+);
+const NUMBER_WORDS = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
+/** A place name runs until punctuation, a digit or a word that starts the next detail. */
+const PLACE = "([\\p{L}][\\p{L}'. -]*?)(?=\\s+(?:to|from|on|in|for|with|leaving|departing|returning|and|next|by)\\b|\\s*[,.;!?\\d]|\\s*$)";
+
+/**
+ * Reads messages with patterns instead of an LLM, so the app can be tried and
+ * tested without a Cloudflare account. It understands simple sentences only.
+ */
+export class DemoAssistant implements Assistant {
+  async read(message: string, context: ReadingContext): Promise<Reading> {
+    const changes: DetailChanges = {};
+    // "12 to 16 May" becomes "12 May to 16 May".
+    const text = message
+      .trim()
+      .replace(
+        new RegExp(`\\b(\\d{1,2})(?= ?(?:to|-|–) ?\\d{1,2} ${MONTH})`, "gi"),
+        (_match, day, month) => `${day} ${month}`,
+      );
+
+    const from = new RegExp(`\\bfrom ${PLACE}`, "iu").exec(text);
+    const to = new RegExp(`\\b(?:to|visit) ${PLACE}`, "iu").exec(text);
+    const pair = new RegExp(`^(\\p{L}[\\p{L}'. -]*?) to ${PLACE}`, "iu").exec(text);
+    if (from ?? pair) changes.origin = (from ?? pair)![1];
+    if (to) changes.destination = to[1];
+
+    const dates = [...text.matchAll(DATE)].map((match) => toIsoDate(match, context.today));
+    if (dates.length > 1) [changes.departOn, changes.returnOn] = dates;
+    else if (dates.length === 1) {
+      const returning = context.asked === "returnOn" || /\b(return|back)/i.test(text);
+      changes[returning ? "returnOn" : "departOn"] = dates[0];
+    }
+
+    const people = /\b(\d+|one|two|three|four|five|six|seven|eight|nine) (?:people|persons?|adults?|travell?ers?|of us)\b/i.exec(text);
+    if (people) changes.travellers = toNumber(people[1]!);
+    const budget = /€\s?(\d[\d.,]*)|(\d[\d.,]*)\s?(?:€|eur\b|euros?\b)/i.exec(text);
+    if (budget) changes.budget = toNumber(budget[1] ?? budget[2]!);
+
+    if (context.asked && Object.keys(changes).length === 0) {
+      const number = context.asked === "travellers" || context.asked === "budget";
+      if (number && toNumber(text)) changes[context.asked] = toNumber(text);
+      else if ((context.asked === "origin" || context.asked === "destination") && !text.endsWith("?")) {
+        changes[context.asked] = text;
+      }
+    }
+    return { changes, answer: null };
+  }
+}
+
+function toNumber(text: string): number | undefined {
+  const word = NUMBER_WORDS.indexOf(text.toLowerCase());
+  if (word >= 0) return word + 1;
+  const digits = /\d[\d.,]*/.exec(text)?.[0].replace(/[.,](?=\d{3}\b)/g, "").replace(",", ".");
+  return digits ? Number.parseFloat(digits) : undefined;
+}
+
+function toIsoDate(match: RegExpExecArray, today: string): string {
+  if (match[1]) return match[1];
+  const day = (match[2] ?? match[6])!.padStart(2, "0");
+  const month = MONTHS.indexOf((match[3] ?? match[5])!.slice(0, 3).toLowerCase()) + 1;
+  const monthDay = `${String(month).padStart(2, "0")}-${day}`;
+  const year = match[4] ?? match[7];
+  if (year) return `${year}-${monthDay}`;
+  const thisYear = Number(today.slice(0, 4));
+  return `${thisYear}-${monthDay}` > today ? `${thisYear}-${monthDay}` : `${thisYear + 1}-${monthDay}`;
+}

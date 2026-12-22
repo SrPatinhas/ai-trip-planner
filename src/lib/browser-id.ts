@@ -8,3 +8,10 @@ export function getBrowserId(storage: Storage = localStorage): string {
   storage.setItem(KEY, id);
   return id;
 }
+
+/** Deletes everything this app keeps in the browser. */
+export function clearBrowserData(storage: Storage = localStorage): void {
+  for (const key of Object.keys(storage)) {
+    if (key.startsWith("trip-planner:")) storage.removeItem(key);
+  }
+}

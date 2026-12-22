@@ -1,0 +1,81 @@
+import { createAI } from "agents/models/ai-sdk";
+import { generateText, type LanguageModel, Output } from "ai";
+import { z } from "zod";
+import type { DetailChanges, DetailField, TripDetails } from "../domain/trip";
+import { questionFor } from "../domain/trip";
+import { readMessagePrompt } from "./prompts";
+import type { ChatMessage } from "./state";
+
+export interface Reading {
+  changes: DetailChanges;
+  /** A reply to something the user asked, if anything. */
+  answer: string | null;
+}
+
+export interface ReadingContext {
+  today: string;
+  details: TripDetails;
+  /** The detail the planner last asked for. */
+  asked: DetailField | null;
+  /** Earlier messages, oldest first. */
+  history: ChatMessage[];
+}
+
+/** Turns a message into data. The agent decides what to do with it. */
+export interface Assistant {
+  read(message: string, context: ReadingContext): Promise<Reading>;
+}
+
+export const MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+const HISTORY_LENGTH = 6;
+
+const readingSchema = z.object({
+  changes: z.object({
+    origin: z.string().nullable(),
+    destination: z.string().nullable(),
+    departOn: z.string().nullable(),
+    returnOn: z.string().nullable(),
+    travellers: z.number().nullable(),
+    budget: z.number().nullable(),
+  }),
+  answer: z.string().nullable(),
+});
+
+export class LlmAssistant implements Assistant {
+  constructor(private readonly model: LanguageModel) {}
+
+  static onWorkersAI(binding: Ai): LlmAssistant {
+    return new LlmAssistant(createAI({ binding })(MODEL));
+  }
+
+  async read(message: string, context: ReadingContext): Promise<Reading> {
+    const { output } = await generateText({
+      model: this.model,
+      output: Output.object({ schema: readingSchema }),
+      system: readMessagePrompt(
+        context.today,
+        context.details,
+        context.asked && questionFor(context.asked),
+      ),
+      messages: [
+        ...context.history.slice(-HISTORY_LENGTH).map(({ role, text }) => ({ role, content: text })),
+        { role: "user" as const, content: message },
+      ],
+      temperature: 0,
+      maxOutputTokens: 400,
+      maxRetries: 1,
+      timeout: 30_000,
+    });
+    return { changes: output.changes, answer: withoutPrices(output.answer) };
+  }
+}
+
+const PRICE = /[€$£]\s?\d|\d\s?(€|\$|£|eur\b|euros?\b|usd\b|dollars?\b|gbp\b|pounds?\b)/i;
+
+/** The prompt forbids prices, but a prompt is not a guarantee. */
+export function withoutPrices(answer: string | null): string | null {
+  if (!answer?.trim()) return null;
+  return PRICE.test(answer)
+    ? "I can only quote prices from a real search, so I'd rather not guess."
+    : answer.trim();
+}

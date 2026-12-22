@@ -1,13 +1,21 @@
 import { bindings, defineConfig, exports } from "cf/config";
 import * as entrypoint from "./src/server.ts" with { type: "cf-worker" };
 
-export default defineConfig({
+/**
+ * The "demo" and "test" modes run without any account: a pattern matcher
+ * stands in for the LLM, and the app says that its data is invented.
+ */
+const usesFakes = (mode: string | undefined) => mode === "demo" || mode === "test";
+
+export default defineConfig((ctx) => ({
   worker: {
     name: "ai-trip-planner",
     compatibilityDate: "2026-12-01",
     compatibilityFlags: ["nodejs_compat"],
     entrypoint,
     env: {
+      AI: !usesFakes(ctx.mode) && bindings.ai(),
+      DEMO: bindings.text(usesFakes(ctx.mode) ? "true" : "false"),
       TripAgent: bindings.durableObject({
         worker: "ai-trip-planner",
         exportName: "TripAgent",
@@ -17,4 +25,4 @@ export default defineConfig({
       TripAgent: exports.durableObject({ storage: "sqlite" }),
     },
   },
-});
+}));

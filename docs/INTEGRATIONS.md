@@ -13,6 +13,10 @@ What each service does, how to set it up and which variables it needs. Checked o
 | [SerpApi](#5-serpapi-live-flight-prices) | Live prices for price watches | `SERPAPI_API_KEY` | PR 7 | Free for 250 searches a month |
 | [Web Push](#6-browser-notifications) | Price drop notifications | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | PR 7 | Free, no account |
 
+## Without any account
+
+`npm run dev:demo` and the tests use stand-ins for every service, so they need no account and no variables. The page is marked as a demo. Outside demo mode, the app never replaces a missing service with invented data.
+
 ## Where to put the variables
 
 **On your computer**

@@ -1,21 +1,73 @@
 import { useAgent } from "agents/react";
 import { useState } from "react";
-import type { TripAgent } from "../agent/trip-agent";
 import type { TripState } from "../agent/state";
-import { getBrowserId } from "../lib/browser-id";
+import type { TripAgent } from "../agent/trip-agent";
+import { clearBrowserData, getBrowserId } from "../lib/browser-id";
+import { Chat } from "./chat";
+import { DetailsForm } from "./details-form";
 
 export function TripApp() {
   const [browserId] = useState(() => getBrowserId());
-  const [state, setState] = useState<TripState>();
-  useAgent<TripAgent, TripState>({
+  const [trip, setTrip] = useState<TripState>();
+  const [error, setError] = useState<string>();
+  const agent = useAgent<TripAgent, TripState>({
     agent: "TripAgent",
     name: browserId,
-    onStateUpdate: setState,
+    onStateUpdate: setTrip,
   });
 
+  /** Runs an action on the agent and shows a message if it fails. */
+  async function run(action: () => Promise<unknown>): Promise<boolean> {
+    setError(undefined);
+    try {
+      await action();
+      return true;
+    } catch (cause) {
+      console.error(cause);
+      setError("That didn't work. Check your connection and try again.");
+      return false;
+    }
+  }
+
+  async function clearData() {
+    if (await run(() => agent.stub.clearData())) {
+      clearBrowserData();
+      location.reload();
+    }
+  }
+
+  if (!trip) return <p className="loading">Connecting to your trip…</p>;
+
   return (
-    <main>
-      <p role="status">{state ? "Connected to your trip agent." : "Connecting…"}</p>
+    <main className="planner">
+      {trip.demo && (
+        <p className="notice wide">
+          <strong>Demo mode:</strong> everything here is invented, and the chat only understands
+          simple sentences.
+        </p>
+      )}
+      {error && (
+        <p className="error wide" role="alert">
+          {error}
+        </p>
+      )}
+      <Chat
+        messages={trip.messages}
+        busy={trip.busy}
+        onSend={(text) => run(() => agent.stub.sendMessage(text))}
+      />
+      <div className="trip">
+        <DetailsForm
+          // A new key resets the fields when the chat changes the trip.
+          key={JSON.stringify(trip.details)}
+          details={trip.details}
+          disabled={trip.busy}
+          onSave={(changes) => run(() => agent.stub.updateDetails(changes))}
+        />
+        <button type="button" className="quiet" onClick={clearData}>
+          Clear my data
+        </button>
+      </div>
     </main>
   );
 }

@@ -1,5 +1,8 @@
+import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
+import { getAgentByName } from "agents";
 import { describe, expect, it } from "vitest";
+import type { TripAgent } from "../src/agent/trip-agent";
 
 const browserId = "3f0c1b9e-7a52-4c7e-9d0a-1f2e3d4c5b6a";
 
@@ -19,6 +22,10 @@ function waitFor(socket: WebSocket, type: string): Promise<Record<string, unknow
   });
 }
 
+const agentFor = (name: string) => getAgentByName(exports.TripAgent, name);
+const stateOf = (agent: Awaited<ReturnType<typeof agentFor>>) =>
+  runInDurableObject(agent, (instance: TripAgent) => instance.state);
+
 describe("connecting to the trip agent", () => {
   it("sends the trip to a browser with a random ID", async () => {
     const response = await open(browserId, { Origin: "https://trip.test" });
@@ -26,7 +33,7 @@ describe("connecting to the trip agent", () => {
     const socket = response.webSocket!;
     const state = waitFor(socket, "cf_agent_state");
     socket.accept();
-    expect((await state).state).toMatchObject({ version: 1 });
+    expect((await state).state).toMatchObject({ version: 1, demo: true });
   });
 
   it("refuses a guessable name", async () => {
@@ -44,5 +51,41 @@ describe("connecting to the trip agent", () => {
     socket.accept();
     socket.send(JSON.stringify({ type: "cf_agent_state", state: { version: 99 } }));
     expect(await refused).toBeTruthy();
+  });
+});
+
+describe("collecting trip details", () => {
+  it("asks only for what is missing and remembers it after a restart", async () => {
+    const agent = await agentFor(crypto.randomUUID());
+    await agent.sendMessage("from Lisbon to Rome for 2 people");
+    expect((await stateOf(agent)).messages.at(-1)?.text).toBe("What day do you want to leave?");
+
+    await evictDurableObject(agent);
+    const { details, messages, busy } = await stateOf(agent);
+    expect(details).toMatchObject({ origin: "Lisbon", destination: "Rome", travellers: 2 });
+    expect(messages).toHaveLength(3);
+    expect(busy).toBe(false);
+  });
+
+  it("uses the form and the chat for the same trip", async () => {
+    const agent = await agentFor(crypto.randomUUID());
+    await agent.updateDetails({ origin: "Porto", destination: "Paris", travellers: 99 });
+    expect((await stateOf(agent)).messages.at(-1)?.text).toMatch(/1 to 9 travellers.*What day/);
+  });
+
+  it("refuses empty and oversized messages", async () => {
+    const agent = await agentFor(crypto.randomUUID());
+    await runInDurableObject(agent, async (instance: TripAgent) => {
+      await expect(instance.sendMessage("   ")).rejects.toThrow("Invalid message");
+      await expect(instance.sendMessage("a".repeat(1001))).rejects.toThrow("Invalid message");
+    });
+  });
+
+  it("deletes the trip on request", async () => {
+    const agent = await agentFor(crypto.randomUUID());
+    await agent.updateDetails({ origin: "Porto" });
+    await agent.clearData();
+    expect((await stateOf(agent)).details.origin).toBeNull();
+    expect(await runDurableObjectAlarm(agent)).toBe(true);
   });
 });
