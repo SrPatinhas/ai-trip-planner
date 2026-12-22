@@ -1,0 +1,99 @@
+# Project plan
+
+## Goal
+
+A trip planner that a person can talk or type to. It finds the parts of a trip, books them one at a time with approval, and watches prices.
+
+**Not included:** real bookings, real payments, user accounts and an external database.
+
+## User flow
+
+1. **Trip details.** The agent collects origin, destination, dates, number of travellers and budget. It asks only for what is missing.
+2. **Airport transport.** It asks whether transport is needed and from where, then suggests options with links.
+3. **Flights.** It shows outbound and return options with the total price for all travellers.
+4. **Place to stay.** It asks for the type (hotel, apartment or hostel), area and nightly budget, then searches.
+5. **Trip summary.** One screen shows every item and the total. Any item can be swapped.
+6. **Booking.** For each item, the app rechecks the price, asks for approval, then books it.
+7. **Price watch.** The user picks a schedule and target price, and gets a notification when the price drops.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  UI["Browser: React and TanStack Start"] <-->|"chat and voice over WebSocket"| Agent["Trip agent (Durable Object)"]
+  Agent --> AI["Workers AI: LLM, speech to text, text to speech"]
+  Agent --> Search["Duffel, LiteAPI, SerpApi, Web Search"]
+  Agent --> WF["Booking workflow"]
+  WF -->|"waits for approval"| UI
+  WF --> Book["Duffel and LiteAPI sandboxes"]
+  Agent -->|"scheduled price checks"| Search
+  Agent -->|"price dropped"| Push["Browser notification"]
+```
+
+- **One Worker** serves the web app and hosts the agent and workflow.
+- **One agent per browser**, found by a random ID that the browser creates.
+- **Code controls the steps.** The LLM reads the request and writes replies. It does not decide when to book, and it never supplies a price.
+- **Each provider sits behind an interface**, so tests can use fakes.
+
+## Where data is kept
+
+| Data | Place | Reason |
+|---|---|---|
+| Conversation, current trip, options found | Agent storage | Must survive a refresh or restart |
+| Price watches and price history | Agent storage | Checks run while the browser is closed |
+| Random browser ID, preferences | Browser storage | Only this browser needs them |
+| Traveller names, birth dates, contacts | Browser storage | Sent only to book an approved item, and never to the LLM |
+
+A "Clear my data" button deletes both.
+
+## Booking rules
+
+1. Recheck the price immediately before asking for approval.
+2. Approval is a tap on the screen that shows the item and exact price. A spoken "yes" is not enough.
+3. If the price changes after approval, ask again.
+4. A retry must never create a second booking.
+5. If one item fails, stop. Show what is booked, and offer alternatives or cancellation.
+
+## Decisions
+
+| Decision | Reason | Trade-off |
+|---|---|---|
+| Test bookings only | No payment, refund or support risk | Duffel's test flights have invented prices and times |
+| SerpApi for price watches | Test prices cannot be tracked | It scrapes Google Flights, and the free plan has 250 searches a month |
+| LiteAPI for stays | Its sandbox follows the full booking flow | A second provider to maintain |
+| Transport as links | The transfer APIs reviewed mostly need a partner agreement | Not booked inside the app |
+| Agent storage instead of browser only | Scheduled checks need data on the server | Some trip data leaves the browser |
+| English voice first | Keeps the first version small | Other languages come later |
+
+The interface must label test flights and live prices clearly, because they come from different sources.
+
+## Limits
+
+- **Workers AI:** 10,000 free Neurons a day. Live voice uses the most, so calls get a time limit.
+- **SerpApi:** a daily watch uses about 30 searches a month. The demo allows five watches in total, about 150 a month, and leaves the rest for testing.
+- **Public demo:** limits on searches, messages and call time for each visitor.
+
+## Pull requests
+
+Each row is one pull request. Everything up to PR 6 covers the assignment.
+
+| PR | Content | Done when | Accounts needed |
+|---|---|---|---|
+| 1. Project base | TanStack Start app, empty agent, type check, tests and build in GitHub Actions | The app runs locally and checks pass | None |
+| 2. Trip chat | LLM replies, trip details form, memory | A trip survives a refresh | Cloudflare |
+| 3. Flights | Duffel search and result cards | Options match route, dates and travellers | Duffel |
+| 4. Stays and transport | LiteAPI search, transport suggestions, trip summary | A full trip shows one total | LiteAPI, AI Gateway credits |
+| 5. Booking | Workflow, approvals, price changes, failures | Nothing can be booked without approval | Duffel, LiteAPI |
+| 6. Evals and limits | About 10 test trips, usage caps | No invented price and no unapproved booking in any test | None new |
+| 7. Price watch | Schedules, history, notifications | A price drop sends a notification with the tab closed | SerpApi, notification keys |
+| 8. Voice | Call button, live transcript, mute, interruption | A trip can be planned by voice | None new |
+| 9. Submission | Demo link, screenshots, final README and prompt history | A new person can run it from the README | None new |
+
+## Risks
+
+| Risk | Response |
+|---|---|
+| Cloudflare voice is in beta | Pin the version and add voice after chat works |
+| The current Cloudflare Vite plugin needs `cloudflare.config.ts`, while many guides use `wrangler.jsonc` | Use the new format from PR 1 |
+| A provider is down or returns nothing | Say so in the chat and keep the rest of the trip |
+| Web pages contain instructions aimed at the LLM | Treat page text as data, and keep booking outside the LLM's control |

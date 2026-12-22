@@ -1,0 +1,187 @@
+# Integrations
+
+What each service does, how to set it up and which variables it needs. Checked on 22 December 2026. Provider menus can change.
+
+## Overview
+
+| Service | Used for | Variables | Needed from | Cost |
+|---|---|---|---|---|
+| [Cloudflare](#1-cloudflare-account-and-workers-ai) | Hosting, agent, LLM, voice | None locally | PR 2 | Free daily allowance |
+| [Cloudflare Web Search](#2-cloudflare-web-search) | Airport transport | None | PR 4 | Prepaid credits, from $0.25 per 1,000 searches |
+| [Duffel](#3-duffel-flights) | Flight search and test bookings | `DUFFEL_ACCESS_TOKEN` | PR 3 | Free in test mode |
+| [LiteAPI](#4-liteapi-stays) | Stay search and test bookings | `LITEAPI_KEY` | PR 4 | Free in sandbox |
+| [SerpApi](#5-serpapi-live-flight-prices) | Live prices for price watches | `SERPAPI_API_KEY` | PR 7 | Free for 250 searches a month |
+| [Web Push](#6-browser-notifications) | Price drop notifications | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | PR 7 | Free, no account |
+
+## Where to put the variables
+
+**On your computer**
+
+```bash
+cp .env.example .env
+```
+
+Fill in `.env`. Git ignores it. Do not also create a `.dev.vars` file, because Cloudflare then ignores `.env`.
+
+To run the key checks below, load the file into a Bash terminal. On Windows, use Git Bash or WSL.
+
+```bash
+set -a; source .env; set +a
+```
+
+**On Cloudflare, after the first deploy**
+
+In the Cloudflare dashboard, open the Worker, go to **Settings**, then **Variables and Secrets**. Add each variable with the type **Secret**.
+
+Each secret must also be declared in `cloudflare.config.ts`, or the app cannot read it. The pull request that adds the integration does this.
+
+**Never** put a key in code, a prompt, a screenshot or a GitHub issue. If one leaks, revoke it at the provider and create another.
+
+## 1. Cloudflare account and Workers AI
+
+Runs the app, the agent, the LLM and voice. Workers AI is connected through a binding named `AI`, so it needs no API key.
+
+1. Create an account at [dash.cloudflare.com](https://dash.cloudflare.com/sign-up).
+2. Install Node.js 22.
+3. After PR 1 is merged, install the project and sign in:
+
+   ```bash
+   npm install
+   npx cf login
+   ```
+
+**Limits**
+
+- The free plan includes 10,000 Neurons a day and resets at 00:00 UTC. After that, AI calls fail until the reset.
+- The Workers Paid plan continues past the limit at $0.011 per 1,000 Neurons.
+- AI calls made while developing locally also use this allowance.
+
+## 2. Cloudflare Web Search
+
+Finds airport transport options. It uses the same `AI` binding, so it needs no variable, but it does need prepaid credits.
+
+1. In the Cloudflare dashboard, open **AI Gateway**.
+2. Check that a gateway named `default` exists. Create it if it does not.
+3. In **Credits Available**, select **Manage**.
+4. Add a payment method if asked, then select **Top-up credits**. Cloudflare adds a 5% fee.
+5. Leave automatic top-up off, so spending cannot go past what you loaded.
+
+The default search provider, Ceramic, costs $0.25 per 1,000 searches. Local development uses the same credits.
+
+## 3. Duffel (flights)
+
+Searches flights and creates test bookings.
+
+1. Sign up at [duffel.com](https://duffel.com).
+2. In the dashboard, turn on **Developer test mode**.
+3. Open **More**, then **Developers**, then **Access tokens**.
+4. Create a test token with read and write access. Booking needs write access.
+5. Copy it to `.env`:
+
+   ```bash
+   DUFFEL_ACCESS_TOKEN="duffel_test_..."
+   ```
+
+**Check it**
+
+```bash
+curl -s --compressed "https://api.duffel.com/air/airlines?limit=1" \
+  -H "Authorization: Bearer $DUFFEL_ACCESS_TOKEN" \
+  -H "Duffel-Version: v2" -H "Accept: application/json"
+```
+
+A working token returns a `data` list. A wrong one returns `errors`.
+
+**Good to know**
+
+- Flights from "Duffel Airways" (code `ZZ`) are invented, including prices and times.
+- The app must refuse any token that does not start with `duffel_test_`.
+- **To confirm in PR 5:** the quick start pays for orders with the account balance. Check that the test account has a test balance.
+
+## 4. LiteAPI (stays)
+
+Searches hotels and other stays, and makes sandbox bookings. The company now calls the product Nuitee Connect, so both names appear in its documentation.
+
+1. Create an account at [connect.nuitee.com](https://connect.nuitee.com). No card is needed.
+2. In the sidebar, open **Developer tools**, then the **API Keys** tab.
+3. Copy the sandbox key to `.env`:
+
+   ```bash
+   LITEAPI_KEY="sand_..."
+   ```
+
+**Check it**
+
+```bash
+curl -s "https://api.liteapi.travel/v3.0/data/places?textQuery=Lisbon" \
+  -H "X-API-Key: $LITEAPI_KEY" -H "Accept: application/json"
+```
+
+A working key returns a list of places.
+
+**Good to know**
+
+- The sandbox allows 5 requests a second.
+- Sandbox payments use the test card `4242 4242 4242 4242`, any future date and any 3 digits.
+- Do not add a payment card to the account. That is what unlocks a production key.
+- The app must refuse any key that does not start with `sand_` or `sandbox_`.
+
+## 5. SerpApi (live flight prices)
+
+Reads Google Flights prices for the price watch, including the usual price range for a route. It never makes bookings.
+
+1. Sign up for the free plan at [serpapi.com](https://serpapi.com/users/sign_up), and verify your email and phone number if asked.
+2. Open **Your Account**, then **API Key**.
+3. Copy the private key to `.env`:
+
+   ```bash
+   SERPAPI_API_KEY="..."
+   ```
+
+**Check it** (this does not use a search)
+
+```bash
+curl -s "https://serpapi.com/account.json?api_key=$SERPAPI_API_KEY"
+```
+
+A working key returns your plan and the searches left. The reply also contains your key, so do not share it.
+
+**Good to know**
+
+- The free plan has 250 searches a month. One daily watch uses about 30.
+- An identical search within an hour comes from cache and is not counted.
+- Listing the return flights for a round trip takes a second search.
+- The key is sent in the URL, so the app must never log these URLs.
+- SerpApi gets its data by scraping Google Flights. That is acceptable for this demo, but review it before any commercial use.
+
+## 6. Browser notifications
+
+Tells the user about a price drop when the tab is closed. There is no account to create, only a pair of keys.
+
+1. Generate the keys once:
+
+   ```bash
+   npx web-push generate-vapid-keys
+   ```
+
+2. Copy them to `.env`, with a contact address for the push services:
+
+   ```bash
+   VAPID_PUBLIC_KEY="..."
+   VAPID_PRIVATE_KEY="..."
+   VAPID_SUBJECT="mailto:you@example.com"
+   ```
+
+3. Use the same keys on Cloudflare. If they change, everyone has to turn notifications on again.
+
+Notifications need HTTPS or `localhost`. On iPhone and iPad, the site must first be added to the Home Screen.
+
+## Setup checklist
+
+- [ ] Cloudflare account created
+- [ ] AI Gateway credits loaded, with automatic top-up off
+- [ ] `DUFFEL_ACCESS_TOKEN` set and checked
+- [ ] `LITEAPI_KEY` set and checked
+- [ ] `SERPAPI_API_KEY` set and checked
+- [ ] Three `VAPID_` variables set
+- [ ] The same variables added as secrets on Cloudflare

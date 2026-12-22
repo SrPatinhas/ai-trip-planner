@@ -1,0 +1,25 @@
+# Dependencies
+node_modules/
+
+# Build output and local Cloudflare state
+dist/
+.cloudflare/
+.wrangler/
+*.tsbuildinfo
+
+# Secrets
+.env
+.env.*
+!.env.example
+.dev.vars*
+
+# Tests and logs
+coverage/
+playwright-report/
+test-results/
+*.log
+
+# Editors and OS
+.idea/
+.vscode/
+.DS_Store
