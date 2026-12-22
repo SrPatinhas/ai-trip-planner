@@ -77,3 +77,18 @@ Added `docs/INTEGRATIONS.md` and `.env.example`. Decided: test bookings only, an
 The first commit has only the plan, documentation and repository files. The build was split into the pull requests listed in `docs/PLAN.md`.
 
 ---
+
+---
+
+## 005: Build the pull requests without the keys
+
+- **Date:** 2026-12-22
+- **Tool:** Claude (Claude Opus 5.6)
+
+**Prompt**
+
+> can you continue doing the other PRs without the keys?
+
+**Outcome**
+
+Claude started with the project base, which needs no account, and stacked the later steps on top of it. Each step that depends on an outside service is written against an interface and tested with a fake.

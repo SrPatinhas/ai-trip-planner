@@ -4,9 +4,27 @@ Plan a trip by chat or voice. An agent collects the details, finds flights, airp
 
 Built on [Cloudflare Agents](https://developers.cloudflare.com/agents/) with TypeScript, React and TanStack Start.
 
-> **Status:** planning. This commit has the plan and project documents. The app will be added through pull requests.
+> **Status:** in progress. The steps and their order are in [docs/PLAN.md](docs/PLAN.md#pull-requests).
 >
 > **Bookings are tests.** The app uses sandbox accounts, so no real flight or room is reserved and no money moves.
+
+## Run it
+
+You need Node.js 22.19 or later.
+
+```bash
+npm install
+npm run dev
+```
+
+Open the address that Vite prints.
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Runs the app and the agent locally |
+| `npm run typecheck` | Generates the Worker types, then checks all TypeScript |
+| `npm test` | Runs the tests inside the Workers runtime |
+| `npm run build` | Builds for production |
 
 ## Documents
 
@@ -27,4 +45,4 @@ Built on [Cloudflare Agents](https://developers.cloudflare.com/agents/) with Typ
 
 ## How changes are made
 
-`main` only changes through pull requests. This first commit is the one exception, because a pull request needs a branch to merge into.
+`main` only changes through pull requests. The first commit was the one exception, because a pull request needs a branch to merge into.
