@@ -8,6 +8,8 @@ import type { ChatMessage } from "./state";
 
 export interface Reading {
   changes: DetailChanges;
+  /** The number of the option the user picked from the list on screen, starting at 1. */
+  pick: number | null;
   /** A reply to something the user asked, if anything. */
   answer: string | null;
 }
@@ -17,6 +19,8 @@ export interface ReadingContext {
   details: TripDetails;
   /** The detail the planner last asked for. */
   asked: DetailField | null;
+  /** The options on screen that the user can pick from, one line each. */
+  options: string[];
   /** Earlier messages, oldest first. */
   history: ChatMessage[];
 }
@@ -38,6 +42,7 @@ const readingSchema = z.object({
     travellers: z.number().nullable(),
     budget: z.number().nullable(),
   }),
+  pick: z.number().int().nullable(),
   answer: z.string().nullable(),
 });
 
@@ -56,6 +61,7 @@ export class LlmAssistant implements Assistant {
         context.today,
         context.details,
         context.asked && questionFor(context.asked),
+        context.options,
       ),
       messages: [
         ...context.history.slice(-HISTORY_LENGTH).map(({ role, text }) => ({ role, content: text })),
@@ -66,7 +72,7 @@ export class LlmAssistant implements Assistant {
       maxRetries: 1,
       timeout: 30_000,
     });
-    return { changes: output.changes, answer: withoutPrices(output.answer) };
+    return { ...output, answer: withoutPrices(output.answer) };
   }
 }
 

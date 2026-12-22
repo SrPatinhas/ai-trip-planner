@@ -16,6 +16,7 @@ export default defineConfig((ctx) => ({
     env: {
       AI: !usesFakes(ctx.mode) && bindings.ai(),
       DEMO: bindings.text(usesFakes(ctx.mode) ? "true" : "false"),
+      DUFFEL_ACCESS_TOKEN: !usesFakes(ctx.mode) && bindings.secret(),
       TripAgent: bindings.durableObject({
         worker: "ai-trip-planner",
         exportName: "TripAgent",

@@ -5,6 +5,7 @@ import type { TripAgent } from "../agent/trip-agent";
 import { clearBrowserData, getBrowserId } from "../lib/browser-id";
 import { Chat } from "./chat";
 import { DetailsForm } from "./details-form";
+import { FlightOptions } from "./flight-options";
 
 export function TripApp() {
   const [browserId] = useState(() => getBrowserId());
@@ -63,6 +64,14 @@ export function TripApp() {
           details={trip.details}
           disabled={trip.busy}
           onSave={(changes) => run(() => agent.stub.updateDetails(changes))}
+        />
+        <FlightOptions
+          flights={trip.flights}
+          travellers={trip.details.travellers ?? 1}
+          demo={trip.demo}
+          disabled={trip.busy}
+          onSelect={(id) => run(() => agent.stub.selectFlight(id))}
+          onSearch={() => run(() => agent.stub.searchFlights())}
         />
         <button type="button" className="quiet" onClick={clearData}>
           Clear my data

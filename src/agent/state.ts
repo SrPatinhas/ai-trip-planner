@@ -1,3 +1,4 @@
+import type { FlightOffer } from "../domain/flights";
 import { emptyDetails, type TripDetails } from "../domain/trip";
 
 export interface ChatMessage {
@@ -5,6 +6,17 @@ export interface ChatMessage {
   role: "user" | "assistant";
   text: string;
 }
+
+/** One searchable part of the trip. */
+export interface Choice<Option> {
+  status: "idle" | "searching" | "ready" | "failed";
+  options: Option[];
+  selectedId: string | null;
+  /** Why the search failed, for the user. */
+  problem: string | null;
+}
+
+export const noChoice = { status: "idle", options: [], selectedId: null, problem: null } satisfies Choice<never>;
 
 /** Everything the browser sees. It is sent to the page, so it must never hold personal data. */
 export interface TripState {
@@ -15,6 +27,7 @@ export interface TripState {
   busy: boolean;
   messages: ChatMessage[];
   details: TripDetails;
+  flights: Choice<FlightOffer>;
 }
 
 export const MAX_MESSAGES = 100;
@@ -32,4 +45,5 @@ export const initialTripState: TripState = {
     },
   ],
   details: emptyDetails,
+  flights: noChoice,
 };

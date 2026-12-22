@@ -89,3 +89,36 @@ describe("collecting trip details", () => {
     expect(await runDurableObjectAlarm(agent)).toBe(true);
   });
 });
+
+describe("choosing a flight", () => {
+  const message = "Lisbon to Rome, 2027-05-12 to 2027-05-16, 2 people, €900";
+
+  it("searches once the details are complete and lets the user pick by chat", async () => {
+    const agent = await agentFor(crypto.randomUUID());
+    await agent.sendMessage(message);
+    const { flights } = await stateOf(agent);
+    expect(flights.status).toBe("ready");
+    expect(flights.options).toHaveLength(3);
+    expect(flights.options[0]!.outbound.departAt).toMatch(/^2027-05-12/);
+
+    await agent.sendMessage("the second one");
+    expect((await stateOf(agent)).flights.selectedId).toBe(flights.options[1]!.id);
+  });
+
+  it("drops the chosen flight when the trip changes", async () => {
+    const agent = await agentFor(crypto.randomUUID());
+    await agent.sendMessage(message);
+    await agent.selectFlight("demo-flight-1");
+    await agent.updateDetails({ travellers: 3 });
+    const { flights } = await stateOf(agent);
+    expect(flights.selectedId).toBeNull();
+    expect(flights.options[0]!.price.amount % 3).toBe(0);
+  });
+
+  it("does not accept a flight that was not offered", async () => {
+    const agent = await agentFor(crypto.randomUUID());
+    await agent.sendMessage(message);
+    await agent.selectFlight("made-up");
+    expect((await stateOf(agent)).flights.selectedId).toBeNull();
+  });
+});
