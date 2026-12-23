@@ -45,7 +45,7 @@ export class DemoAssistant implements Assistant {
 
     const people = /\b(\d+|one|two|three|four|five|six|seven|eight|nine) (?:people|persons?|adults?|travell?ers?|of us)\b/i.exec(text);
     if (people) changes.travellers = toNumber(people[1]!);
-    const budget = /€\s?(\d[\d.,]*)|(\d[\d.,]*)\s?(?:€|eur\b|euros?\b)/i.exec(text);
+    const budget = /€\s?(\d[\d.,]*)|(\d+(?:[.,]\d+)*)\s?(?:€(?!\s?\d)|eur\b|euros?\b)/i.exec(text);
     if (budget) {
       const nightly = context.asked === "nightlyBudget" || /\b(?:per|a|each) night\b/i.test(text);
       changes[nightly ? "nightlyBudget" : "budget"] = toNumber(budget[1] ?? budget[2]!);
