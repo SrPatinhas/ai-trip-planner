@@ -1,5 +1,10 @@
 import type { FormEvent } from "react";
-import { type DetailChanges, MAX_TRAVELLERS, type TripDetails } from "../domain/trip";
+import {
+  type DetailChanges,
+  MAX_TRAVELLERS,
+  STAY_TYPES,
+  type TripDetails,
+} from "../domain/trip";
 
 interface DetailsFormProps {
   details: TripDetails;
@@ -20,6 +25,11 @@ export function DetailsForm({ details, disabled, onSave }: DetailsFormProps) {
       returnOn: text("returnOn"),
       travellers: number("travellers"),
       budget: number("budget"),
+      needsTransport: text("needsTransport") && text("needsTransport") === "yes",
+      transportFrom: text("transportFrom"),
+      stayType: text("stayType"),
+      stayArea: text("stayArea"),
+      nightlyBudget: number("nightlyBudget"),
     });
   }
 
@@ -55,6 +65,54 @@ export function DetailsForm({ details, disabled, onSave }: DetailsFormProps) {
       <label>
         Total budget (€)
         <input name="budget" type="number" min={1} step="any" defaultValue={details.budget ?? ""} />
+      </label>
+      <label>
+        Airport transport
+        <select
+          name="needsTransport"
+          defaultValue={details.needsTransport === null ? "" : details.needsTransport ? "yes" : "no"}
+        >
+          <option value="">Not decided</option>
+          <option value="yes">Yes</option>
+          <option value="no">No</option>
+        </select>
+      </label>
+      <label>
+        Leaving for the airport from
+        <input
+          name="transportFrom"
+          defaultValue={details.transportFrom ?? ""}
+          maxLength={80}
+          placeholder="an area or station"
+        />
+      </label>
+      <label>
+        Place to stay
+        <select name="stayType" defaultValue={details.stayType ?? ""}>
+          <option value="">Not decided</option>
+          {STAY_TYPES.map((type) => (
+            <option key={type}>{type}</option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Area
+        <input
+          name="stayArea"
+          defaultValue={details.stayArea ?? ""}
+          maxLength={80}
+          placeholder="anywhere"
+        />
+      </label>
+      <label>
+        Most per night (€)
+        <input
+          name="nightlyBudget"
+          type="number"
+          min={1}
+          step="any"
+          defaultValue={details.nightlyBudget ?? ""}
+        />
       </label>
       <button type="submit" disabled={disabled}>
         Save details

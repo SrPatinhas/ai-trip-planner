@@ -1,4 +1,6 @@
 import type { FlightOffer } from "../domain/flights";
+import type { StayOffer } from "../domain/stays";
+import type { TransportLink } from "../domain/transport";
 import { emptyDetails, type TripDetails } from "../domain/trip";
 
 export interface ChatMessage {
@@ -28,6 +30,9 @@ export interface TripState {
   messages: ChatMessage[];
   details: TripDetails;
   flights: Choice<FlightOffer>;
+  /** Links only, so nothing is ever selected here. */
+  transport: Choice<TransportLink>;
+  stays: Choice<StayOffer>;
 }
 
 export const MAX_MESSAGES = 100;
@@ -46,4 +51,9 @@ export const initialTripState: TripState = {
   ],
   details: emptyDetails,
   flights: noChoice,
+  transport: noChoice,
+  stays: noChoice,
 };
+
+export const selected = <Option extends { id: string }>(choice: Choice<Option>): Option | null =>
+  choice.options.find(({ id }) => id === choice.selectedId) ?? null;

@@ -36,7 +36,8 @@ export async function requestJson<T>(url: URL, schema: z.ZodType<T>, request: Js
     const error = await response.json().catch(() => null);
     throw new HttpError(url.host, response.status, errorCode(error));
   }
-  return schema.parse(await response.json());
+  // LiteAPI answers 204, without a body, when nothing is available.
+  return schema.parse(response.status === 204 ? {} : await response.json());
 }
 
 /** Duffel sends { errors: [{ code }] } and LiteAPI sends { error: { code } }. */

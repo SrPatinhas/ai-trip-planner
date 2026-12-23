@@ -1,26 +1,40 @@
 import { Agent, callable, type Connection } from "agents";
-import { bestFlights, type FlightOffer } from "../domain/flights";
-import { formatDate, formatDuration, formatMoney, formatTime, plural } from "../domain/format";
+import { bestFlights } from "../domain/flights";
+import { formatDate, formatEuros, formatMoney, plural } from "../domain/format";
+import { bestStays, type StayQuery } from "../domain/stays";
+import { summarise } from "../domain/summary";
 import {
-  type CompleteDetails,
   type DetailChanges,
-  isComplete,
+  hasBasics,
+  hasStayWishes,
   mergeDetails,
-  nextMissing,
+  missingForFlights,
+  missingForStay,
+  nights,
+  outdatedBy,
   questionFor,
+  type TripBasics,
 } from "../domain/trip";
-import { messageFor } from "../providers/errors";
+import { messageFor, ProviderError } from "../providers/errors";
 import { flightProvider } from "../providers/flights";
+import { stayProvider } from "../providers/stays";
+import { transportProvider } from "../providers/transport";
 import { type Assistant, LlmAssistant } from "./assistant";
 import { DemoAssistant } from "./demo-assistant";
+import { describeFlight, describeStay, describeSummary } from "./replies";
 import {
   type ChatMessage,
+  type Choice,
   initialTripState,
   MAX_MESSAGE_LENGTH,
   MAX_MESSAGES,
   noChoice,
+  selected,
   type TripState,
 } from "./state";
+
+/** The searchable parts of the trip and what each one finds. */
+type Searches = Pick<TripState, "flights" | "transport" | "stays">;
 
 /** One agent per browser. It owns the trip and is the only writer of its state. */
 export class TripAgent extends Agent<Env, TripState> {
@@ -37,12 +51,16 @@ export class TripAgent extends Agent<Env, TripState> {
 
   /** Fills in fields that an older version did not have, and drops work that a restart cut off. */
   override onStart(): void {
-    const { flights = noChoice, ...saved } = this.state;
+    const saved: TripState = { ...this.initialState, ...this.state };
+    const resume = <Option>(choice: Choice<Option>) =>
+      choice.status === "searching" ? noChoice : choice;
     this.setState({
-      ...this.initialState,
       ...saved,
       busy: false,
-      flights: flights.status === "searching" ? noChoice : flights,
+      details: { ...this.initialState.details, ...saved.details },
+      flights: resume(saved.flights),
+      transport: resume(saved.transport),
+      stays: resume(saved.stays),
     });
   }
 
@@ -58,13 +76,13 @@ export class TripAgent extends Agent<Env, TripState> {
       const { changes, pick, answer } = await this.assistant.read(message, {
         today: this.today(),
         details: this.state.details,
-        asked: nextMissing(this.state.details),
+        asked: this.asked(),
         options: this.openOptions(),
         history,
       });
       const problems = this.applyDetails(changes);
-      if (pick !== null) this.pickOption(pick, problems);
-      await this.continueTrip([answer, ...problems]);
+      const picked = pick === null ? null : this.pickOption(pick);
+      await this.continueTrip([answer, ...problems, picked]);
     });
   }
 
@@ -76,22 +94,22 @@ export class TripAgent extends Agent<Env, TripState> {
 
   /** Searches again, for example after a failure or when offers have expired. */
   @callable()
-  async searchFlights(): Promise<void> {
+  async searchAgain(part: keyof Searches): Promise<void> {
+    if (!["flights", "transport", "stays"].includes(part)) throw new Error("Unknown search");
     await this.work(() => {
-      this.update({ flights: noChoice });
+      this.update({ [part]: noChoice });
       return this.continueTrip([]);
     });
   }
 
   @callable()
   async selectFlight(id: string): Promise<void> {
-    await this.work(() => {
-      if (!this.state.flights.options.some((option) => option.id === id)) {
-        throw new Error("Unknown flight");
-      }
-      this.update({ flights: { ...this.state.flights, selectedId: id } });
-      return this.continueTrip([]);
-    });
+    await this.work(() => this.continueTrip([this.select("flights", id)]));
+  }
+
+  @callable()
+  async selectStay(id: string): Promise<void> {
+    await this.work(() => this.continueTrip([this.select("stays", id)]));
   }
 
   /** Deletes everything this agent has stored. */
@@ -123,65 +141,137 @@ export class TripAgent extends Agent<Env, TripState> {
   private applyDetails(changes: DetailChanges): string[] {
     const before = this.state.details;
     const { details, problems } = mergeDetails(before, changes, this.today());
-    if (JSON.stringify(details) !== JSON.stringify(before)) {
-      // Results for the old details no longer apply.
-      this.update({ details, flights: noChoice });
-    }
+    const outdated = outdatedBy(before, details);
+    this.update({
+      details,
+      ...(outdated.flights && { flights: noChoice }),
+      ...(outdated.transport && { transport: noChoice }),
+      ...(outdated.stays && { stays: noChoice }),
+    });
     return problems;
   }
 
   /** Does the next step of the trip and tells the user. Code picks the step, never the LLM. */
   private async continueTrip(lead: (string | null)[]): Promise<void> {
-    const reply = (text: string) => this.say("assistant", [...lead, text].filter(Boolean).join(" "));
+    const reply = (text: string | null) =>
+      this.say("assistant", [...lead, text].filter(Boolean).join(" "));
+
     const { details } = this.state;
-    if (!isComplete(details)) return reply(questionFor(nextMissing(details)!));
+    const missing = missingForFlights(details);
+    if (missing || !hasBasics(details)) return reply(questionFor(missing!));
 
     if (this.state.flights.status === "idle") await this.findFlights(details);
     const { flights } = this.state;
-    if (flights.status === "failed") return reply(flights.problem!);
-    const selected = flights.options.find((option) => option.id === flights.selectedId);
-    if (!selected) {
+    if (flights.status === "failed") return reply(flights.problem);
+    const flight = selected(flights);
+    if (!flight) {
       const cheapest = formatMoney(flights.options[0]!.price);
       return reply(
         `I found ${plural(flights.options.length, "flight")} from ${details.origin} to ${details.destination}, from ${cheapest} for ${plural(details.travellers, "traveller")}. Which one would you like?`,
       );
     }
-    return reply(`Your flight with ${selected.airline} is in the trip, for ${formatMoney(selected.price)}.`);
+
+    // Missing transport links should not hold up the rest of the trip.
+    if (details.needsTransport && this.state.transport.status === "idle") {
+      await this.findTransport(details.transportFrom!, flight.outbound.from, details.origin);
+      lead.push(this.state.transport.problem ?? "I added ways to get to the airport.");
+    }
+
+    if (!hasStayWishes(details)) return reply(questionFor(missingForStay(details)!));
+    if (this.state.stays.status === "idle") await this.findStays(details);
+    const { stays } = this.state;
+    if (stays.status === "failed") return reply(stays.problem);
+    const stay = selected(stays);
+    if (!stay) {
+      const cheapest = formatMoney(stays.options[0]!.price);
+      return reply(
+        `I found ${plural(stays.options.length, `${details.stayType} option`)}, from ${cheapest} for ${plural(nights(details), "night")}. Which one would you like?`,
+      );
+    }
+    return reply(describeSummary(summarise({ flight, stay, budget: details.budget })));
   }
 
-  private async findFlights(details: CompleteDetails): Promise<void> {
-    this.update({ flights: { ...noChoice, status: "searching" } });
+  private findFlights(details: TripBasics): Promise<void> {
+    return this.search("flights", "The flight search didn't answer.", async () => {
+      const options = bestFlights(await flightProvider(this.env).search(details), details);
+      if (options.length) return options;
+      throw new ProviderError(
+        `I found no flights from ${details.origin} to ${details.destination} on ${formatDate(details.departOn)} and ${formatDate(details.returnOn)}. Try other dates or a nearby city.`,
+      );
+    });
+  }
+
+  private findTransport(from: string, airport: string, city: string): Promise<void> {
+    return this.search("transport", "I couldn't look up airport transport.", async () => {
+      const links = await transportProvider(this.env).search({ from, airport, city });
+      if (links.length) return links;
+      throw new ProviderError("I found nothing about transport to the airport.");
+    });
+  }
+
+  private findStays(query: StayQuery): Promise<void> {
+    return this.search("stays", "The stay search didn't answer.", async () => {
+      const { options, cheapest } = bestStays(await stayProvider(this.env).search(query), query);
+      if (options.length) return options;
+      throw new ProviderError(
+        cheapest
+          ? `Nothing fits ${formatEuros(query.nightlyBudget)} per night. The cheapest ${query.stayType} is ${formatMoney(cheapest.price)} in total. You can raise the price per night or change the area.`
+          : `I found no ${query.stayType} there for those dates. Try another area or type.`,
+      );
+    });
+  }
+
+  /** Runs one search and stores its options, or the reason why there are none. */
+  private async search<Part extends keyof Searches>(
+    part: Part,
+    fallback: string,
+    find: () => Promise<Searches[Part]["options"]>,
+  ): Promise<void> {
+    this.update({ [part]: { ...noChoice, status: "searching" } });
     try {
-      const offers = await flightProvider(this.env).search(details);
-      const options = bestFlights(offers, details);
-      this.update({
-        flights: options.length
-          ? { ...noChoice, status: "ready", options }
-          : {
-              ...noChoice,
-              status: "failed",
-              problem: `I found no flights from ${details.origin} to ${details.destination} on ${formatDate(details.departOn)} and ${formatDate(details.returnOn)}. Try other dates or a nearby city.`,
-            },
-      });
+      this.update({ [part]: { ...noChoice, status: "ready", options: await find() } });
     } catch (error) {
-      console.error("Flight search failed", error);
-      const problem = messageFor(error, "The flight search didn't answer. Try again in a moment.");
-      this.update({ flights: { ...noChoice, status: "failed", problem } });
+      if (!(error instanceof ProviderError)) console.error(`Search failed: ${part}`, error);
+      this.update({ [part]: { ...noChoice, status: "failed", problem: messageFor(error, fallback) } });
     }
   }
 
-  /** The list the user is choosing from, as text for the LLM. */
-  private openOptions(): string[] {
-    const { flights } = this.state;
-    return flights.status === "ready" ? flights.options.map(describeFlight) : [];
+  /** The detail the user is being asked for, if any. */
+  private asked() {
+    const { details, flights } = this.state;
+    return missingForFlights(details) ?? (selected(flights) ? missingForStay(details) : null);
   }
 
-  private pickOption(number: number, problems: string[]): void {
-    const { flights } = this.state;
-    if (flights.status !== "ready") return;
-    const picked = flights.options[number - 1];
-    if (picked) this.update({ flights: { ...flights, selectedId: picked.id } });
-    else problems.push(`There is no option ${number}.`);
+  /** The list the user is being asked to choose from, if any. */
+  private openList(): "flights" | "stays" | null {
+    const isOpen = (part: "flights" | "stays") =>
+      this.state[part].status === "ready" && !selected<{ id: string }>(this.state[part]);
+    if (isOpen("flights")) return "flights";
+    return isOpen("stays") ? "stays" : null;
+  }
+
+  /** The open list as text for the LLM. */
+  private openOptions(): string[] {
+    const { flights, stays } = this.state;
+    const open = this.openList();
+    if (open === "flights") return flights.options.map(describeFlight);
+    return open === "stays" ? stays.options.map(describeStay) : [];
+  }
+
+  /** Selects by position in the open list and returns what to tell the user. */
+  private pickOption(number: number): string | null {
+    const open = this.openList();
+    if (!open) return null;
+    const option = this.state[open].options[number - 1];
+    return option ? this.select(open, option.id) : `There is no option ${number}.`;
+  }
+
+  private select(part: "flights" | "stays", id: string): string {
+    const choice = this.state[part];
+    const option = choice.options.find((candidate) => candidate.id === id);
+    if (!option) return "That option is no longer in the list.";
+    this.update({ [part]: { ...choice, selectedId: id } });
+    return `${"airline" in option ? option.airline : option.name} is in your trip.`;
   }
 
   private today(): string {
@@ -196,12 +286,4 @@ export class TripAgent extends Agent<Env, TripState> {
   private update(changes: Partial<TripState>): void {
     this.setState({ ...this.state, ...changes });
   }
-}
-
-function describeFlight({ airline, price, outbound, inbound }: FlightOffer): string {
-  const legs = [outbound, inbound].map(
-    ({ from, to, departAt, durationMinutes, stops }) =>
-      `${from}-${to} at ${formatTime(departAt)}${durationMinutes ? `, ${formatDuration(durationMinutes)}` : ""}, ${stops ? plural(stops, "stop") : "direct"}`,
-  );
-  return `${airline}, ${formatMoney(price)}, ${legs.join("; ")}`;
 }

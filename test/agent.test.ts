@@ -90,24 +90,41 @@ describe("collecting trip details", () => {
   });
 });
 
-describe("choosing a flight", () => {
+describe("planning a trip", () => {
   const message = "Lisbon to Rome, 2027-05-12 to 2027-05-16, 2 people, €900";
-
-  it("searches once the details are complete and lets the user pick by chat", async () => {
+  const flightsFound = async () => {
     const agent = await agentFor(crypto.randomUUID());
     await agent.sendMessage(message);
-    const { flights } = await stateOf(agent);
-    expect(flights.status).toBe("ready");
-    expect(flights.options).toHaveLength(3);
-    expect(flights.options[0]!.outbound.departAt).toMatch(/^2027-05-12/);
+    await agent.sendMessage("no");
+    return agent;
+  };
+  const lastReply = async (agent: Awaited<ReturnType<typeof agentFor>>) =>
+    (await stateOf(agent)).messages.at(-1)!.text;
+
+  it("goes from the details to one total, by chat only", async () => {
+    const agent = await agentFor(crypto.randomUUID());
+    await agent.sendMessage(message);
+    expect(await lastReply(agent)).toBe("Do you need transport to the airport?");
+    await agent.sendMessage("yes, from Rossio");
+    expect((await stateOf(agent)).flights.options[0]!.outbound.departAt).toMatch(/^2027-05-12/);
 
     await agent.sendMessage("the second one");
-    expect((await stateOf(agent)).flights.selectedId).toBe(flights.options[1]!.id);
+    expect((await stateOf(agent)).transport.options[0]!.title).toMatch(/from Rossio/);
+    await agent.sendMessage("a hotel");
+    await agent.sendMessage("anywhere");
+    await agent.sendMessage("€200");
+    expect(await lastReply(agent)).toMatch(/^I found 3 hotel options/);
+    await agent.sendMessage("the cheapest");
+
+    const { flights, stays } = await stateOf(agent);
+    expect(flights.selectedId).toBe(flights.options[1]!.id);
+    expect(stays.selectedId).toBe(stays.options[0]!.id);
+    // €290 for the flights and €360 for four nights.
+    expect(await lastReply(agent)).toMatch(/comes to €650.00, with €250.00 left/);
   });
 
   it("drops the chosen flight when the trip changes", async () => {
-    const agent = await agentFor(crypto.randomUUID());
-    await agent.sendMessage(message);
+    const agent = await flightsFound();
     await agent.selectFlight("demo-flight-1");
     await agent.updateDetails({ travellers: 3 });
     const { flights } = await stateOf(agent);
@@ -115,9 +132,17 @@ describe("choosing a flight", () => {
     expect(flights.options[0]!.price.amount % 3).toBe(0);
   });
 
+  it("keeps the flight when only the stay changes", async () => {
+    const agent = await flightsFound();
+    await agent.selectFlight("demo-flight-1");
+    await agent.updateDetails({ stayType: "hostel", stayArea: "Trastevere", nightlyBudget: 1 });
+    const { flights, stays } = await stateOf(agent);
+    expect(flights.selectedId).toBe("demo-flight-1");
+    expect(stays.problem).toMatch(/Nothing fits €1.00 per night/);
+  });
+
   it("does not accept a flight that was not offered", async () => {
-    const agent = await agentFor(crypto.randomUUID());
-    await agent.sendMessage(message);
+    const agent = await flightsFound();
     await agent.selectFlight("made-up");
     expect((await stateOf(agent)).flights.selectedId).toBeNull();
   });

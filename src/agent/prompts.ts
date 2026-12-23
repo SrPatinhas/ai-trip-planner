@@ -17,7 +17,12 @@ Fill "changes" with only what the latest message states or corrects. Use null fo
 - origin, destination: a city or airport, as a name.
 - departOn, returnOn: YYYY-MM-DD, always after today. Work out relative dates such as "next Friday". For "5 nights", add them to the departure date.
 - travellers: the number of people, including the user. "Me and my wife" is 2.
-- budget: the total in euros for everyone. If the message gives another currency, use null.
+- budget: the total in euros for the whole trip and everyone. If the message gives another currency, use null.
+- needsTransport: whether they need transport to the departure airport.
+- transportFrom: where they leave for the airport from, such as an address or area. Naming one means needsTransport is true.
+- stayType: hotel, apartment or hostel.
+- stayArea: the area to stay in, or "anywhere" if they don't mind.
+- nightlyBudget: the most they'd pay per night in euros, for everyone.
 
 Fill "pick" with the number of an option on screen, only if the latest message clearly chooses one. "The cheapest" and "the second one" count. Otherwise use null.
 

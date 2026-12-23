@@ -70,6 +70,8 @@ Finds airport transport options. It uses the same `AI` binding, so it needs no v
 4. Add a payment method if asked, then select **Top-up credits**. Cloudflare adds a 5% fee.
 5. Leave automatic top-up off, so spending cannot go past what you loaded.
 
+The search text includes where the user leaves for the airport from. The form asks for an area, not a full address.
+
 The default search provider, Ceramic, costs $0.25 per 1,000 searches. Local development uses the same credits.
 
 ## 3. Duffel (flights)
@@ -129,6 +131,7 @@ A working key returns a list of places.
 - Sandbox payments use the test card `4242 4242 4242 4242`, any future date and any 3 digits.
 - Do not add a payment card to the account. That is what unlocks a production key.
 - The app must refuse any key that does not start with `sand_` or `sandbox_`.
+- Searches use two adults to a room and Portuguese guests, because prices can depend on nationality. Both are constants in `src/providers/liteapi.ts`.
 
 ## 5. SerpApi (live flight prices)
 

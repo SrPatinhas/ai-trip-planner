@@ -1,4 +1,4 @@
-import type { DetailChanges } from "../domain/trip";
+import { ANYWHERE, type DetailChanges, STAY_TYPES } from "../domain/trip";
 import type { Assistant, Reading, ReadingContext } from "./assistant";
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
@@ -42,18 +42,38 @@ export class DemoAssistant implements Assistant {
     const people = /\b(\d+|one|two|three|four|five|six|seven|eight|nine) (?:people|persons?|adults?|travell?ers?|of us)\b/i.exec(text);
     if (people) changes.travellers = toNumber(people[1]!);
     const budget = /€\s?(\d[\d.,]*)|(\d[\d.,]*)\s?(?:€|eur\b|euros?\b)/i.exec(text);
-    if (budget) changes.budget = toNumber(budget[1] ?? budget[2]!);
+    if (budget) {
+      const nightly = context.asked === "nightlyBudget" || /\b(?:per|a|each) night\b/i.test(text);
+      changes[nightly ? "nightlyBudget" : "budget"] = toNumber(budget[1] ?? budget[2]!);
+    }
 
-    if (context.asked && Object.keys(changes).length === 0) {
-      const number = context.asked === "travellers" || context.asked === "budget";
-      if (number && toNumber(text)) changes[context.asked] = toNumber(text);
-      else if ((context.asked === "origin" || context.asked === "destination") && !text.endsWith("?")) {
-        changes[context.asked] = text;
+    const stay = STAY_TYPES.find((type) => new RegExp(`\\b${type}s?\\b`, "i").test(text));
+    if (stay) changes.stayType = stay;
+
+    if (context.asked === "needsTransport") {
+      if (/^(?:no|nope|not)\b/i.test(text)) return onlyChanges({ needsTransport: false });
+      const place = from?.[1];
+      if (/^(?:yes|yeah|sure)\b/i.test(text) || place) {
+        return onlyChanges({ needsTransport: true, transportFrom: place });
       }
     }
+    if (context.asked && Object.keys(changes).length === 0 && !text.endsWith("?")) {
+      const asked = context.asked;
+      if (asked === "travellers" || asked === "budget" || asked === "nightlyBudget") {
+        changes[asked] = toNumber(text);
+      } else if (asked === "stayArea") {
+        changes.stayArea = /\b(?:any|anywhere|don't mind)\b/i.test(text) ? ANYWHERE : text;
+      } else if (asked === "origin" || asked === "destination") {
+        changes[asked] = text;
+      }
+    }
+    // An answer such as "from Rossio" names the start of the airport transfer, not a new trip.
+    if (context.asked === "transportFrom") return onlyChanges({ transportFrom: from?.[1] ?? text });
     return { changes, pick: context.options.length > 0 ? readPick(text) : null, answer: null };
   }
 }
+
+const onlyChanges = (changes: DetailChanges): Reading => ({ changes, pick: null, answer: null });
 
 const ORDINALS = ["first", "second", "third", "fourth", "fifth"];
 

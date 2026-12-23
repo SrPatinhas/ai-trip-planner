@@ -11,14 +11,7 @@ const context: ReadingContext = {
   options: [],
   history: [],
 };
-const nothing = {
-  origin: null,
-  destination: null,
-  departOn: null,
-  returnOn: null,
-  travellers: null,
-  budget: null,
-};
+const nothing = emptyDetails;
 
 function modelReturning(text: string) {
   return new MockLanguageModelV4({
@@ -118,6 +111,14 @@ describe("DemoAssistant", () => {
     expect(await read("New York")).toEqual({ destination: "New York" });
     expect(await read("three", "travellers")).toEqual({ travellers: 3 });
     expect(await read("850,50", "budget")).toEqual({ budget: 850.5 });
+    expect(await read("€80", "nightlyBudget")).toEqual({ nightlyBudget: 80 });
+    expect(await read("anywhere is fine", "stayArea")).toEqual({ stayArea: "anywhere" });
+    expect(await read("no thanks", "needsTransport")).toEqual({ needsTransport: false });
+    expect(await read("yes, from Rossio", "needsTransport")).toEqual({
+      needsTransport: true,
+      transportFrom: "Rossio",
+    });
+    expect(await read("from Rossio", "transportFrom")).toEqual({ transportFrom: "Rossio" });
     expect(await read("January 5", "returnOn")).toEqual({ returnOn: "2028-01-05" });
   });
 });

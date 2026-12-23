@@ -2,7 +2,7 @@ import { createAI } from "agents/models/ai-sdk";
 import { generateText, type LanguageModel, Output } from "ai";
 import { z } from "zod";
 import type { DetailChanges, DetailField, TripDetails } from "../domain/trip";
-import { questionFor } from "../domain/trip";
+import { questionFor, STAY_TYPES } from "../domain/trip";
 import { readMessagePrompt } from "./prompts";
 import type { ChatMessage } from "./state";
 
@@ -41,6 +41,11 @@ const readingSchema = z.object({
     returnOn: z.string().nullable(),
     travellers: z.number().nullable(),
     budget: z.number().nullable(),
+    needsTransport: z.boolean().nullable(),
+    transportFrom: z.string().nullable(),
+    stayType: z.enum(STAY_TYPES).nullable(),
+    stayArea: z.string().nullable(),
+    nightlyBudget: z.number().nullable(),
   }),
   pick: z.number().int().nullable(),
   answer: z.string().nullable(),
