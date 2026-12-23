@@ -1,6 +1,7 @@
 import { Agent, callable, type Connection } from "agents";
 import { bestFlights, type FlightOffer } from "../domain/flights";
 import { formatDate, formatDuration, formatMoney, formatTime, plural } from "../domain/format";
+import { type Limited, limitMessage } from "../domain/limits";
 import { removePrivateDetails } from "../domain/private-details";
 import {
   type CompleteDetails,
@@ -21,6 +22,7 @@ import {
   MAX_MESSAGE_LENGTH,
   MAX_MESSAGES,
   noChoice,
+  TRIP_DELETED,
   type TripState,
 } from "./state";
 
@@ -62,6 +64,7 @@ export class TripAgent extends Agent<Env, TripState> {
       const { text: message, removed } = removePrivateDetails(typed, this.today());
       const history = this.state.messages;
       this.say("user", message);
+      if (!(await this.mayUse("messages"))) return this.say("assistant", limitMessage("messages"));
       const { changes, pick, answer } = await this.assistant.read(message, {
         today: this.today(),
         details: this.state.details,
@@ -69,7 +72,8 @@ export class TripAgent extends Agent<Env, TripState> {
         options: this.openOptions(),
         history,
       });
-      const problems = this.applyDetails(withoutInventedPrices(changes, message));
+      const checked = withoutInventedPrices(changes, message);
+      const problems = [...checked.problems, ...this.applyDetails(checked.changes)];
       if (pick !== null) this.pickOption(pick, problems);
       await this.continueTrip([removed ? PRIVATE : null, answer, ...problems]);
     });
@@ -101,16 +105,23 @@ export class TripAgent extends Agent<Env, TripState> {
     });
   }
 
-  /** Deletes the trip and closes it for good. The empty agent itself goes a second later. */
+  /**
+   * Closes the trip for good and starts deleting it. The browser waits for
+   * TRIP_DELETED before it says that the trip is gone. Calling this again
+   * repeats a deletion that failed.
+   */
   @callable()
   async clearData(): Promise<void> {
-    if (this.state.cleared) return;
-    // Destroying the agent closes the connection, so reply to the browser first.
-    await this.schedule(1, "deleteEverything");
     this.setState({ ...this.initialState, cleared: true });
+    await this.schedule(0, "deleteEverything", undefined, { idempotent: true });
   }
 
+  /** Runs from an alarm, because destroying an agent during a call would cut off the reply. */
   async deleteEverything(): Promise<void> {
+    await this.ctx.storage.deleteAll();
+    await this.ctx.storage.sync();
+    this.broadcast(JSON.stringify({ type: TRIP_DELETED }));
+    // Nothing is stored now. This closes the connections and stops the empty agent.
     await this.destroy();
   }
 
@@ -192,6 +203,13 @@ export class TripAgent extends Agent<Env, TripState> {
     const picked = flights.options[number - 1];
     if (picked) this.update({ flights: { ...flights, selectedId: picked.id } });
     else problems.push(`There is no option ${number}.`);
+  }
+
+  private async mayUse(what: Limited): Promise<boolean> {
+    const allowed = await this.ctx.exports.UsageLimits.getByName("all-visitors").take(what, this.name);
+    // Nothing more leaves the agent once the trip is cleared.
+    if (this.state.cleared) throw new Error("This trip was cleared");
+    return allowed;
   }
 
   private today(): string {

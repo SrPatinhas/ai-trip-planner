@@ -1,7 +1,7 @@
 import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
 import { getAgentByName } from "agents";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Reading } from "../src/agent/assistant";
 import type { TripAgent } from "../src/agent/trip-agent";
 
@@ -74,6 +74,34 @@ describe("collecting trip details", () => {
     expect((await stateOf(agent)).messages.at(-1)?.text).toMatch(/1 to 9 travellers.*What day/);
   });
 
+  it("explains a rejected place correction while applying other changes", async () => {
+    const agent = await agentFor(crypto.randomUUID());
+    await runInDurableObject(agent, async (instance: TripAgent) => {
+      await instance.updateDetails({
+        origin: "Lisbon",
+        destination: "Madrid",
+        departOn: "2099-05-12",
+        returnOn: "2099-05-16",
+        travellers: 2,
+        budget: 900,
+      });
+      const read = async (): Promise<Reading> => ({
+        changes: { destination: "Rome from €49", travellers: 3 },
+        pick: null,
+        answer: null,
+      });
+      Object.assign(instance, { assistant: { read } });
+
+      await instance.sendMessage("Change the destination to Rome for 3 people.");
+
+      expect(instance.state.details).toMatchObject({ destination: "Madrid", travellers: 3 });
+      const reply = instance.state.messages.at(-1)?.text;
+      expect(reply).toContain("I didn't recognise where you're going.");
+      expect(reply).toContain("Lisbon to Madrid");
+      expect(reply).not.toContain("€49");
+    });
+  });
+
   it("refuses empty and oversized messages", async () => {
     const agent = await agentFor(crypto.randomUUID());
     await runInDurableObject(agent, async (instance: TripAgent) => {
@@ -90,18 +118,45 @@ describe("collecting trip details", () => {
     expect(await runDurableObjectAlarm(agent)).toBe(true);
   });
 
+  it("confirms the deletion only once nothing is stored, and can repeat one that failed", async () => {
+    const name = crypto.randomUUID();
+    const agent = await agentFor(name);
+    await agent.updateDetails({ origin: "Porto" });
+    const socket = (await open(name)).webSocket!;
+    let confirmed = false;
+    const confirmation = waitFor(socket, "trip-deleted").then(() => (confirmed = true));
+    socket.accept();
+
+    await runInDurableObject(agent, async (instance: TripAgent, { storage }) => {
+      const failing = vi.spyOn(storage, "deleteAll").mockRejectedValue(new Error("storage failed"));
+      await expect(instance.deleteEverything()).rejects.toThrow("storage failed");
+      failing.mockRestore();
+    });
+    await agent.updateDetails({ origin: "Braga" });
+    expect(confirmed).toBe(false);
+
+    await agent.clearData();
+    await confirmation;
+    // The next agent under this name starts empty.
+    await vi.waitFor(async () => {
+      const { cleared, details } = await stateOf(await agentFor(name));
+      expect({ cleared, origin: details.origin }).toEqual({ cleared: false, origin: null });
+    });
+  });
+
   it("does not let a late reply or another tab change a cleared trip", async () => {
     const agent = await agentFor(crypto.randomUUID());
     await runInDurableObject(agent, async (instance: TripAgent) => {
-      let answer = (_reading: Reading) => {};
+      let answer: ((reading: Reading) => void) | undefined;
       const read = () => new Promise<Reading>((resolve) => (answer = resolve));
       Object.assign(instance, { assistant: { read } });
       const pending = instance.sendMessage("to Rome");
+      await vi.waitFor(() => expect(answer).toBeDefined());
       await instance.clearData();
       const cleared = instance.state;
       expect(cleared).toMatchObject({ cleared: true, busy: false, details: { destination: null } });
 
-      answer({ changes: { destination: "Rome" }, pick: null, answer: null });
+      answer!({ changes: { destination: "Rome" }, pick: null, answer: null });
       await pending;
       await expect(instance.updateDetails({ origin: "Porto" })).rejects.toThrow("This trip was cleared");
       await expect(instance.sendMessage("to Paris")).rejects.toThrow("This trip was cleared");
