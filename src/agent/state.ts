@@ -23,6 +23,8 @@ export const noChoice = { status: "idle", options: [], selectedId: null, problem
 /** Everything the browser sees. It is sent to the page, so it must never hold personal data. */
 export interface TripState {
   version: 1;
+  /** Tells this trip from a later one under the same browser ID. */
+  tripId: string;
   /** True when the app runs without accounts, on invented data. */
   demo: boolean;
   /** True while the agent is working on an answer. */
@@ -45,6 +47,7 @@ export const MAX_MESSAGE_LENGTH = 1000;
 
 export const initialTripState: TripState = {
   version: 1,
+  tripId: "",
   demo: false,
   busy: false,
   cleared: false,
