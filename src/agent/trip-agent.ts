@@ -16,6 +16,7 @@ import {
 import { bestFlights } from "../domain/flights";
 import { formatDate, formatEuros, formatMoney, forSpeech, plural } from "../domain/format";
 import { type Limited, limitMessage, MAX_CALL_MINUTES, MAX_WATCHES } from "../domain/limits";
+import { removePrivateDetails } from "../domain/private-details";
 import { type Money, samePrice } from "../domain/money";
 import { bestStays, type StayQuery } from "../domain/stays";
 import { summarise } from "../domain/summary";
@@ -30,6 +31,7 @@ import {
   outdatedBy,
   questionFor,
   type TripBasics,
+  withoutInventedPrices,
 } from "../domain/trip";
 import { type Party, readParty } from "../domain/travellers";
 import {
@@ -62,6 +64,9 @@ import {
   selected,
   type TripState,
 } from "./state";
+
+const PRIVATE =
+  "I removed personal details from your message. You don't need to share them in the chat.";
 
 /** The searchable parts of the trip and what each one finds. */
 type Searches = Pick<TripState, "flights" | "transport" | "stays">;
@@ -127,10 +132,12 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
   /** Reads a chat message, updates the trip and replies. */
   @callable()
   async sendMessage(text: string): Promise<void> {
-    const message = typeof text === "string" ? text.trim() : "";
-    if (!message || message.length > MAX_MESSAGE_LENGTH) throw new Error("Invalid message");
+    const typed = typeof text === "string" ? text.trim() : "";
+    if (!typed || typed.length > MAX_MESSAGE_LENGTH) throw new Error("Invalid message");
 
     await this.work(async () => {
+      // From here on, only the cleaned message is stored and sent to the LLM.
+      const { text: message, removed } = removePrivateDetails(typed, this.today());
       const history = this.state.messages;
       this.say("user", message);
       if (!(await this.mayUse("messages"))) return this.say("assistant", limitMessage("messages"));
@@ -141,16 +148,19 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
         options: this.openOptions(),
         history,
       });
-      const problems = this.applyDetails(changes);
-      if (watch) return this.say("assistant", await this.setWatch(watch));
+      const problems = this.applyDetails(withoutInventedPrices(changes, message));
+      if (watch) {
+        const reply = await this.setWatch(watch);
+        return this.say("assistant", removed ? `${PRIVATE} ${reply}` : reply);
+      }
       const picked = pick === null ? null : this.pickOption(pick);
-      await this.continueTrip([answer, ...problems, picked]);
+      await this.continueTrip([removed ? PRIVATE : null, answer, ...problems, picked]);
     });
   }
 
   /** Allows one call at a time, within the daily limits. */
   override async beforeCallStart(connection: Connection): Promise<boolean> {
-    if (!this.transcriber || !this.tts) return false;
+    if (this.state.cleared || !this.transcriber || !this.tts) return false;
     if (this.call) {
       this.say("assistant", "A call is already open in another tab.");
       return false;
@@ -159,6 +169,12 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     if (await this.mayUse("calls")) return true;
     this.say("assistant", limitMessage("calls"));
     return false;
+  }
+
+  /** The voice library keeps its own copy of what is said, so clean that one too. */
+  override saveMessage(role: "user" | "assistant", text: string): void {
+    if (this.state.cleared) return;
+    super.saveMessage(role, removePrivateDetails(text, this.today()).text);
   }
 
   override onCallStart(connection: Connection): void {
@@ -418,6 +434,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
   async savePushSubscription(input: unknown): Promise<void> {
     const parsed = subscriptionSchema.safeParse(input);
     if (!parsed.success) throw new Error("Invalid push subscription");
+    if (this.state.cleared) throw new Error("This trip was cleared");
     await this.ctx.storage.put(PUSH_KEY, parsed.data);
   }
 
@@ -430,22 +447,23 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     await this.recordPrice();
   }
 
-  /** Deletes everything this agent has stored. */
+  /** Deletes the trip and closes it for good. The empty agent itself goes a second later. */
   @callable()
   async clearData(): Promise<void> {
-    const { booking } = this.state;
+    const { booking, watch } = this.state;
     if (booking?.items.some(({ status }) => status === "booking")) {
       throw new Error("Wait until the booking is confirmed");
     }
+    // Close the trip before anything else, so that no approval can slip in while the rest stops.
+    this.setState({ ...this.initialState, cleared: true });
+    // Destroying the agent closes the connection, so reply to the browser first.
+    await this.schedule(1, "deleteEverything", undefined, { idempotent: true });
     if (booking?.running) {
       await this.terminateWorkflow(booking.id).catch((error) =>
         console.error("Could not stop the booking workflow", error),
       );
     }
-    await this.endWatch();
-    this.setState(this.initialState);
-    // Destroying the agent closes the connection, so reply to the browser first.
-    await this.schedule(1, "deleteEverything");
+    await this.endWatch(watch);
   }
 
   async deleteEverything(): Promise<void> {
@@ -463,6 +481,11 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     if (!(await this.usage.reserveWatch(this.name, details.departOn))) {
       this.update({ watch: null });
       return `This demo watches at most ${MAX_WATCHES} trips at a time, and all places are taken.`;
+    }
+    if (this.state.cleared) {
+      // Clearing the trip could not free a place that was taken a moment later.
+      await this.usage.releaseWatch(this.name);
+      throw new Error("This trip was cleared");
     }
     const { from, to } = flight.outbound;
     const { departOn, returnOn } = details;
@@ -498,8 +521,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     this.updateWatch(watch.id, { scheduleId: id, nextCheckAt: next.toISOString() });
   }
 
-  private async endWatch(): Promise<void> {
-    const { watch } = this.state;
+  private async endWatch(watch = this.state.watch): Promise<void> {
     if (!watch) return;
     if (watch.scheduleId) await this.cancelSchedule(watch.scheduleId);
     await this.usage.releaseWatch(this.name);
@@ -588,6 +610,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
 
   /** Runs one action at a time, so two of them can never change the trip at once. */
   private async work(action: () => Promise<void>): Promise<void> {
+    if (this.state.cleared) throw new Error("This trip was cleared");
     if (this.state.busy) throw new Error("Still working on the last request");
     this.update({ busy: true });
     this.current = this.finish(action);
@@ -598,6 +621,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     try {
       await action();
     } catch (error) {
+      if (this.state.cleared) return;
       console.error("An action failed", error);
       this.say("assistant", "Sorry, something went wrong just now. Please try that again.");
     } finally {
@@ -607,7 +631,9 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
 
   private applyDetails(changes: DetailChanges): string[] {
     const before = this.state.details;
-    const { details, problems } = mergeDetails(before, changes, this.today());
+    // The dates of a booked trip stay, also once the trip has started.
+    const booked = this.lockedReason("flights") ?? this.lockedReason("stays");
+    const { details, problems } = mergeDetails(before, changes, this.today(), booked !== null);
     const outdated = outdatedBy(before, details);
     const locked =
       (outdated.flights && this.lockedReason("flights")) ||
@@ -762,7 +788,10 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
   }
 
   private async mayUse(what: Limited): Promise<boolean> {
-    return this.usage.take(what, this.name);
+    const allowed = await this.usage.take(what, this.name);
+    // Nothing more leaves the agent once the trip is cleared.
+    if (this.state.cleared) throw new Error("This trip was cleared");
+    return allowed;
   }
 
   private get usage() {
@@ -779,6 +808,8 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
   }
 
   private update(changes: Partial<TripState>): void {
+    // A reply that was on its way when the user cleared the trip must not bring it back.
+    if (this.state.cleared) return;
     this.setState({ ...this.state, ...changes });
   }
 }

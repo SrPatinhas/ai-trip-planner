@@ -3,7 +3,8 @@ import type { WatchRequest } from "../domain/watch";
 import type { Assistant, Reading, ReadingContext } from "./assistant";
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
-const MONTH = `(${MONTHS.join("|")})[a-z]*`;
+const MONTH =
+  "(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\b";
 const DATE = new RegExp(
   `(\\d{4}-\\d{2}-\\d{2})|(\\d{1,2})(?:st|nd|rd|th)?(?: of)? ${MONTH}(?:,? (\\d{4}))?|${MONTH} (\\d{1,2})(?:st|nd|rd|th)?(?:,? (\\d{4}))?`,
   "gi",
@@ -30,9 +31,11 @@ export class DemoAssistant implements Assistant {
         (_match, day, month) => `${day} ${month}`,
       );
 
-    const from = new RegExp(`\\bfrom ${PLACE}`, "iu").exec(text);
-    const to = new RegExp(`\\b(?:to|visit) ${PLACE}`, "iu").exec(text);
-    const pair = new RegExp(`^(\\p{L}[\\p{L}'. -]*?) to ${PLACE}`, "iu").exec(text);
+    // Without the dates, "May 12 to May 16" is not a route.
+    const route = text.replace(DATE, ";");
+    const from = new RegExp(`\\bfrom ${PLACE}`, "iu").exec(route);
+    const to = new RegExp(`\\b(?:to|visit) ${PLACE}`, "iu").exec(route);
+    const pair = new RegExp(`^(\\p{L}[\\p{L}'. -]*?) to ${PLACE}`, "iu").exec(route);
     if (from ?? pair) changes.origin = (from ?? pair)![1];
     if (to) changes.destination = to[1];
 

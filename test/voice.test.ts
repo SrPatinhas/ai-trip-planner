@@ -118,6 +118,22 @@ describe("voice calls", () => {
     browser.socket.close();
   });
 
+  it("keeps private details out of the chat and the voice history", async () => {
+    const name = crypto.randomUUID();
+    const { agent, spoken, hear } = await withSpeech(name);
+    const browser = await connect(name);
+    browser.send("start_call");
+    await browser.reaches("listening");
+    await hear("My name is Ana Silva and I go to Rome");
+    await vi.waitFor(() => expect(spoken.join(" ")).toMatch(/removed personal details/));
+    await runInDurableObject(agent, (instance: TripAgent) => {
+      const saved = JSON.stringify([instance.state, instance.getConversationHistory()]);
+      expect(saved).toContain("My name is [removed]");
+      expect(saved).not.toContain("Ana");
+    });
+    browser.socket.close();
+  });
+
   it("does not lose what is said while the last request is running", async () => {
     const { agent } = await withSpeech(crypto.randomUUID());
     await runInDurableObject(agent, async (instance: TripAgent) => {

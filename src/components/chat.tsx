@@ -12,6 +12,10 @@ interface ChatProps {
 
 export function Chat({ messages, busy, onSend, children }: ChatProps) {
   const [draft, setDraft] = useState("");
+  /** Messages that failed while the user was already typing the next one. */
+  const [failed, setFailed] = useState<string[]>([]);
+  const latestDraft = useRef(draft);
+  latestDraft.current = draft;
   const list = useRef<HTMLOListElement>(null);
   const lastId = messages.at(-1)?.id;
 
@@ -24,8 +28,16 @@ export function Chat({ messages, busy, onSend, children }: ChatProps) {
     const text = draft.trim();
     if (!text || busy) return;
     setDraft("");
-    if (!(await onSend(text))) setDraft(text);
+    await send(text);
   }
+
+  async function send(text: string) {
+    if (await onSend(text)) return;
+    if (latestDraft.current) setFailed((others) => [...others, text]);
+    else setDraft(text);
+  }
+
+  const dismiss = (index: number) => setFailed((all) => all.filter((_text, at) => at !== index));
 
   return (
     <section className="chat" aria-label="Chat">
@@ -40,6 +52,27 @@ export function Chat({ messages, busy, onSend, children }: ChatProps) {
         ))}
         {busy && <li className="assistant pending">Working on it…</li>}
       </ol>
+      {failed.map((text, index) => (
+        <div key={index} className="failed" role="group" aria-label="Message not sent">
+          <p>
+            <strong>Not sent:</strong> {text}
+          </p>
+          <button
+            type="button"
+            className="quiet"
+            disabled={busy}
+            onClick={() => {
+              dismiss(index);
+              void send(text);
+            }}
+          >
+            Try again
+          </button>
+          <button type="button" className="quiet" onClick={() => dismiss(index)}>
+            Discard
+          </button>
+        </div>
+      ))}
       {children}
       <form className="composer" onSubmit={submit}>
         <label className="visually-hidden" htmlFor="message">
@@ -57,6 +90,7 @@ export function Chat({ messages, busy, onSend, children }: ChatProps) {
           Send
         </button>
       </form>
+      <small className="hint">Please leave out names, birth dates and contact details.</small>
     </section>
   );
 }

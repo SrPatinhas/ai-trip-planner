@@ -17,16 +17,24 @@ import { VoiceCall } from "./voice-call";
 export function TripApp() {
   const [browserId, setBrowserId] = useState<string>();
   const [online, setOnline] = useState(false);
+  /** Stays true once this trip was cleared, here or in another tab. */
+  const [cleared, setCleared] = useState(false);
+  const [clearing, setClearing] = useState(false);
+  const [leftover, setLeftover] = useState(false);
   const [trip, setTrip] = useState<TripState>();
   const [error, setError] = useState<string>();
   const agent = useAgent<TripAgent, TripState>({
     agent: "TripAgent",
     name: browserId,
     // Wait for the saved ID, so that every tab opens the same agent.
-    enabled: browserId !== undefined,
+    // After clearing, reconnecting would create an empty agent that nobody can find again.
+    enabled: browserId !== undefined && (clearing || !cleared),
     onOpen: () => setOnline(true),
     onClose: () => setOnline(false),
-    onStateUpdate: setTrip,
+    onStateUpdate: (next) => {
+      setTrip(next);
+      if (next.cleared) setCleared(true);
+    },
   });
 
   useEffect(() => {
@@ -63,14 +71,44 @@ export function TripApp() {
   }
 
   async function clearData() {
-    if (await run(() => agent.stub.clearData())) {
-      await unsubscribeFromPush().catch(console.error);
-      await clearBrowserData();
+    setClearing(true);
+    const done = await run(() => agent.stub.clearData());
+    setClearing(false);
+    if (!done) return;
+    await unsubscribeFromPush().catch(console.error);
+    setCleared(true);
+    await startOver();
+  }
+
+  /** Deletes this browser's copy, then opens a new trip. */
+  async function startOver() {
+    try {
+      await clearBrowserData(browserId!);
       location.reload();
+    } catch (cause) {
+      console.error(cause);
+      setLeftover(true);
     }
   }
 
   if (!browserId || !trip) return <p className="loading">Connecting to your trip…</p>;
+
+  if (cleared) {
+    return (
+      <main className="cleared">
+        <p role="status">This trip was deleted.</p>
+        {leftover && (
+          <p className="error" role="alert">
+            This browser may still keep data from the deleted trip. Try again, or delete this
+            site's data in your browser settings.
+          </p>
+        )}
+        <button type="button" disabled={clearing} onClick={startOver}>
+          {leftover ? "Try again" : "Start a new trip"}
+        </button>
+      </main>
+    );
+  }
 
   return (
     <main className="planner">
@@ -106,8 +144,6 @@ export function TripApp() {
       </Chat>
       <div className="trip">
         <DetailsForm
-          // A new key resets the fields when the chat changes the trip.
-          key={JSON.stringify(trip.details)}
           details={trip.details}
           disabled={trip.busy}
           onSave={(changes) => run(() => agent.stub.updateDetails(changes))}
