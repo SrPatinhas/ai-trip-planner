@@ -64,7 +64,7 @@ export function mergeDetails(
   for (const field of Object.keys(fields) as DetailField[]) {
     const value = changes[field];
     if (value === undefined || value === null || value === "") continue;
-    if (PLACES.includes(field) && removePrivateDetails(String(value), today).removed) {
+    if (PLACES.includes(field) && typeof value === "string" && removePrivateDetails(value, today).removed) {
       found.push("I didn't save a place that had personal details in it.");
       continue;
     }

@@ -55,9 +55,19 @@ export function TripApp() {
     }
   }
 
+  /** Resolves to false when the agent did not take the message. */
+  async function send(text: string): Promise<boolean> {
+    let refusal: string | null = null;
+    const answered = await run(async () => {
+      refusal = await agent.stub.sendMessage(text);
+    });
+    if (refusal) setError(refusal);
+    return answered && !refusal;
+  }
+
   async function clearData() {
     clearedHere.current = true;
-    await run(() => agent.stub.clearData());
+    await run(() => agent.stub.clearData(trip!.tripId));
   }
 
   useEffect(() => {
@@ -116,7 +126,7 @@ export function TripApp() {
       <Chat
         messages={trip.messages}
         busy={trip.busy}
-        onSend={(text) => run(() => agent.stub.sendMessage(text))}
+        onSend={send}
       />
       <div className="trip">
         <DetailsForm
