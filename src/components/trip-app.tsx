@@ -147,7 +147,7 @@ export function TripApp() {
             <small>Voice calls need Workers AI, so they are off in demo mode.</small>
           </p>
         ) : (
-          <VoiceCall browserId={browserId} />
+          <VoiceCall browserId={browserId.id} />
         )}
       </Chat>
       <div className="trip">
