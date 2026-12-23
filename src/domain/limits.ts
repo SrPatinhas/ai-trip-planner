@@ -5,12 +5,19 @@
 export const DAILY_LIMITS = {
   /** Each message is one LLM call of about 45 Neurons, so 200 stay near the 10,000 free ones. */
   messages: { browser: 60, total: 200 },
+  flights: { browser: 20, total: 200 },
+  stays: { browser: 20, total: 200 },
+  /** Each transport search costs AI Gateway credits. */
+  transport: { browser: 10, total: 100 },
 } as const;
 
 export type Limited = keyof typeof DAILY_LIMITS;
 
 const NAMES: Record<Limited, string> = {
   messages: "messages",
+  flights: "flight searches",
+  stays: "stay searches",
+  transport: "transport searches",
 };
 
 export const limitMessage = (what: Limited): string =>

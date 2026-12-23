@@ -4,7 +4,7 @@ import { ProviderError } from "./errors";
 import { LiteApiStays } from "./liteapi";
 
 export interface StayProvider {
-  search(query: StayQuery): Promise<StayOffer[]>;
+  search(query: StayQuery, signal?: AbortSignal): Promise<StayOffer[]>;
 }
 
 /** Only demo mode uses invented stays. A missing key is an error, never a silent switch. */

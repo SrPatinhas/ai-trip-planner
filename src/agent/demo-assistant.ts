@@ -79,13 +79,22 @@ export class DemoAssistant implements Assistant {
 const onlyChanges = (changes: DetailChanges): Reading => ({ changes, pick: null, answer: null });
 
 const ORDINALS = ["first", "second", "third", "fourth", "fifth"];
+/** The whole message must be a choice. A question or a refusal can mention an option too. */
+const PICK = new RegExp(
+  "^(?:(?:ok|okay|yes|great|please)[,.!]? )*" +
+    "(?:(?:i'll|i will|let's|i'd like to|i want to) )?(?:(?:take|have|choose|pick|select|go (?:with|for)|i'd like|i would like|i want|i prefer) )?" +
+    `(?:the )?(?:(cheapest|${ORDINALS.join("|")})(?: (?:one|option|flight|stay|hotel|apartment|hostel))?|(?:(?:option|number|flight|stay) ?)?(\\d))` +
+    "(?:,? (?:please|thanks|thank you))?[.!]?$",
+  "i",
+);
 
 function readPick(text: string): number | null {
-  if (/\bcheapest\b/i.test(text)) return 1;
-  const ordinal = ORDINALS.findIndex((word) => new RegExp(`\\b${word}\\b`, "i").test(text));
-  if (ordinal >= 0) return ordinal + 1;
-  const number = /^(?:option|number|flight|stay)?\s*(\d)$/i.exec(text)?.[1];
-  return number ? Number(number) : null;
+  const match = PICK.exec(text.replaceAll("’", "'").replace(/\s+/g, " "));
+  if (!match) return null;
+  if (match[2]) return Number(match[2]);
+  const word = match[1]!.toLowerCase();
+  // Options are sorted by price.
+  return word === "cheapest" ? 1 : ORDINALS.indexOf(word) + 1;
 }
 
 function toNumber(text: string): number | undefined {

@@ -3,7 +3,7 @@ import type { TransportLink, TransportQuery } from "../domain/transport";
 import { ProviderError } from "./errors";
 
 export interface TransportProvider {
-  search(query: TransportQuery): Promise<TransportLink[]>;
+  search(query: TransportQuery, signal?: AbortSignal): Promise<TransportLink[]>;
 }
 
 const MAX_LINKS = 4;
@@ -19,7 +19,8 @@ export function transportProvider(env: Env): TransportProvider {
 export class WebTransport implements TransportProvider {
   constructor(private readonly source: WebSearchSource) {}
 
-  async search({ from, airport, city }: TransportQuery): Promise<TransportLink[]> {
+  async search({ from, airport, city }: TransportQuery, signal?: AbortSignal): Promise<TransportLink[]> {
+    signal?.throwIfAborted();
     try {
       const { items } = await this.source.search({
         query: `How to get from ${from} to ${city} airport (${airport}): train, bus, taxi or transfer`,
