@@ -2,6 +2,7 @@ import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "c
 import { exports } from "cloudflare:workers";
 import { getAgentByName } from "agents";
 import { describe, expect, it } from "vitest";
+import type { Reading } from "../src/agent/assistant";
 import type { TripAgent } from "../src/agent/trip-agent";
 
 const browserId = "3f0c1b9e-7a52-4c7e-9d0a-1f2e3d4c5b6a";
@@ -87,6 +88,42 @@ describe("collecting trip details", () => {
     await agent.clearData();
     expect((await stateOf(agent)).details.origin).toBeNull();
     expect(await runDurableObjectAlarm(agent)).toBe(true);
+  });
+
+  it("does not let a late reply or another tab change a cleared trip", async () => {
+    const agent = await agentFor(crypto.randomUUID());
+    await runInDurableObject(agent, async (instance: TripAgent) => {
+      let answer = (_reading: Reading) => {};
+      const read = () => new Promise<Reading>((resolve) => (answer = resolve));
+      Object.assign(instance, { assistant: { read } });
+      const pending = instance.sendMessage("to Rome");
+      await instance.clearData();
+      const cleared = instance.state;
+      expect(cleared).toMatchObject({ cleared: true, busy: false, details: { destination: null } });
+
+      answer({ changes: { destination: "Rome" }, pick: null, answer: null });
+      await pending;
+      await expect(instance.updateDetails({ origin: "Porto" })).rejects.toThrow("This trip was cleared");
+      await expect(instance.sendMessage("to Paris")).rejects.toThrow("This trip was cleared");
+      await instance.clearData();
+      expect(instance.state).toEqual(cleared);
+    });
+  });
+
+  it("neither stores nor passes on private details", async () => {
+    const agent = await agentFor(crypto.randomUUID());
+    await runInDurableObject(agent, async (instance: TripAgent) => {
+      const seen: string[] = [];
+      const read = async (message: string) => {
+        seen.push(message);
+        return { changes: { destination: "Rome from €49" }, pick: null, answer: null };
+      };
+      Object.assign(instance, { assistant: { read } });
+      await instance.sendMessage("My name is Ana Silva and I go to Rome, ana@example.com");
+      expect(seen).toEqual(["My name is [removed] and I go to Rome, [removed]"]);
+      expect(JSON.stringify(instance.state)).not.toMatch(/Ana|example\.com|49/);
+      expect(instance.state.messages.at(-1)?.text).toMatch(/removed personal details/);
+    });
   });
 });
 

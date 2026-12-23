@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { mayStatePrice } from "./amounts";
 
 export const STAY_TYPES = ["hotel", "apartment", "hostel"] as const;
 export type StayType = (typeof STAY_TYPES)[number];
@@ -99,7 +100,8 @@ export function mergeDetails(
     else found.push(problems[field]);
   }
 
-  if (details.departOn && details.departOn !== current.departOn && details.departOn <= today) {
+  // A saved date is checked too, because days pass between visits.
+  if (details.departOn && details.departOn <= today) {
     found.push("The departure date has to be after today.");
     details.departOn = null;
   }
@@ -131,6 +133,23 @@ const questions: Record<DetailField, string> = {
   stayArea: "Which area would you like to stay in? Say “anywhere” if you don't mind.",
   nightlyBudget: "What is the most you'd pay per night in euros, for everyone?",
 };
+
+const PLACES = ["origin", "destination", "transportFrom", "stayArea"] as const satisfies DetailField[];
+
+/**
+ * Drops places from the LLM that could state a price, because the planner
+ * repeats places in its replies. Names such as "Three Rivers" pass when the user
+ * wrote them.
+ */
+export function withoutInventedPrices(changes: DetailChanges, message: string): DetailChanges {
+  const checked = { ...changes };
+  for (const field of PLACES) {
+    const place = checked[field];
+    if (typeof place !== "string" || !mayStatePrice(place)) continue;
+    if (!message.toLowerCase().includes(place.trim().toLowerCase())) delete checked[field];
+  }
+  return checked;
+}
 
 export function questionFor(field: DetailField): string {
   return questions[field];
