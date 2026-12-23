@@ -194,7 +194,7 @@ describe("booking a trip", () => {
     await reaches(agent, "flight", "approval");
     const { approvalId, price } = await itemOf(agent, "flight");
     await inside(agent, async (instance) => {
-      const clearing = instance.clearData();
+      const clearing = instance.clearData(instance.state.tripId);
       await expect(instance.approveItem(approvalId!, price, party)).rejects.toThrow("nothing to approve");
       await clearing;
       expect(instance.state).toMatchObject({ cleared: true, booking: null });

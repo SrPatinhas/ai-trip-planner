@@ -16,15 +16,37 @@ const BIRTH_DATE = new RegExp(
   "giu",
 );
 const DATE_WITH_YEAR = new RegExp(`\\b(?:${FULL_DATE}|${TWO_DIGIT_YEAR})\\b`, "gi");
+/** Groups of digits as a phone number has them, with any dates in between. */
+const DIGIT_GROUPS = /(?<![\d\p{Sc}])(?:\+\s?)?\d(?:[ .()-]{0,2}\d)*/gu;
 const PHONE = /(?<![\d\p{Sc}])(?:\+\s?)?\d(?:[ .()-]{0,2}\d){8,14}(?!\d)/gu;
 const NAME =
-  /\b(name(?: is|:|'s)\s+)\p{L}[\p{L}'’ -]*?(?=\s+(?:and|from|to|with|for|born|going|travelling|i|i'm|we|we're|my|her|his|their)\b|\s*[,.;!?\d[\u0000]|\s*$)/giu;
+  /\b(name(?: is|:|'s)\s+)\p{L}[\p{L}\p{M}'’ -]*?(?=\s+(?:and|from|to|with|for|born|going|travelling|i|i'm|we|we're|my|her|his|their)\b|\s*[,.;!?\d[\u0000]|\s*$)/giu;
 // Require a clause separator or a travel verb with a date or route after it.
 // A bare word such as "To" can be part of a name.
 const NAMES =
   /\b(names(?: are|:)\s+)[^.;!?\n]+?(?=(?:\s*,\s*(?:and\s+)?|\s+and\s+)(?:from|to|leaving|departing|return(?:ing)?|going|travell?ing|flying)\b|\s+(?:leaving|departing|return(?:ing)?|going|travell?ing|flying)\s+(?:\u0000date:|\d|(?:on|for|from|to)\b)|\s*\u0000date:|[.;!?\n]|$)/gi;
 
 const REMOVED = "[removed]";
+
+const countDigits = (text: string) => text.replace(/\D/g, "").length;
+
+/**
+ * Whether these groups of digits are a phone number with a part that looks like
+ * a date, such as "+351 12-05-27 123". Dates next to other numbers are not:
+ * "2027-05-12 2027-05-16" or "2027-05-12 900".
+ */
+function isPhoneWithDate(groups: string): boolean {
+  const digits = countDigits(groups);
+  if (digits < 9 || digits > 15) return false;
+  // What is left between the dates. Joined by "-" or ".", it belongs to the date.
+  const rest = groups.split(DATE_WITH_YEAR);
+  if (rest.length < 2) return false;
+  // A whole phone number beside a date is found on its own.
+  if (rest.some((part) => countDigits(part) >= 9)) return false;
+  const joined = rest.some((part) => /^[.-]\d{2}|\d{2}[.-]$/.test(part));
+  const between = countDigits(rest[0]!) >= 3 && countDigits(rest.at(-1)!) >= 3;
+  return joined || between || (groups.startsWith("+") && countDigits(rest.join("")) > 0);
+}
 
 /**
  * Removes traveller details that the planner must neither store nor send to the
@@ -51,6 +73,7 @@ export function removePrivateDetails(
     .replace(EMAIL, REMOVED)
     .replace(DOCUMENT, REMOVED)
     .replace(BIRTH_DATE, REMOVED)
+    .replace(DIGIT_GROUPS, (groups) => (isPhoneWithDate(groups) ? REMOVED : groups))
     .replace(DATE_WITH_YEAR, (date) => {
       if (!isTripDate(date)) return REMOVED;
       return `${marker}${dates.push(date) - 1}\u0000`;
