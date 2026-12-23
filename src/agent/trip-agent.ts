@@ -1,5 +1,12 @@
 import { Agent, callable, type Connection } from "agents";
 import {
+  type Transcriber,
+  type TTSProvider,
+  withVoice,
+  WorkersAIFluxSTT,
+  WorkersAITTS,
+} from "agents/voice";
+import {
   type Approval,
   type BookingItem,
   type BookResult,
@@ -7,8 +14,8 @@ import {
   isHeld,
 } from "../domain/booking";
 import { bestFlights } from "../domain/flights";
-import { formatDate, formatEuros, formatMoney, plural } from "../domain/format";
-import { type Limited, limitMessage, MAX_WATCHES } from "../domain/limits";
+import { formatDate, formatEuros, formatMoney, forSpeech, plural } from "../domain/format";
+import { type Limited, limitMessage, MAX_CALL_MINUTES, MAX_WATCHES } from "../domain/limits";
 import { type Money, samePrice } from "../domain/money";
 import { bestStays, type StayQuery } from "../domain/stays";
 import { summarise } from "../domain/summary";
@@ -79,13 +86,23 @@ const PUSH_KEY = "push-subscription";
 const UNKNOWN_RESULT =
   "It may have been booked, so I won't try again. Check it in the provider's dashboard.";
 
+const VoiceAgent = withVoice(Agent, { maxMessageCount: MAX_MESSAGES });
+
 /** One agent per browser. It owns the trip and is the only writer of its state. */
-export class TripAgent extends Agent<Env, TripState> {
+export class TripAgent extends VoiceAgent<Env, TripState> {
   override initialState: TripState = { ...initialTripState, demo: this.env.DEMO === "true" };
 
   private readonly assistant: Assistant = this.env.AI
     ? LlmAssistant.onWorkersAI(this.env.AI)
     : new DemoAssistant();
+
+  override transcriber: Transcriber | undefined = this.env.AI && new WorkersAIFluxSTT(this.env.AI);
+  override tts: TTSProvider | undefined = this.env.AI && new WorkersAITTS(this.env.AI);
+
+  /** The connection that is on a call, and the timer that ends it. */
+  private call: { connectionId: string; timer?: ReturnType<typeof setTimeout> } | null = null;
+  /** The action in progress. It never rejects. */
+  private current: Promise<void> = Promise.resolve();
 
   /** Browsers can read the state but not write it. Every change goes through a method. */
   override validateStateChange(_next: TripState, source: Connection | "server"): void {
@@ -129,6 +146,52 @@ export class TripAgent extends Agent<Env, TripState> {
       const picked = pick === null ? null : this.pickOption(pick);
       await this.continueTrip([answer, ...problems, picked]);
     });
+  }
+
+  /** Allows one call at a time, within the daily limits. */
+  override async beforeCallStart(connection: Connection): Promise<boolean> {
+    if (!this.transcriber || !this.tts) return false;
+    if (this.call) {
+      this.say("assistant", "A call is already open in another tab.");
+      return false;
+    }
+    this.call = { connectionId: connection.id };
+    if (await this.mayUse("calls")) return true;
+    this.say("assistant", limitMessage("calls"));
+    return false;
+  }
+
+  override onCallStart(connection: Connection): void {
+    if (this.call?.connectionId !== connection.id) return;
+    this.call.timer = setTimeout(() => {
+      this.say("assistant", `Calls end after ${MAX_CALL_MINUTES} minutes. You can go on in the chat.`);
+      this.forceEndCall(connection);
+    }, MAX_CALL_MINUTES * 60_000);
+  }
+
+  override onCallEnd(connection: Connection): void {
+    if (this.call?.connectionId !== connection.id) return;
+    clearTimeout(this.call.timer);
+    this.call = null;
+  }
+
+  /** A closed tab does not trigger `onCallEnd`. */
+  override onClose(connection: Connection, code: number, reason: string, wasClean: boolean) {
+    this.onCallEnd(connection);
+    return super.onClose(connection, code, reason, wasClean);
+  }
+
+  /**
+   * Treats speech exactly like a typed message, so a call can do no more than
+   * the chat: approvals still need a tap on the screen.
+   */
+  override async onTurn(transcript: string): Promise<string> {
+    // Someone who interrupts speaks while the last request may still be running.
+    while (this.state.busy) await this.current;
+    await this.sendMessage(transcript.slice(0, MAX_MESSAGE_LENGTH));
+    const { messages } = this.state;
+    const replies = messages.slice(messages.findLastIndex(({ role }) => role === "user") + 1);
+    return forSpeech(replies.map(({ text }) => text).join(" "));
   }
 
   /** Saves changes made in the trip details form. */
@@ -527,6 +590,11 @@ export class TripAgent extends Agent<Env, TripState> {
   private async work(action: () => Promise<void>): Promise<void> {
     if (this.state.busy) throw new Error("Still working on the last request");
     this.update({ busy: true });
+    this.current = this.finish(action);
+    await this.current;
+  }
+
+  private async finish(action: () => Promise<void>): Promise<void> {
     try {
       await action();
     } catch (error) {

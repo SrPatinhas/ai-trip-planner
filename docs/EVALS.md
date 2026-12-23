@@ -39,6 +39,7 @@ Set in `src/domain/limits.ts`. They reset at 00:00 UTC.
 | Transport searches | 10 | 100 |
 | Booking runs | 10 | 100 |
 | Price checks | 3 | 8 |
+| Voice calls, five minutes each | 3 | 10 |
 
 At most five price watches run at once.
 

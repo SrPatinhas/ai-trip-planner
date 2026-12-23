@@ -19,7 +19,7 @@ npm run dev
 
 Open the address that Vite prints. `npm run dev` uses Workers AI, so it needs a Cloudflare account and `npx cf login` first.
 
-**No accounts yet?** `npm run dev:demo` runs the app without any. A pattern matcher replaces the LLM, so the chat only understands simple sentences, and the page says that it is a demo. Two of its options show what happens when things go wrong: "Price Rise Jet" costs more after you approve it, and the "Sold Out" stays fail.
+**No accounts yet?** `npm run dev:demo` runs the app without any. A pattern matcher replaces the LLM, so the chat only understands simple sentences, and the page says that it is a demo. Two of its options show what happens when things go wrong: "Price Rise Jet" costs more after you approve it, and the "Sold Out" stays fail. Voice calls are off, because speech needs Workers AI.
 
 | Command | What it does |
 |---|---|

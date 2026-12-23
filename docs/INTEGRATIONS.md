@@ -58,6 +58,7 @@ Runs the app, the agent, the LLM and voice. Workers AI is connected through a bi
 
 - The free plan includes 10,000 Neurons a day and resets at 00:00 UTC. After that, AI calls fail until the reset.
 - The Workers Paid plan continues past the limit at $0.011 per 1,000 Neurons.
+- A voice call uses at least 700 Neurons a minute, so the free plan covers about two full five-minute calls a day.
 - AI calls made while developing locally also use this allowance.
 
 ## 2. Cloudflare Web Search

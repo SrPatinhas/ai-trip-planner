@@ -12,12 +12,16 @@ export const DAILY_LIMITS = {
   bookings: { browser: 10, total: 100 },
   /** SerpApi's free plan has 250 searches a month, so 8 a day is the most it can take. */
   prices: { browser: 3, total: 8 },
+  /** Listening for five minutes costs about 3,500 of the 10,000 free Neurons a day. */
+  calls: { browser: 3, total: 10 },
 } as const;
 
 export type Limited = keyof typeof DAILY_LIMITS;
 
 /** Five daily watches use about 150 of the 250 monthly searches. */
 export const MAX_WATCHES = 5;
+
+export const MAX_CALL_MINUTES = 5;
 
 const NAMES: Record<Limited, string> = {
   messages: "messages",
@@ -26,6 +30,7 @@ const NAMES: Record<Limited, string> = {
   transport: "transport searches",
   bookings: "bookings",
   prices: "price checks",
+  calls: "voice calls",
 };
 
 export const limitMessage = (what: Limited): string =>

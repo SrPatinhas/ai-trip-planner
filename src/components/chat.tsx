@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { type ChatMessage, MAX_MESSAGE_LENGTH } from "../agent/state";
 
 interface ChatProps {
@@ -6,9 +6,11 @@ interface ChatProps {
   busy: boolean;
   /** Resolves to false when the message could not be sent. */
   onSend: (text: string) => Promise<boolean>;
+  /** The voice controls, shown above the message box. */
+  children?: ReactNode;
 }
 
-export function Chat({ messages, busy, onSend }: ChatProps) {
+export function Chat({ messages, busy, onSend, children }: ChatProps) {
   const [draft, setDraft] = useState("");
   const list = useRef<HTMLOListElement>(null);
   const lastId = messages.at(-1)?.id;
@@ -38,6 +40,7 @@ export function Chat({ messages, busy, onSend }: ChatProps) {
         ))}
         {busy && <li className="assistant pending">Working on it…</li>}
       </ol>
+      {children}
       <form className="composer" onSubmit={submit}>
         <label className="visually-hidden" htmlFor="message">
           Message

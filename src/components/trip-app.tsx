@@ -12,6 +12,7 @@ import { PriceWatchCard } from "./price-watch";
 import { StayOptions } from "./stay-options";
 import { Summary } from "./summary";
 import { TransportLinks } from "./transport-links";
+import { VoiceCall } from "./voice-call";
 
 export function TripApp() {
   const [browserId] = useState(() => getBrowserId());
@@ -80,7 +81,15 @@ export function TripApp() {
         messages={trip.messages}
         busy={trip.busy}
         onSend={(text) => run(() => agent.stub.sendMessage(text))}
-      />
+      >
+        {trip.demo ? (
+          <p className="voice">
+            <small>Voice calls need Workers AI, so they are off in demo mode.</small>
+          </p>
+        ) : (
+          <VoiceCall browserId={browserId} />
+        )}
+      </Chat>
       <div className="trip">
         <DetailsForm
           // A new key resets the fields when the chat changes the trip.
