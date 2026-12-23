@@ -78,8 +78,8 @@ export function TripApp() {
         <p role="status">This trip was deleted.</p>
         {leftover && (
           <p className="error" role="alert">
-            This browser still keeps the ID of the deleted trip. Try again, or delete this site's
-            data in your browser settings.
+            This browser may still keep data from the deleted trip. Try again, or delete this
+            site's data in your browser settings.
           </p>
         )}
         <button type="button" disabled={clearing} onClick={startOver}>
