@@ -14,3 +14,10 @@ export function requireBrowserId(request: Request, name: string): Response | und
   }
   return undefined;
 }
+
+/** Slows down anyone who opens many agents to get around the limits for one browser. */
+export async function limitConnections(request: Request, env: Env): Promise<Response | undefined> {
+  const key = request.headers.get("CF-Connecting-IP") ?? "local";
+  const { success } = await env.CONNECTIONS.limit({ key });
+  return success ? undefined : new Response("Too many connections", { status: 429 });
+}

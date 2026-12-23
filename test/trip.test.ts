@@ -42,6 +42,14 @@ describe("mergeDetails", () => {
     expect(problems).toHaveLength(1);
   });
 
+  it("does not save personal details in a place", () => {
+    for (const place of ["ana@example.com", "Rome, +351 912 345 678", "Rome, born 03/05/85"]) {
+      const { details, problems } = mergeDetails(trip, { destination: place, travellers: 3 }, today);
+      expect(details).toEqual({ ...trip, travellers: 3 });
+      expect(problems).toEqual(["I didn't save a place that had personal details in it."]);
+    }
+  });
+
   it("asks again for a saved departure that is no longer ahead", () => {
     for (const now of ["2027-05-12", "2027-05-13"]) {
       const { details, problems } = mergeDetails(trip, { travellers: 3 }, now);
@@ -61,10 +69,13 @@ describe("withoutInventedPrices", () => {
   it("drops a place that could state a price, unless the user wrote it", () => {
     const changes = { origin: "Three Rivers", destination: "Rome from €49", budget: 900 };
     expect(withoutInventedPrices(changes, "from three rivers to Rome, €900")).toEqual({
-      origin: "Three Rivers",
-      budget: 900,
+      changes: { origin: "Three Rivers", budget: 900 },
+      problems: ["I didn't recognise where you're going."],
     });
-    expect(withoutInventedPrices({ destination: "Lisbon" }, "Lisboa")).toEqual({ destination: "Lisbon" });
+    expect(withoutInventedPrices({ destination: "Lisbon" }, "Lisboa")).toEqual({
+      changes: { destination: "Lisbon" },
+      problems: [],
+    });
   });
 });
 

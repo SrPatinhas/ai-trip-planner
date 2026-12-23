@@ -18,6 +18,11 @@ export default defineConfig((ctx) => ({
       DEMO: bindings.text(usesFakes(ctx.mode) ? "true" : "false"),
       DUFFEL_ACCESS_TOKEN: !usesFakes(ctx.mode) && bindings.secret(),
       LITEAPI_KEY: !usesFakes(ctx.mode) && bindings.secret(),
+      CONNECTIONS: bindings.rateLimit({
+        // Any number that no other Worker in the account uses.
+        namespace: "20261",
+        simple: { limit: 30, period: 60 },
+      }),
       TripAgent: bindings.durableObject({
         worker: "ai-trip-planner",
         exportName: "TripAgent",
@@ -25,6 +30,7 @@ export default defineConfig((ctx) => ({
     },
     exports: {
       TripAgent: exports.durableObject({ storage: "sqlite" }),
+      UsageLimits: exports.durableObject({ storage: "sqlite" }),
     },
   },
 }));
