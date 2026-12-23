@@ -33,7 +33,7 @@ Set in `src/domain/limits.ts`. They reset at 00:00 UTC.
 
 | Per day | One browser | Everyone |
 |---|---|---|
-| Messages (one LLM call each) | 60 | 400 |
+| Messages (one LLM call each) | 60 | 200 |
 | Flight searches | 20 | 200 |
 | Stay searches | 20 | 200 |
 | Transport searches | 10 | 100 |

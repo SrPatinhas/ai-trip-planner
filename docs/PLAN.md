@@ -45,9 +45,9 @@ flowchart LR
 | Traveller names, birth dates, contacts | Browser storage | Sent only to book an approved item, and never to the LLM |
 | The same details, after an approval | Booking workflow, deleted one hour after it ends | A booking must survive a restart |
 
-If someone types such details in the chat, the agent removes contacts, document numbers, birth dates and names introduced as names ("my name is...") before it stores the message or sends it to the LLM. Other names can't be told apart from places with certainty, so the page also asks people to leave them out.
+If someone types such details in the chat, the agent removes contacts, document numbers, birth dates and names introduced as names ("my name is...") before it stores the message or sends it to the LLM. A place in the form that contains them is refused. Other names can't be told apart from places with certainty, so the page also asks people to leave them out.
 
-A "Clear my data" button deletes both.
+A "Clear my data" button deletes both. The page says so only after the server confirms that nothing is left.
 
 ## Booking rules
 
@@ -76,7 +76,7 @@ The interface must label test flights and live prices clearly, because they come
 
 - **Workers AI:** 10,000 free Neurons a day. Listening to a call uses 700 a minute and speaking about 1,360 for every 1,000 characters, so a full five-minute call takes at least 3,500. Calls end after five minutes, with at most ten a day for everyone. More than about two a day needs the paid plan.
 - **SerpApi:** a daily watch uses about 30 searches a month. The demo allows five watches in total, about 150 a month, and leaves the rest for testing.
-- **Public demo:** limits on searches, messages and call time for each visitor.
+- **Public demo:** daily limits on searches, messages and call time, for each visitor and for everyone together. Step 2 adds the one for messages: 60 for each browser and 200 in total, about the free Neurons of a day.
 
 ## Pull requests
 
@@ -85,7 +85,7 @@ Each row is one pull request. Everything up to PR 6 covers the assignment.
 | PR | Content | Done when | Accounts needed |
 |---|---|---|---|
 | 1. Project base | TanStack Start app, empty agent, type check, tests and build in GitHub Actions | The app runs locally and checks pass | None |
-| 2. Trip chat | LLM replies, trip details form, memory | A trip survives a refresh | Cloudflare |
+| 2. Trip chat | LLM replies, trip details form, memory, daily message limit | A trip survives a refresh | Cloudflare |
 | 3. Flights | Duffel search and result cards | Options match route, dates and travellers | Duffel |
 | 4. Stays and transport | LiteAPI search, transport suggestions, trip summary | A full trip shows one total | LiteAPI, AI Gateway credits |
 | 5. Booking | Workflow, approvals, price changes, failures | Nothing can be booked without approval | Duffel, LiteAPI |

@@ -75,6 +75,35 @@ describe("collecting trip details", () => {
     expect((await stateOf(agent)).messages.at(-1)?.text).toMatch(/1 to 9 travellers.*What day/);
   });
 
+  it("explains a rejected place correction while applying other changes", async () => {
+    const agent = await agentFor(crypto.randomUUID());
+    await runInDurableObject(agent, async (instance: TripAgent) => {
+      await instance.updateDetails({
+        origin: "Lisbon",
+        destination: "Madrid",
+        departOn: "2099-05-12",
+        returnOn: "2099-05-16",
+        travellers: 2,
+        budget: 900,
+      });
+      const read = async (): Promise<Reading> => ({
+        changes: { destination: "Rome from €49", travellers: 3 },
+        pick: null,
+        watch: null,
+        answer: null,
+      });
+      Object.assign(instance, { assistant: { read } });
+
+      await instance.sendMessage("Change the destination to Rome for 3 people.");
+
+      expect(instance.state.details).toMatchObject({ destination: "Madrid", travellers: 3 });
+      const reply = instance.state.messages.at(-1)?.text;
+      expect(reply).toContain("I didn't recognise where you're going.");
+      expect(reply).toContain("Do you need transport to the airport?");
+      expect(reply).not.toContain("€49");
+    });
+  });
+
   it("refuses empty and oversized messages", async () => {
     const agent = await agentFor(crypto.randomUUID());
     await runInDurableObject(agent, async (instance: TripAgent) => {
@@ -89,6 +118,32 @@ describe("collecting trip details", () => {
     await agent.clearData();
     expect((await stateOf(agent)).details.origin).toBeNull();
     expect(await runDurableObjectAlarm(agent)).toBe(true);
+  });
+
+  it("confirms the deletion only once nothing is stored, and can repeat one that failed", async () => {
+    const name = crypto.randomUUID();
+    const agent = await agentFor(name);
+    await agent.updateDetails({ origin: "Porto" });
+    const socket = (await open(name)).webSocket!;
+    let confirmed = false;
+    const confirmation = waitFor(socket, "trip-deleted").then(() => (confirmed = true));
+    socket.accept();
+
+    await runInDurableObject(agent, async (instance: TripAgent, { storage }) => {
+      const failing = vi.spyOn(storage, "deleteAll").mockRejectedValue(new Error("storage failed"));
+      await expect(instance.deleteEverything()).rejects.toThrow("storage failed");
+      failing.mockRestore();
+    });
+    await agent.updateDetails({ origin: "Braga" });
+    expect(confirmed).toBe(false);
+
+    await agent.clearData();
+    await confirmation;
+    // The next agent under this name starts empty.
+    await vi.waitFor(async () => {
+      const { cleared, details } = await stateOf(await agentFor(name));
+      expect({ cleared, origin: details.origin }).toEqual({ cleared: false, origin: null });
+    });
   });
 
   it("does not let a late reply or another tab change a cleared trip", async () => {

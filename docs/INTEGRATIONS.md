@@ -57,6 +57,7 @@ Runs the app, the agent, the LLM and voice. Workers AI is connected through a bi
 **Limits**
 
 - The free plan includes 10,000 Neurons a day and resets at 00:00 UTC. After that, AI calls fail until the reset.
+- The app stops at 200 chat messages a day for everyone, and 60 for each browser. A new browser ID gets new limits. A rate limit (`CONNECTIONS`) also stops each IP address at about 30 connections a minute. Neither needs setup.
 - The Workers Paid plan continues past the limit at $0.011 per 1,000 Neurons.
 - A voice call uses at least 700 Neurons a minute, so the free plan covers about two full five-minute calls a day.
 - AI calls made while developing locally also use this allowance.

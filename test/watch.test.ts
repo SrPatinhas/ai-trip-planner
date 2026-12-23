@@ -174,19 +174,26 @@ describe("price watch in a trip", () => {
     });
   });
 
-  it("gives its place back when the trip is cleared", async () => {
+  it("gives its place back when the trip is cleared, or keeps the trip's deletion open", async () => {
+    let name = "";
+    const places = () =>
+      runInDurableObject(exports.UsageLimits.getByName("all-visitors"), (_instance, { storage }) =>
+        storage.sql.exec("SELECT * FROM watches WHERE who = ?", name).toArray(),
+      );
     await plan(async (agent) => {
+      name = agent.name;
       await agent.startWatch({ target: 100, every: "day", time: "08:00" });
-      const usage = exports.UsageLimits.getByName("all-visitors");
-      const places = () =>
-        runInDurableObject(usage, (_instance, { storage }) =>
-          storage.sql.exec("SELECT * FROM watches WHERE who = ?", agent.name).toArray(),
-        );
       expect(await places()).toHaveLength(1);
+
+      const failing = { releaseWatch: () => Promise.reject(new Error("limits failed")) };
+      const spy = vi.spyOn(agent as unknown as { usage: unknown }, "usage", "get").mockReturnValue(failing);
+      await expect(agent.deleteEverything()).rejects.toThrow("limits failed");
+      spy.mockRestore();
+      expect(agent.state.watch).not.toBeNull();
+
       await agent.clearData();
-      expect(await places()).toHaveLength(0);
-      expect((await agent.listSchedules()).map(({ callback }) => callback)).toEqual(["deleteEverything"]);
     });
+    await vi.waitFor(async () => expect(await places()).toHaveLength(0));
   });
 
   it("needs a trip first", async () => {
