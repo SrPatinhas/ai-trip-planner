@@ -1,0 +1,12 @@
+{
+  "extends": "agents/tsconfig",
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "types": ["node", "vite/client"],
+    "noUncheckedIndexedAccess": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true
+  },
+  "include": ["src", "test", "*.config.ts", ".cloudflare/types/index.d.ts"]
+}

@@ -1,0 +1,15 @@
+import handler from "@tanstack/react-start/server-entry";
+import { routeAgentRequest } from "agents";
+import { requireBrowserId } from "./agent/access";
+
+export { TripAgent } from "./agent/trip-agent";
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const agentResponse = await routeAgentRequest(request, env, {
+      onBeforeConnect: (req, lobby) => requireBrowserId(req, lobby.name),
+      onBeforeRequest: (req, lobby) => requireBrowserId(req, lobby.name),
+    });
+    return agentResponse ?? handler.fetch(request);
+  },
+};
