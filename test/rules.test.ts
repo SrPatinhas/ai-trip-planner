@@ -80,8 +80,7 @@ describe("daily limits", () => {
     let calls = 0;
     const counting = { read: async () => (calls++, { changes: {}, pick: null, answer: null }) };
     const messages = Array.from({ length: DAILY_LIMITS.messages.browser + 1 }, () => "hi");
-    const { state } = await playTrip(messages, counting);
+    await expect(playTrip(messages, counting)).rejects.toThrow(/daily limit for messages/);
     expect(calls).toBe(DAILY_LIMITS.messages.browser);
-    expect(state.messages.at(-1)!.text).toMatch(/daily limit for messages/);
   });
 });
