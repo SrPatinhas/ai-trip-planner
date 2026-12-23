@@ -76,7 +76,7 @@ The interface must label test flights and live prices clearly, because they come
 
 - **Workers AI:** 10,000 free Neurons a day. Live voice uses the most, so calls get a time limit.
 - **SerpApi:** a daily watch uses about 30 searches a month. The demo allows five watches in total, about 150 a month, and leaves the rest for testing.
-- **Public demo:** daily limits on searches, messages and call time, for each visitor and for everyone together. Step 2 adds the one for messages: 60 for each browser and 200 in total, about the free Neurons of a day.
+- **Public demo:** daily limits on searches, messages and call time, for each visitor and for everyone together. Step 2 adds the one for messages: 60 for each browser and 200 in total, about the free Neurons of a day. Step 4 adds those for searches, listed in `src/domain/limits.ts`.
 
 ## Pull requests
 

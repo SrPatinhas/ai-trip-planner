@@ -1,5 +1,5 @@
 import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
-import { exports } from "cloudflare:workers";
+import { env, exports } from "cloudflare:workers";
 import { getAgentByName } from "agents";
 import { describe, expect, it, vi } from "vitest";
 import type { Reading } from "../src/agent/assistant";
@@ -214,6 +214,8 @@ describe("planning a trip", () => {
     await agent.sendMessage("no");
     return agent;
   };
+  const selectFlight = async (agent: Awaited<ReturnType<typeof agentFor>>, id: string) =>
+    agent.selectFlight(id, (await stateOf(agent)).flights.searchId);
   const lastReply = async (agent: Awaited<ReturnType<typeof agentFor>>) =>
     (await stateOf(agent)).messages.at(-1)!.text;
 
@@ -241,7 +243,7 @@ describe("planning a trip", () => {
 
   it("drops the chosen flight when the trip changes", async () => {
     const agent = await flightsFound();
-    await agent.selectFlight("demo-flight-1");
+    await selectFlight(agent, "demo-flight-1");
     await agent.updateDetails({ travellers: 3 });
     const { flights } = await stateOf(agent);
     expect(flights.selectedId).toBeNull();
@@ -250,7 +252,7 @@ describe("planning a trip", () => {
 
   it("keeps the flight when only the stay changes", async () => {
     const agent = await flightsFound();
-    await agent.selectFlight("demo-flight-1");
+    await selectFlight(agent, "demo-flight-1");
     await agent.updateDetails({ stayType: "hostel", stayArea: "Trastevere", nightlyBudget: 1 });
     const { flights, stays } = await stateOf(agent);
     expect(flights.selectedId).toBe("demo-flight-1");
@@ -259,7 +261,72 @@ describe("planning a trip", () => {
 
   it("does not accept a flight that was not offered", async () => {
     const agent = await flightsFound();
-    await agent.selectFlight("made-up");
+    await selectFlight(agent, "made-up");
     expect((await stateOf(agent)).flights.selectedId).toBeNull();
+  });
+
+  it("searches again instead of selecting an expired flight", async () => {
+    const agent = await flightsFound();
+    const expire = () =>
+      runInDurableObject(agent, (instance: TripAgent) => {
+        const { flights } = instance.state;
+        const options = flights.options.map((option) => ({ ...option, expiresAt: "2020-01-01T00:00:00Z" }));
+        instance.setState({ ...instance.state, flights: { ...flights, options } });
+      });
+    for (const choose of [() => selectFlight(agent, "demo-flight-1"), () => agent.sendMessage("the first one")]) {
+      await expire();
+      await choose();
+      const { flights } = await stateOf(agent);
+      expect(flights.selectedId).toBeNull();
+      expect(Date.parse(flights.options[0]!.expiresAt)).toBeGreaterThan(Date.now());
+      expect(await lastReply(agent)).toMatch(/offer has expired.*I found 3 flights/);
+    }
+  });
+
+  it("does not apply a choice from an older list", async () => {
+    const agent = await flightsFound();
+    const { searchId } = (await stateOf(agent)).flights;
+    await agent.updateDetails({ travellers: 3 });
+
+    await agent.selectFlight("demo-flight-1", searchId);
+    expect((await stateOf(agent)).flights.selectedId).toBeNull();
+    await agent.sendMessage("the first one", searchId);
+    expect((await stateOf(agent)).flights.selectedId).toBeNull();
+    expect(await lastReply(agent)).toMatch(/options have changed/);
+
+    await agent.sendMessage("the first one", (await stateOf(agent)).flights.searchId);
+    expect((await stateOf(agent)).flights.selectedId).toBe("demo-flight-1");
+  });
+
+  it("sends nothing more to Duffel once the trip is cleared", async () => {
+    const agent = await flightsFound();
+    await runInDurableObject(agent, async (instance: TripAgent) => {
+      const calls: string[] = [];
+      let answer: (() => void) | undefined;
+      const lookups = new Promise<void>((resolve) => (answer = resolve));
+      vi.stubGlobal("fetch", async (url: URL) => {
+        calls.push(url.pathname);
+        await lookups;
+        return Response.json({ data: [{ iata_code: "LIS", name: "Lisbon" }] });
+      });
+      Object.assign(instance, { env: { ...env, DEMO: "false", DUFFEL_ACCESS_TOKEN: "duffel_test_example" } });
+      const searching = instance.searchAgain("flights");
+      await vi.waitFor(() => expect(calls).toHaveLength(2));
+      await instance.clearData(instance.state.tripId);
+      answer!();
+      await searching;
+      vi.unstubAllGlobals();
+      expect(calls).toEqual(["/places/suggestions", "/places/suggestions"]);
+    });
+  });
+
+  it("does not search for flights over the daily limit", async () => {
+    const agent = await flightsFound();
+    const usage = exports.UsageLimits.getByName("all-visitors");
+    const { name } = await runInDurableObject(agent, (instance: TripAgent) => ({ name: instance.name }));
+    while (await usage.take("flights", name));
+    await agent.searchAgain("flights");
+    expect((await stateOf(agent)).flights).toMatchObject({ status: "failed", options: [] });
+    expect(await lastReply(agent)).toMatch(/daily limit for flight searches/);
   });
 });

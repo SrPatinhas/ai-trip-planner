@@ -55,8 +55,8 @@ async function tripReady(flight = "demo-flight-1", stay = "demo-stay-1"): Promis
     stayArea: "anywhere",
     nightlyBudget: 300,
   });
-  await agent.selectFlight(flight);
-  await agent.selectStay(stay);
+  await agent.selectFlight(flight, (await stateOf(agent)).flights.searchId);
+  await agent.selectStay(stay, (await stateOf(agent)).stays.searchId);
   return agent;
 }
 
@@ -154,7 +154,7 @@ describe("booking a trip", () => {
     await agent.updateDetails({ travellers: 1 });
     expect((await stateOf(agent)).details.travellers).toBe(2);
 
-    await agent.selectStay("demo-stay-3");
+    await agent.selectStay("demo-stay-3", (await stateOf(agent)).stays.searchId);
     await agent.startBooking();
     await approve(agent, "stay");
     await reaches(agent, "stay", "booked");

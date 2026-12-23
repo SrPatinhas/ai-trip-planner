@@ -54,7 +54,18 @@ describe("picking an option", () => {
     expect(await pick("option 2")).toBe(2);
     expect(await pick("the second one")).toBe(2);
     expect(await pick("The cheapest please")).toBe(1);
+    expect(await pick("OK, I'll take the first flight, thanks")).toBe(1);
     expect(await pick("what about trains?")).toBeNull();
+  });
+
+  it.each([
+    "Is the second one direct?",
+    "not the second one",
+    "why is the cheapest so late?",
+    "I don't want the cheapest",
+    "the first one is too expensive",
+  ])("does not take %s as a choice", async (message) => {
+    expect(await pick(message)).toBeNull();
   });
 
   it("ignores numbers when nothing is on screen", async () => {
