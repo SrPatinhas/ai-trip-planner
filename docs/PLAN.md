@@ -47,7 +47,7 @@ flowchart LR
 
 If someone types such details in the chat, the agent removes contacts, document numbers, birth dates and names introduced as names ("my name is...") before it stores the message or sends it to the LLM. A place in the form that contains them is refused. Other names can't be told apart from places with certainty, so the page also asks people to leave them out.
 
-A "Clear my data" button deletes both. The page says so only after the server confirms that nothing is left.
+A "Clear my data" button deletes both. The page says so only after the server confirms that nothing is left. That includes the count of messages kept for the browser. If a trip is not cleared, its count goes when the app is first used on a later day.
 
 ## Booking rules
 
