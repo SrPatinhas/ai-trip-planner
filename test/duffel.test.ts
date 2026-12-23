@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { bestFlights } from "../src/domain/flights";
+import { DemoFlights } from "../src/providers/demo-flights";
 import { DuffelFlights } from "../src/providers/duffel";
 import { flightProvider } from "../src/providers/flights";
 
@@ -114,4 +115,15 @@ it("keeps five flights on the right days, cheapest first", async () => {
   ]);
   const offers = await new DuffelFlights(TOKEN).search(query);
   expect(bestFlights(offers, query).map(({ price }) => price.amount)).toEqual([10, 20, 30, 40, 50]);
+});
+
+it("gives demo places that start alike different airports", async () => {
+  const search = (origin: string, destination: string) =>
+    new DemoFlights().search({ ...query, origin, destination });
+  for (const [origin, destination] of [["San Francisco", "Santiago"], ["Rome", "Rom"], ["東京", "大阪"]] as const) {
+    const offers = await search(origin, destination);
+    expect(bestFlights(offers, query)).toHaveLength(3);
+    expect(offers[0]!.outbound.to).toMatch(/^[A-Z]{3}$/);
+  }
+  expect(bestFlights(await search("São Paulo", "sao paulo"), query)).toEqual([]);
 });

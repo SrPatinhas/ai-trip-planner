@@ -1,6 +1,6 @@
 import type { Choice } from "../agent/state";
 import type { FlightLeg, FlightOffer } from "../domain/flights";
-import { formatDuration, formatMoney, formatTime, plural } from "../domain/format";
+import { formatDate, formatDuration, formatMoney, formatTime, plural } from "../domain/format";
 import { OptionList } from "./option-list";
 
 interface FlightOptionsProps {
@@ -8,6 +8,7 @@ interface FlightOptionsProps {
   travellers: number;
   demo: boolean;
   disabled: boolean;
+  waiting: boolean;
   onSelect: (id: string) => void;
   onSearch: () => void;
 }
@@ -37,11 +38,12 @@ export function FlightOptions({ flights, travellers, demo, ...actions }: FlightO
 }
 
 function Leg({ leg }: { leg: FlightLeg }) {
-  const arrivesLater = leg.arriveAt.slice(0, 10) > leg.departAt.slice(0, 10);
+  // Both times are local, so a flight can even arrive on an earlier date than it left.
+  const arrivalDate = leg.arriveAt.slice(0, 10);
   return (
     <span className="leg">
       {leg.from} {formatTime(leg.departAt)} to {leg.to} {formatTime(leg.arriveAt)}
-      {arrivesLater && " (later day)"}
+      {arrivalDate !== leg.departAt.slice(0, 10) && ` (${formatDate(arrivalDate)})`}
       {leg.durationMinutes !== null && ` · ${formatDuration(leg.durationMinutes)}`}
       {` · ${leg.stops ? plural(leg.stops, "stop") : "direct"}`}
     </span>
