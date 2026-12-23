@@ -15,21 +15,29 @@ import { TransportLinks } from "./transport-links";
 import { VoiceCall } from "./voice-call";
 
 export function TripApp() {
-  const [browserId] = useState(() => getBrowserId());
+  const [browserId, setBrowserId] = useState<string>();
+  const [online, setOnline] = useState(false);
   const [trip, setTrip] = useState<TripState>();
   const [error, setError] = useState<string>();
   const agent = useAgent<TripAgent, TripState>({
     agent: "TripAgent",
     name: browserId,
+    // Wait for the saved ID, so that every tab opens the same agent.
+    enabled: browserId !== undefined,
+    onOpen: () => setOnline(true),
+    onClose: () => setOnline(false),
     onStateUpdate: setTrip,
   });
 
-  const connected = trip !== undefined;
   useEffect(() => {
-    if (!connected) return;
+    void getBrowserId().then(setBrowserId);
+  }, []);
+
+  useEffect(() => {
+    if (!online) return;
     const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
     agent.stub.setTimeZone(timeZone).catch(console.error);
-  }, [agent, connected]);
+  }, [agent, online]);
 
   /** Turns notifications on and returns what to tell the user. */
   async function enableNotifications(): Promise<string> {
@@ -57,15 +65,21 @@ export function TripApp() {
   async function clearData() {
     if (await run(() => agent.stub.clearData())) {
       await unsubscribeFromPush().catch(console.error);
-      clearBrowserData();
+      await clearBrowserData();
       location.reload();
     }
   }
 
-  if (!trip) return <p className="loading">Connecting to your trip…</p>;
+  if (!browserId || !trip) return <p className="loading">Connecting to your trip…</p>;
 
   return (
     <main className="planner">
+      {!online && (
+        // The trip stays on screen while the connection is down.
+        <p className="error wide" role="status">
+          Connection lost. Reconnecting…
+        </p>
+      )}
       {trip.demo && (
         <p className="notice wide">
           <strong>Demo mode:</strong> everything here is invented, and the chat only understands
