@@ -24,18 +24,35 @@ export async function getBrowserId(): Promise<string> {
   }
 }
 
-/** Deletes everything this app keeps in the browser. */
-export async function clearBrowserData(): Promise<void> {
-  try {
-    for (const key of Object.keys(localStorage)) {
-      if (key.startsWith("trip-planner:")) localStorage.removeItem(key);
+/**
+ * Deletes what this browser keeps about one trip. If another tab has already
+ * started a new trip, that one is left alone. Throws when something is left
+ * behind. It is safe to call again.
+ */
+export async function clearBrowserData(id: string): Promise<void> {
+  const failures: unknown[] = [];
+  const clearLocalStorage = () => {
+    try {
+      for (const key of Object.keys(localStorage)) {
+        if (key.startsWith("trip-planner:")) localStorage.removeItem(key);
+      }
+    } catch (error) {
+      failures.push(error);
     }
+  };
+
+  try {
     await withStore(async (store) => {
-      store.clear();
+      const current: unknown = await settled(store.get(KEY));
+      if (current !== undefined && current !== id) return;
+      clearLocalStorage();
+      store.delete(KEY);
     });
   } catch (error) {
-    console.warn("This browser does not store data, so there is nothing to clear", error);
+    failures.push(error);
+    clearLocalStorage();
   }
+  if (failures.length > 0) throw new AggregateError(failures, "Could not clear this browser");
 }
 
 /** Runs an action in one write transaction and waits until its changes are saved. */
