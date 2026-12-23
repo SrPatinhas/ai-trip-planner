@@ -16,11 +16,13 @@ export interface Choice<Option> {
   status: "idle" | "searching" | "ready" | "failed";
   options: Option[];
   selectedId: string | null;
+  /** Names the search that found the options, so that a choice from an older list is not mixed up. */
+  searchId: string | null;
   /** Why the search failed, for the user. */
   problem: string | null;
 }
 
-export const noChoice = { status: "idle", options: [], selectedId: null, problem: null } satisfies Choice<never>;
+export const noChoice = { status: "idle", options: [], selectedId: null, searchId: null, problem: null } satisfies Choice<never>;
 
 /** Everything the browser sees. It is sent to the page, so it must never hold personal data. */
 export interface TripState {
@@ -76,3 +78,11 @@ export const initialTripState: TripState = {
 
 export const selected = <Option extends { id: string }>(choice: Choice<Option>): Option | null =>
   choice.options.find(({ id }) => id === choice.selectedId) ?? null;
+
+/** The list the user is being asked to choose from, if any. */
+export function openList(trip: Pick<TripState, "flights" | "stays">): "flights" | "stays" | null {
+  const isOpen = (part: "flights" | "stays") =>
+    trip[part].status === "ready" && !selected<{ id: string }>(trip[part]);
+  if (isOpen("flights")) return "flights";
+  return isOpen("stays") ? "stays" : null;
+}

@@ -7,23 +7,27 @@ interface OptionListProps<Option> {
   note: string;
   choice: Choice<Option>;
   disabled: boolean;
+  /** True when the trip has all that the search needs. */
+  waiting: boolean;
   onSelect: (id: string) => void;
   onSearch: () => void;
   render: (option: Option) => ReactNode;
 }
 
-/** Search results as a numbered list with one choice. Shows nothing before the first search. */
+/** Search results as a numbered list with one choice. Shows nothing until a search is possible. */
 export function OptionList<Option extends { id: string }>({
   title,
   note,
   choice,
   disabled,
+  waiting,
   onSelect,
   onSearch,
   render,
 }: OptionListProps<Option>) {
   const name = useId();
-  if (choice.status === "idle") return null;
+  // A search normally starts by itself. This is for one that a restart of the agent cut off.
+  if (choice.status === "idle" && (disabled || !waiting)) return null;
 
   return (
     <section className="card">
@@ -31,6 +35,7 @@ export function OptionList<Option extends { id: string }>({
         <h2>{title}</h2>
         <small className="notice">{note}</small>
       </header>
+      {choice.status === "idle" && <p>This search hasn't finished yet.</p>}
       {choice.status === "searching" && <p>Searching…</p>}
       {choice.status === "failed" && <p className="error">{choice.problem}</p>}
       {choice.status === "ready" && (
@@ -52,7 +57,7 @@ export function OptionList<Option extends { id: string }>({
       )}
       {choice.status !== "searching" && (
         <button type="button" className="quiet" disabled={disabled} onClick={onSearch}>
-          Search again
+          {choice.status === "idle" ? "Search" : "Search again"}
         </button>
       )}
     </section>

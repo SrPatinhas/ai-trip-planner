@@ -61,6 +61,7 @@ import {
   MAX_MESSAGE_LENGTH,
   MAX_MESSAGES,
   noChoice,
+  openList,
   selected,
   TRIP_DELETED,
   type TripState,
@@ -110,6 +111,8 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
   };
 
   private readonly assistant: Assistant = chooseAssistant(this.env);
+  /** Stops searches that are still running when the trip is cleared. */
+  private readonly searches = new AbortController();
 
   override transcriber: Transcriber | undefined = this.env.AI && new WorkersAIFluxSTT(this.env.AI);
   override tts: TTSProvider | undefined = this.env.AI && new WorkersAITTS(this.env.AI);
@@ -141,10 +144,11 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
 
   /**
    * Reads a chat message, updates the trip and replies. Over the daily limit,
-   * it stores nothing and returns what to tell the user.
+   * it stores nothing and returns what to tell the user. `seen` is the search
+   * whose open list the user had on screen. Callers without a screen leave it out.
    */
   @callable()
-  async sendMessage(text: string): Promise<string | null> {
+  async sendMessage(text: string, seen?: string | null): Promise<string | null> {
     const typed = typeof text === "string" ? text.trim() : "";
     if (!typed || typed.length > MAX_MESSAGE_LENGTH) throw new Error("Invalid message");
     this.assertReady();
@@ -170,7 +174,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
         const reply = await this.setWatch(watch);
         return this.say("assistant", removed ? `${PRIVATE} ${reply}` : reply);
       }
-      const picked = pick === null ? null : this.pickOption(pick);
+      const picked = pick === null ? null : this.pickOption(pick, seen);
       await this.continueTrip([removed ? PRIVATE : null, answer, ...problems, picked]);
     });
     return null;
@@ -220,9 +224,11 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
    * the chat: approvals still need a tap on the screen.
    */
   override async onTurn(transcript: string): Promise<string> {
+    const list = openList(this.state);
+    const seen = list && this.state[list].searchId;
     // Someone who interrupts speaks while the last request may still be running.
     while (this.state.busy) await this.current;
-    const refusal = await this.sendMessage(transcript.slice(0, MAX_MESSAGE_LENGTH));
+    const refusal = await this.sendMessage(transcript.slice(0, MAX_MESSAGE_LENGTH), seen);
     if (refusal) return forSpeech(refusal);
     const { messages } = this.state;
     const replies = messages.slice(messages.findLastIndex(({ role }) => role === "user") + 1);
@@ -248,13 +254,13 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
   }
 
   @callable()
-  async selectFlight(id: string): Promise<void> {
-    await this.work(() => this.continueTrip([this.select("flights", id)]));
+  async selectFlight(id: string, searchId: string | null): Promise<void> {
+    await this.work(() => this.continueTrip([this.select("flights", id, searchId)]));
   }
 
   @callable()
-  async selectStay(id: string): Promise<void> {
-    await this.work(() => this.continueTrip([this.select("stays", id)]));
+  async selectStay(id: string, searchId: string | null): Promise<void> {
+    await this.work(() => this.continueTrip([this.select("stays", id, searchId)]));
   }
 
   /** Starts booking the chosen items that are not booked yet. Every one still needs its own approval. */
@@ -481,6 +487,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     }
     // Close the trip before anything else, so that no approval can slip in while the rest stops.
     this.setState({ ...this.initialState, tripId, cleared: true });
+    this.searches.abort();
     // The deletion comes last, because it also removes what is needed to stop the workflow.
     if (booking?.running) {
       await this.terminateWorkflow(booking.id).catch((error) =>
@@ -727,7 +734,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
 
   private findFlights(details: TripBasics): Promise<void> {
     return this.search("flights", "The flight search didn't answer.", async () => {
-      const options = bestFlights(await flightProvider(this.env).search(details), details);
+      const options = bestFlights(await flightProvider(this.env).search(details, this.searches.signal), details);
       if (options.length) return options;
       throw new ProviderError(
         `I found no flights from ${details.origin} to ${details.destination} on ${formatDate(details.departOn)} and ${formatDate(details.returnOn)}. Try other dates or a nearby city.`,
@@ -737,7 +744,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
 
   private findTransport(from: string, airport: string, city: string): Promise<void> {
     return this.search("transport", "I couldn't look up airport transport.", async () => {
-      const links = await transportProvider(this.env).search({ from, airport, city });
+      const links = await transportProvider(this.env).search({ from, airport, city }, this.searches.signal);
       if (links.length) return links;
       throw new ProviderError("I found nothing about transport to the airport.");
     });
@@ -745,7 +752,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
 
   private findStays(query: StayQuery): Promise<void> {
     return this.search("stays", "The stay search didn't answer.", async () => {
-      const { options, cheapest } = bestStays(await stayProvider(this.env).search(query), query);
+      const { options, cheapest } = bestStays(await stayProvider(this.env).search(query, this.searches.signal), query);
       if (options.length) return options;
       throw new ProviderError(
         cheapest
@@ -764,8 +771,10 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     this.update({ [part]: { ...noChoice, status: "searching" } });
     try {
       if (!(await this.mayUse(part))) throw new ProviderError(limitMessage(part));
-      this.update({ [part]: { ...noChoice, status: "ready", options: await find() } });
+      const options = await find();
+      this.update({ [part]: { ...noChoice, status: "ready", options, searchId: crypto.randomUUID() } });
     } catch (error) {
+      if (this.state.cleared) throw error;
       if (!(error instanceof ProviderError)) console.error(`Search failed: ${part}`, error);
       this.update({ [part]: { ...noChoice, status: "failed", problem: messageFor(error, fallback) } });
     }
@@ -777,28 +786,21 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     return missingForFlights(details) ?? (selected(flights) ? missingForStay(details) : null);
   }
 
-  /** The list the user is being asked to choose from, if any. */
-  private openList(): "flights" | "stays" | null {
-    const isOpen = (part: "flights" | "stays") =>
-      this.state[part].status === "ready" && !selected<{ id: string }>(this.state[part]);
-    if (isOpen("flights")) return "flights";
-    return isOpen("stays") ? "stays" : null;
-  }
-
   /** The open list as text for the LLM. */
   private openOptions(): string[] {
     const { flights, stays } = this.state;
-    const open = this.openList();
+    const open = openList(this.state);
     if (open === "flights") return flights.options.map(describeFlight);
     return open === "stays" ? stays.options.map(describeStay) : [];
   }
 
   /** Selects by position in the open list and returns what to tell the user. */
-  private pickOption(number: number): string | null {
-    const open = this.openList();
+  private pickOption(number: number, seen: string | null | undefined): string | null {
+    const open = openList(this.state);
     if (!open) return null;
-    const option = this.state[open].options[number - 1];
-    return option ? this.select(open, option.id) : `There is no option ${number}.`;
+    const { options, searchId } = this.state[open];
+    const option = options[number - 1];
+    return option ? this.select(open, option.id, seen === undefined ? searchId : seen) : `There is no option ${number}.`;
   }
 
   /** Why this part of the trip cannot change now, or null when it can. */
@@ -811,12 +813,18 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       : null;
   }
 
-  private select(part: "flights" | "stays", id: string): string {
+  private select(part: "flights" | "stays", id: string, searchId: string | null): string {
     const choice = this.state[part];
+    if (searchId !== choice.searchId) return "The options have changed since you chose, so I didn't select one.";
     const option = choice.options.find((candidate) => candidate.id === id);
     if (!option) return "That option is no longer in the list.";
     const locked = this.lockedReason(part);
     if (locked) return locked;
+    if ("expiresAt" in option && Date.parse(option.expiresAt) <= Date.now()) {
+      // The next step searches again, because nothing is found now.
+      this.update({ [part]: noChoice });
+      return "That offer has expired, so I looked for new ones.";
+    }
     this.update({ [part]: { ...choice, selectedId: id } });
     return `${"airline" in option ? option.airline : option.name} is in your trip.`;
   }

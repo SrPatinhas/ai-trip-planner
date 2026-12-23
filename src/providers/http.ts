@@ -18,10 +18,17 @@ interface JsonRequest {
   headers: Record<string, string>;
   body?: unknown;
   timeoutMs?: number;
+  /** Stops the request, or keeps it from being sent. */
+  signal?: AbortSignal;
 }
+
+/** What a provider can set for one request. It adds its own key. */
+export type RequestOptions = Omit<JsonRequest, "headers">;
 
 /** Calls a provider and checks that the answer has the expected shape. */
 export async function requestJson<T>(url: URL, schema: z.ZodType<T>, request: JsonRequest): Promise<T> {
+  request.signal?.throwIfAborted();
+  const timeout = AbortSignal.timeout(request.timeoutMs ?? 30_000);
   const response = await fetch(url, {
     method: request.method ?? "GET",
     headers: {
@@ -30,7 +37,7 @@ export async function requestJson<T>(url: URL, schema: z.ZodType<T>, request: Js
       ...request.headers,
     },
     body: request.body === undefined ? undefined : JSON.stringify(request.body),
-    signal: AbortSignal.timeout(request.timeoutMs ?? 30_000),
+    signal: request.signal ? AbortSignal.any([request.signal, timeout]) : timeout,
   });
   if (!response.ok) {
     const error = await response.json().catch(() => null);

@@ -100,8 +100,8 @@ describe("voice calls", () => {
         stayArea: "anywhere",
         nightlyBudget: 300,
       });
-      await instance.selectFlight(instance.state.flights.options[0]!.id);
-      await instance.selectStay(instance.state.stays.options[0]!.id);
+      await instance.selectFlight(instance.state.flights.options[0]!.id, instance.state.flights.searchId);
+      await instance.selectStay(instance.state.stays.options[0]!.id, instance.state.stays.searchId);
       await instance.startBooking();
     });
     const flight = async () => (await stateOf(agent)).booking!.items.find(({ kind }) => kind === "flight")!;

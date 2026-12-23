@@ -5,7 +5,7 @@ import { ANYWHERE, type StayType } from "../domain/trip";
 import type { BookResult } from "../domain/booking";
 import type { Offer, Order, Quote } from "./booking";
 import { ProviderError } from "./errors";
-import { HttpError, requestJson } from "./http";
+import { HttpError, type RequestOptions, requestJson } from "./http";
 import type { StayProvider } from "./stays";
 
 const API = "https://api.liteapi.travel";
@@ -81,22 +81,25 @@ export class LiteApiStays implements StayProvider {
     }
   }
 
-  async search(query: StayQuery): Promise<StayOffer[]> {
+  async search(query: StayQuery, signal?: AbortSignal): Promise<StayOffer[]> {
     const [placeId, hotelTypeIds] = await Promise.all([
-      this.findPlace(query),
-      this.findTypeIds(query.stayType),
+      this.findPlace(query, signal),
+      this.findTypeIds(query.stayType, signal),
     ]);
     const found = await this.request("/v3.0/hotels/rates", rates, {
-      placeId,
-      hotelTypeIds,
-      checkin: query.departOn,
-      checkout: query.returnOn,
-      occupancies: rooms(query.travellers),
-      currency: "EUR",
-      guestNationality: GUEST_NATIONALITY,
-      limit: MAX_HOTELS,
-      maxRatesPerHotel: 1,
-      includeHotelData: true,
+      signal,
+      body: {
+        placeId,
+        hotelTypeIds,
+        checkin: query.departOn,
+        checkout: query.returnOn,
+        occupancies: rooms(query.travellers),
+        currency: "EUR",
+        guestNationality: GUEST_NATIONALITY,
+        limit: MAX_HOTELS,
+        maxRatesPerHotel: 1,
+        includeHotelData: true,
+      },
     });
     if (found.sandbox === false) throw new ProviderError("Stay search did not use the sandbox.");
 
@@ -113,8 +116,7 @@ export class LiteApiStays implements StayProvider {
     const { data } = await this.request(
       new URL("/v3.0/rates/prebook", BOOKING_API),
       prebook,
-      { offerId: id, usePaymentSdk: false },
-      BOOKING_TIMEOUT_MS,
+      { body: { offerId: id, usePaymentSdk: false }, timeoutMs: BOOKING_TIMEOUT_MS },
     );
     return { token: data.prebookId, price: { amount: data.price, currency: data.currency } };
   }
@@ -132,18 +134,20 @@ export class LiteApiStays implements StayProvider {
         new URL("/v3.0/rates/book", BOOKING_API),
         confirmation,
         {
-          prebookId,
-          clientReference: key,
-          holder: guest(travellers[0]!),
-          // In the sandbox, this simulates a payment without a card.
-          payment: { method: "ACC_CREDIT_CARD" },
-          // One name for each room.
-          guests: rooms(travellers.length).map((_, index) => ({
-            occupancyNumber: index + 1,
-            ...guest(travellers[index * ADULTS_PER_ROOM]!),
-          })),
+          timeoutMs: BOOKING_TIMEOUT_MS,
+          body: {
+            prebookId,
+            clientReference: key,
+            holder: guest(travellers[0]!),
+            // In the sandbox, this simulates a payment without a card.
+            payment: { method: "ACC_CREDIT_CARD" },
+            // One name for each room.
+            guests: rooms(travellers.length).map((_, index) => ({
+              occupancyNumber: index + 1,
+              ...guest(travellers[index * ADULTS_PER_ROOM]!),
+            })),
+          },
         },
-        BOOKING_TIMEOUT_MS,
       );
       if (data.status !== "CONFIRMED") return { status: "unknown" };
       return {
@@ -165,19 +169,22 @@ export class LiteApiStays implements StayProvider {
 
   async cancel(bookingId: string): Promise<void> {
     const url = new URL(`/v3.0/bookings/${encodeURIComponent(bookingId)}`, BOOKING_API);
-    await this.request(url, z.unknown(), undefined, BOOKING_TIMEOUT_MS, "PUT");
+    await this.request(url, z.unknown(), {
+      method: "PUT",
+      timeoutMs: BOOKING_TIMEOUT_MS,
+    });
   }
 
-  private async findPlace({ stayArea, destination }: StayQuery): Promise<string> {
+  private async findPlace({ stayArea, destination }: StayQuery, signal?: AbortSignal): Promise<string> {
     const name = stayArea === ANYWHERE ? destination : `${stayArea}, ${destination}`;
-    const { data } = await this.request(`/v3.0/data/places?${new URLSearchParams({ textQuery: name })}`, places);
+    const { data } = await this.request(`/v3.0/data/places?${new URLSearchParams({ textQuery: name })}`, places, { signal });
     const place = data[0];
     if (!place) throw new ProviderError(`I couldn't find "${name}" to search for stays. Try another area.`);
     return place.placeId;
   }
 
-  private async findTypeIds(type: StayType): Promise<number[]> {
-    const { data } = await this.request("/v3.0/data/hotelTypes", hotelTypes);
+  private async findTypeIds(type: StayType, signal?: AbortSignal): Promise<number[]> {
+    const { data } = await this.request("/v3.0/data/hotelTypes", hotelTypes, { signal });
     const ids = data.filter(({ name }) => TYPE_NAMES[type].test(name.trim())).map(({ id }) => id);
     if (!ids.length) throw new ProviderError(`The stay search has no "${type}" type right now.`);
     return ids;
@@ -186,16 +193,13 @@ export class LiteApiStays implements StayProvider {
   private async request<T>(
     path: string | URL,
     schema: z.ZodType<T>,
-    body?: unknown,
-    timeoutMs?: number,
-    method: "GET" | "POST" | "PUT" = body ? "POST" : "GET",
+    options: RequestOptions = {},
   ): Promise<T> {
     try {
       return await requestJson(new URL(path, API), schema, {
-        method,
+        method: options.body ? "POST" : "GET",
         headers: { "X-API-Key": this.key },
-        body,
-        timeoutMs,
+        ...options,
       });
     } catch (error) {
       if (error instanceof HttpError && error.status === 401) {
