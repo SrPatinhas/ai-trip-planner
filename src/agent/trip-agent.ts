@@ -1,11 +1,13 @@
 import { Agent, callable, type Connection } from "agents";
 import { formatDate, formatEuros, plural } from "../domain/format";
+import { removePrivateDetails } from "../domain/private-details";
 import {
   type DetailChanges,
   isComplete,
   mergeDetails,
   nextMissing,
   questionFor,
+  withoutInventedPrices,
 } from "../domain/trip";
 import { type Assistant, LlmAssistant } from "./assistant";
 import { DemoAssistant } from "./demo-assistant";
@@ -16,6 +18,9 @@ import {
   MAX_MESSAGES,
   type TripState,
 } from "./state";
+
+const PRIVATE =
+  "I removed personal details from your message. You don't need to share them in the chat.";
 
 /** One agent per browser. It owns the trip and is the only writer of its state. */
 export class TripAgent extends Agent<Env, TripState> {
@@ -38,10 +43,13 @@ export class TripAgent extends Agent<Env, TripState> {
   /** Reads a chat message, updates the trip and replies. */
   @callable()
   async sendMessage(text: string): Promise<void> {
-    const message = typeof text === "string" ? text.trim() : "";
-    if (!message || message.length > MAX_MESSAGE_LENGTH) throw new Error("Invalid message");
+    this.assertOpen();
+    const typed = typeof text === "string" ? text.trim() : "";
+    if (!typed || typed.length > MAX_MESSAGE_LENGTH) throw new Error("Invalid message");
     if (this.state.busy) throw new Error("Still working on the last message");
 
+    // From here on, only the cleaned message is stored and sent to the LLM.
+    const { text: message, removed } = removePrivateDetails(typed, this.today());
     const history = this.state.messages;
     this.say("user", message);
     this.update({ busy: true });
@@ -52,7 +60,7 @@ export class TripAgent extends Agent<Env, TripState> {
         asked: nextMissing(this.state.details),
         history,
       });
-      this.applyDetails(changes, answer);
+      this.applyDetails(withoutInventedPrices(changes, message), removed ? [PRIVATE, answer] : [answer]);
     } catch (error) {
       console.error("Could not read a message", error);
       this.say(
@@ -67,25 +75,31 @@ export class TripAgent extends Agent<Env, TripState> {
   /** Saves changes made in the trip details form. */
   @callable()
   updateDetails(changes: DetailChanges): void {
-    this.applyDetails(changes ?? {}, null);
+    this.assertOpen();
+    this.applyDetails(changes ?? {}, []);
   }
 
-  /** Deletes everything this agent has stored. */
+  /** Deletes the trip and closes it for good. The empty agent itself goes a second later. */
   @callable()
   async clearData(): Promise<void> {
-    this.setState(this.initialState);
+    if (this.state.cleared) return;
     // Destroying the agent closes the connection, so reply to the browser first.
     await this.schedule(1, "deleteEverything");
+    this.setState({ ...this.initialState, cleared: true });
   }
 
   async deleteEverything(): Promise<void> {
     await this.destroy();
   }
 
-  private applyDetails(changes: DetailChanges, answer: string | null): void {
+  private assertOpen(): void {
+    if (this.state.cleared) throw new Error("This trip was cleared");
+  }
+
+  private applyDetails(changes: DetailChanges, lead: (string | null)[]): void {
     const { details, problems } = mergeDetails(this.state.details, changes, this.today());
     this.update({ details });
-    this.say("assistant", [answer, ...problems, this.nextStep()].filter(Boolean).join(" "));
+    this.say("assistant", [...lead, ...problems, this.nextStep()].filter(Boolean).join(" "));
   }
 
   /** The planner's next line. Code picks it, so the order of steps never depends on the LLM. */
@@ -105,6 +119,8 @@ export class TripAgent extends Agent<Env, TripState> {
   }
 
   private update(changes: Partial<TripState>): void {
+    // A reply that was on its way when the user cleared the trip must not bring it back.
+    if (this.state.cleared) return;
     this.setState({ ...this.state, ...changes });
   }
 }

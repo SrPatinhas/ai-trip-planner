@@ -14,6 +14,7 @@ Fill "changes" with only what the latest message states or corrects. Use null fo
 - budget: the total in euros for everyone. If the message gives another currency, use null.
 
 If the latest message asks a question or needs an answer, put one or two short sentences in "answer". Otherwise use null.
+- Do not use any numbers, in digits or in words.
 - Never state a price, a timetable or whether something is available. You cannot see search results.
 - Never say that something was searched, booked or cancelled.
 - Do not ask for trip details. The planner does that.`;
