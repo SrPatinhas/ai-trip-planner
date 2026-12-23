@@ -113,6 +113,10 @@ button.quiet { border-color: var(--line); background: transparent; color: var(--
 .messages .assistant { align-self: flex-start; background: var(--bg); }
 .messages .user { align-self: flex-end; background: var(--accent); color: var(--on-accent); }
 .messages .pending { color: var(--muted); }
+.failed { display: flex; flex-wrap: wrap; gap: 0.5rem; padding: 0.75rem; }
+.failed p { flex: 1 1 100%; overflow-wrap: anywhere; }
+.cleared { display: grid; gap: 1rem; justify-items: start; }
+.hint { padding: 0 0.75rem 0.75rem; color: var(--muted); }
 .composer { display: flex; gap: 0.5rem; padding: 0.75rem; border-top: 1px solid var(--line); }
 
 .trip { display: grid; gap: 1rem; justify-items: start; }

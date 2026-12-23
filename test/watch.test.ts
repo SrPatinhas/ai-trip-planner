@@ -137,7 +137,7 @@ describe("price watch in a trip", () => {
         needsTransport: false,
       });
       await test(instance);
-      await instance.stopWatch();
+      if (!instance.state.cleared) await instance.stopWatch();
     });
   };
 
@@ -171,6 +171,21 @@ describe("price watch in a trip", () => {
       await agent.stopWatch();
       expect(agent.state.watch).toBeNull();
       expect(await agent.listSchedules()).toHaveLength(0);
+    });
+  });
+
+  it("gives its place back when the trip is cleared", async () => {
+    await plan(async (agent) => {
+      await agent.startWatch({ target: 100, every: "day", time: "08:00" });
+      const usage = exports.UsageLimits.getByName("all-visitors");
+      const places = () =>
+        runInDurableObject(usage, (_instance, { storage }) =>
+          storage.sql.exec("SELECT * FROM watches WHERE who = ?", agent.name).toArray(),
+        );
+      expect(await places()).toHaveLength(1);
+      await agent.clearData();
+      expect(await places()).toHaveLength(0);
+      expect((await agent.listSchedules()).map(({ callback }) => callback)).toEqual(["deleteEverything"]);
     });
   });
 

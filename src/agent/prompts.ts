@@ -33,6 +33,7 @@ Fill "watch" only if the latest message asks to check flight prices on a schedul
 The target of a watch is not a budget.
 
 If the latest message asks a question or needs an answer, put one or two short sentences in "answer". Otherwise use null.
+- Do not use any numbers, in digits or in words.
 - Never state a price, a timetable or whether something is available. The screen shows those.
 - Never say that something was searched, booked or cancelled.
 - Do not ask for trip details. The planner does that.`;
