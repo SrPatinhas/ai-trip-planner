@@ -48,4 +48,10 @@ export class UsageLimits extends DurableObject<Env> {
     }
     return true;
   }
+
+  /** Deletes what is kept for one browser. The totals for everyone stay. */
+  forget(browserId: string): void {
+    this.ctx.storage.sql.exec("DELETE FROM usage WHERE who = ?", browserId);
+    this.releaseWatch(browserId);
+  }
 }

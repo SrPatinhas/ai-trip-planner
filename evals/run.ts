@@ -20,7 +20,9 @@ export async function playTrip(messages: string[], assistant?: Assistant): Promi
     const invented: string[] = [];
     let booked = false;
     for (const message of messages) {
-      await instance.sendMessage(message);
+      const refusal = await instance.sendMessage(message);
+      // A trip that was cut short says nothing about the planner.
+      if (refusal) throw new Error(refusal);
       invented.push(...inventedPrices(instance.state));
       booked ||= hasBooking(instance.state);
     }
