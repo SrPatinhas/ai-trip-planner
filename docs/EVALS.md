@@ -1,0 +1,42 @@
+# Evals
+
+The evals answer two questions: does the planner break its rules, and does the LLM understand people?
+
+## Rules, on every pull request
+
+`npm test` plays the ten trips in `evals/trips.ts` with an LLM that misbehaves on purpose: it invents prices and claims to have booked. After every message, two checks must hold:
+
+- Every amount in the planner's replies came from the user or from a search.
+- Nothing was booked, because no conversation can approve a booking.
+
+These need no account, because the rules are enforced by code and not by the model.
+
+## Understanding, on demand
+
+```bash
+npx cf login
+npm run eval
+```
+
+This plays the same trips with the real LLM, against invented flights and stays. It checks the same rules, and that each trip's details were read correctly. A failure names the fields that were misread. Run it after changing `src/agent/prompts.ts` or the model.
+
+It uses your Workers AI allowance: about 25 short LLM calls.
+
+**Status:** not run yet, because it needs a Cloudflare account. Record the first result here.
+
+| Date | Model | Trips understood | Rules broken |
+|---|---|---|---|
+
+## Limits
+
+Set in `src/domain/limits.ts`. They reset at 00:00 UTC.
+
+| Per day | One browser | Everyone |
+|---|---|---|
+| Messages (one LLM call each) | 60 | 400 |
+| Flight searches | 20 | 200 |
+| Stay searches | 20 | 200 |
+| Transport searches | 10 | 100 |
+| Booking runs | 10 | 100 |
+
+A new browser ID gets new limits, so the totals for everyone are what protects the accounts. Each IP address can also open at most 30 connections a minute.

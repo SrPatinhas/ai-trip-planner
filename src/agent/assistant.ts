@@ -77,16 +77,20 @@ export class LlmAssistant implements Assistant {
       maxRetries: 1,
       timeout: 30_000,
     });
-    return { ...output, answer: withoutPrices(output.answer) };
+    return { ...output, answer: safeAnswer(output.answer) };
   }
 }
 
 const PRICE = /[€$£]\s?\d|\d\s?(€|\$|£|eur\b|euros?\b|usd\b|dollars?\b|gbp\b|pounds?\b)/i;
+const BOOKING_CLAIM = /\b(booked|reserved|purchased|paid|cancell?ed)\b/i;
 
-/** The prompt forbids prices, but a prompt is not a guarantee. */
-export function withoutPrices(answer: string | null): string | null {
+/**
+ * Replaces an answer that gives a price or claims a booking. The prompt
+ * forbids both, but a prompt is not a guarantee.
+ */
+export function safeAnswer(answer: string | null): string | null {
   if (!answer?.trim()) return null;
-  return PRICE.test(answer)
-    ? "I can only quote prices from a real search, so I'd rather not guess."
-    : answer.trim();
+  if (PRICE.test(answer)) return "I can only quote prices from a real search, so I'd rather not guess.";
+  if (BOOKING_CLAIM.test(answer)) return "The Booking section on the screen shows what is booked.";
+  return answer.trim();
 }

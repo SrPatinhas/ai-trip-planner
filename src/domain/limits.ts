@@ -1,0 +1,26 @@
+/**
+ * Daily limits, reset at 00:00 UTC. "browser" limits one visitor. "total"
+ * covers everyone, so strangers cannot use up the accounts behind the app.
+ */
+export const DAILY_LIMITS = {
+  /** Each message is one LLM call. */
+  messages: { browser: 60, total: 400 },
+  flights: { browser: 20, total: 200 },
+  stays: { browser: 20, total: 200 },
+  /** Each transport search costs AI Gateway credits. */
+  transport: { browser: 10, total: 100 },
+  bookings: { browser: 10, total: 100 },
+} as const;
+
+export type Limited = keyof typeof DAILY_LIMITS;
+
+const NAMES: Record<Limited, string> = {
+  messages: "messages",
+  flights: "flight searches",
+  stays: "stay searches",
+  transport: "transport searches",
+  bookings: "bookings",
+};
+
+export const limitMessage = (what: Limited): string =>
+  `This demo has reached its daily limit for ${NAMES[what]}. It resets at midnight UTC.`;

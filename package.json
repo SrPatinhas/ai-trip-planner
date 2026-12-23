@@ -39,6 +39,7 @@
     "deploy": "cf deploy",
     "types": "cf workers types",
     "typecheck": "npm run types && tsc",
-    "test": "vitest run"
+    "test": "vitest run",
+    "eval": "vitest run --mode eval --config vitest.eval.config.ts"
   }
 }

@@ -8,6 +8,7 @@ import {
 } from "../domain/booking";
 import { bestFlights } from "../domain/flights";
 import { formatDate, formatEuros, formatMoney, plural } from "../domain/format";
+import { type Limited, limitMessage } from "../domain/limits";
 import { type Money, samePrice } from "../domain/money";
 import { bestStays, type StayQuery } from "../domain/stays";
 import { summarise } from "../domain/summary";
@@ -102,6 +103,7 @@ export class TripAgent extends Agent<Env, TripState> {
     await this.work(async () => {
       const history = this.state.messages;
       this.say("user", message);
+      if (!(await this.mayUse("messages"))) return this.say("assistant", limitMessage("messages"));
       const { changes, pick, answer } = await this.assistant.read(message, {
         today: this.today(),
         details: this.state.details,
@@ -157,6 +159,7 @@ export class TripAgent extends Agent<Env, TripState> {
         { kind: "stay" as const, offer: stay },
       ].filter(({ kind }) => !isHeld(booking, kind));
       if (chosen.length === 0) throw new Error("Everything is booked");
+      if (!(await this.mayUse("bookings"))) return this.say("assistant", limitMessage("bookings"));
 
       const bookingId = crypto.randomUUID();
       const { items } = summarise({ flight, stay, budget: details.budget });
@@ -473,6 +476,7 @@ export class TripAgent extends Agent<Env, TripState> {
   ): Promise<void> {
     this.update({ [part]: { ...noChoice, status: "searching" } });
     try {
+      if (!(await this.mayUse(part))) throw new ProviderError(limitMessage(part));
       this.update({ [part]: { ...noChoice, status: "ready", options: await find() } });
     } catch (error) {
       if (!(error instanceof ProviderError)) console.error(`Search failed: ${part}`, error);
@@ -528,6 +532,10 @@ export class TripAgent extends Agent<Env, TripState> {
     if (locked) return locked;
     this.update({ [part]: { ...choice, selectedId: id } });
     return `${"airline" in option ? option.airline : option.name} is in your trip.`;
+  }
+
+  private async mayUse(what: Limited): Promise<boolean> {
+    return this.ctx.exports.UsageLimits.getByName("all-visitors").take(what, this.name);
   }
 
   private today(): string {
