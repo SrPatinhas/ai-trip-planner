@@ -1,6 +1,7 @@
 import { createAI } from "agents/models/ai-sdk";
 import { generateText, type LanguageModel, Output } from "ai";
 import { z } from "zod";
+import { mayStatePrice } from "../domain/amounts";
 import type { DetailChanges, DetailField, TripDetails } from "../domain/trip";
 import { questionFor, STAY_TYPES } from "../domain/trip";
 import { readMessagePrompt } from "./prompts";
@@ -81,16 +82,15 @@ export class LlmAssistant implements Assistant {
   }
 }
 
-const PRICE = /[€$£]\s?\d|\d\s?(€|\$|£|eur\b|euros?\b|usd\b|dollars?\b|gbp\b|pounds?\b)/i;
 const BOOKING_CLAIM = /\b(booked|reserved|purchased|paid|cancell?ed)\b/i;
 
 /**
- * Replaces an answer that gives a price or claims a booking. The prompt
+ * Replaces an answer that has any number or claims a booking. The prompt
  * forbids both, but a prompt is not a guarantee.
  */
 export function safeAnswer(answer: string | null): string | null {
   if (!answer?.trim()) return null;
-  if (PRICE.test(answer)) return "I can only quote prices from a real search, so I'd rather not guess.";
+  if (mayStatePrice(answer)) return "I'd rather not guess at numbers. I only quote prices from a real search.";
   if (BOOKING_CLAIM.test(answer)) return "The Booking section on the screen shows what is booked.";
   return answer.trim();
 }

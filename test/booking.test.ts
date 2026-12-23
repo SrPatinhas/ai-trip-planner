@@ -188,6 +188,19 @@ describe("booking a trip", () => {
     expect(await agent.claimAttempt("booking", "flight-2")).toBe(true);
   });
 
+  it("cannot be approved once the trip is cleared", async () => {
+    const agent = await tripReady();
+    await agent.startBooking();
+    await reaches(agent, "flight", "approval");
+    const { approvalId, price } = await itemOf(agent, "flight");
+    await inside(agent, async (instance) => {
+      const clearing = instance.clearData();
+      await expect(instance.approveItem(approvalId!, price, party)).rejects.toThrow("nothing to approve");
+      await clearing;
+      expect(instance.state).toMatchObject({ cleared: true, booking: null });
+    });
+  });
+
   it("keeps traveller details out of the trip", async () => {
     const agent = await tripReady();
     await agent.startBooking();

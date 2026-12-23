@@ -9,6 +9,7 @@ import {
 import { bestFlights } from "../domain/flights";
 import { formatDate, formatEuros, formatMoney, plural } from "../domain/format";
 import { type Limited, limitMessage } from "../domain/limits";
+import { removePrivateDetails } from "../domain/private-details";
 import { type Money, samePrice } from "../domain/money";
 import { bestStays, type StayQuery } from "../domain/stays";
 import { summarise } from "../domain/summary";
@@ -23,6 +24,7 @@ import {
   outdatedBy,
   questionFor,
   type TripBasics,
+  withoutInventedPrices,
 } from "../domain/trip";
 import { type Party, readParty } from "../domain/travellers";
 import { bookingProvider } from "../providers/booking";
@@ -44,6 +46,9 @@ import {
   selected,
   type TripState,
 } from "./state";
+
+const PRIVATE =
+  "I removed personal details from your message. You don't need to share them in the chat.";
 
 /** The searchable parts of the trip and what each one finds. */
 type Searches = Pick<TripState, "flights" | "transport" | "stays">;
@@ -97,10 +102,12 @@ export class TripAgent extends Agent<Env, TripState> {
   /** Reads a chat message, updates the trip and replies. */
   @callable()
   async sendMessage(text: string): Promise<void> {
-    const message = typeof text === "string" ? text.trim() : "";
-    if (!message || message.length > MAX_MESSAGE_LENGTH) throw new Error("Invalid message");
+    const typed = typeof text === "string" ? text.trim() : "";
+    if (!typed || typed.length > MAX_MESSAGE_LENGTH) throw new Error("Invalid message");
 
     await this.work(async () => {
+      // From here on, only the cleaned message is stored and sent to the LLM.
+      const { text: message, removed } = removePrivateDetails(typed, this.today());
       const history = this.state.messages;
       this.say("user", message);
       if (!(await this.mayUse("messages"))) return this.say("assistant", limitMessage("messages"));
@@ -111,9 +118,9 @@ export class TripAgent extends Agent<Env, TripState> {
         options: this.openOptions(),
         history,
       });
-      const problems = this.applyDetails(changes);
+      const problems = this.applyDetails(withoutInventedPrices(changes, message));
       const picked = pick === null ? null : this.pickOption(pick);
-      await this.continueTrip([answer, ...problems, picked]);
+      await this.continueTrip([removed ? PRIVATE : null, answer, ...problems, picked]);
     });
   }
 
@@ -304,21 +311,22 @@ export class TripAgent extends Agent<Env, TripState> {
     this.finishBooking(bookingId);
   }
 
-  /** Deletes everything this agent has stored. */
+  /** Deletes the trip and closes it for good. The empty agent itself goes a second later. */
   @callable()
   async clearData(): Promise<void> {
     const { booking } = this.state;
     if (booking?.items.some(({ status }) => status === "booking")) {
       throw new Error("Wait until the booking is confirmed");
     }
+    // Close the trip before anything else, so that no approval can slip in while the rest stops.
+    this.setState({ ...this.initialState, cleared: true });
+    // Destroying the agent closes the connection, so reply to the browser first.
+    await this.schedule(1, "deleteEverything", undefined, { idempotent: true });
     if (booking?.running) {
       await this.terminateWorkflow(booking.id).catch((error) =>
         console.error("Could not stop the booking workflow", error),
       );
     }
-    this.setState(this.initialState);
-    // Destroying the agent closes the connection, so reply to the browser first.
-    await this.schedule(1, "deleteEverything");
   }
 
   async deleteEverything(): Promise<void> {
@@ -366,11 +374,13 @@ export class TripAgent extends Agent<Env, TripState> {
 
   /** Runs one action at a time, so two of them can never change the trip at once. */
   private async work(action: () => Promise<void>): Promise<void> {
+    if (this.state.cleared) throw new Error("This trip was cleared");
     if (this.state.busy) throw new Error("Still working on the last request");
     this.update({ busy: true });
     try {
       await action();
     } catch (error) {
+      if (this.state.cleared) return;
       console.error("An action failed", error);
       this.say("assistant", "Sorry, something went wrong just now. Please try that again.");
     } finally {
@@ -380,7 +390,9 @@ export class TripAgent extends Agent<Env, TripState> {
 
   private applyDetails(changes: DetailChanges): string[] {
     const before = this.state.details;
-    const { details, problems } = mergeDetails(before, changes, this.today());
+    // The dates of a booked trip stay, also once the trip has started.
+    const booked = this.lockedReason("flights") ?? this.lockedReason("stays");
+    const { details, problems } = mergeDetails(before, changes, this.today(), booked !== null);
     const outdated = outdatedBy(before, details);
     const locked =
       (outdated.flights && this.lockedReason("flights")) ||
@@ -535,7 +547,10 @@ export class TripAgent extends Agent<Env, TripState> {
   }
 
   private async mayUse(what: Limited): Promise<boolean> {
-    return this.ctx.exports.UsageLimits.getByName("all-visitors").take(what, this.name);
+    const allowed = await this.ctx.exports.UsageLimits.getByName("all-visitors").take(what, this.name);
+    // Nothing more leaves the agent once the trip is cleared.
+    if (this.state.cleared) throw new Error("This trip was cleared");
+    return allowed;
   }
 
   private today(): string {
@@ -548,6 +563,8 @@ export class TripAgent extends Agent<Env, TripState> {
   }
 
   private update(changes: Partial<TripState>): void {
+    // A reply that was on its way when the user cleared the trip must not bring it back.
+    if (this.state.cleared) return;
     this.setState({ ...this.state, ...changes });
   }
 }

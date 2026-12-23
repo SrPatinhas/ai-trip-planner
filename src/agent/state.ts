@@ -28,6 +28,8 @@ export interface TripState {
   demo: boolean;
   /** True while the agent is working on an answer. */
   busy: boolean;
+  /** True once the user has cleared the trip. Nothing can change it after that. */
+  cleared: boolean;
   messages: ChatMessage[];
   details: TripDetails;
   flights: Choice<FlightOffer>;
@@ -45,6 +47,7 @@ export const initialTripState: TripState = {
   version: 1,
   demo: false,
   busy: false,
+  cleared: false,
   messages: [
     {
       id: "welcome",
