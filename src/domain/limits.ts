@@ -3,8 +3,8 @@
  * covers everyone, so strangers cannot use up the accounts behind the app.
  */
 export const DAILY_LIMITS = {
-  /** Each message is one LLM call. */
-  messages: { browser: 60, total: 400 },
+  /** Each message is one LLM call of about 45 Neurons, so 200 stay near the 10,000 free ones. */
+  messages: { browser: 60, total: 200 },
   flights: { browser: 20, total: 200 },
   stays: { browser: 20, total: 200 },
   /** Each transport search costs AI Gateway credits. */

@@ -44,6 +44,9 @@ export interface TripState {
   timeZone: string;
 }
 
+/** The type of the message that tells browsers that nothing of the trip is left on the server. */
+export const TRIP_DELETED = "trip-deleted";
+
 export const MAX_MESSAGES = 100;
 export const MAX_MESSAGE_LENGTH = 1000;
 
