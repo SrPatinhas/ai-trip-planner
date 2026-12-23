@@ -24,13 +24,22 @@ import {
 const PRIVATE =
   "I removed personal details from your message. You don't need to share them in the chat.";
 
+export function chooseAssistant({ AI, DEMO }: Env): Assistant {
+  if (DEMO === "true") return new DemoAssistant();
+  if (AI) return LlmAssistant.onWorkersAI(AI);
+  // Never answer with the demo's stand-in without saying so. The form still works.
+  return { read: () => Promise.reject(new Error("The AI binding is missing")) };
+}
+
 /** One agent per browser. It owns the trip and is the only writer of its state. */
 export class TripAgent extends Agent<Env, TripState> {
-  override initialState: TripState = { ...initialTripState, demo: this.env.DEMO === "true" };
+  override initialState: TripState = {
+    ...initialTripState,
+    tripId: crypto.randomUUID(),
+    demo: this.env.DEMO === "true",
+  };
 
-  private readonly assistant: Assistant = this.env.AI
-    ? LlmAssistant.onWorkersAI(this.env.AI)
-    : new DemoAssistant();
+  private readonly assistant: Assistant = chooseAssistant(this.env);
 
   /** Browsers can read the state but not write it. Every change goes through a method. */
   override validateStateChange(_next: TripState, source: Connection | "server"): void {
@@ -42,13 +51,18 @@ export class TripAgent extends Agent<Env, TripState> {
     if (this.state.busy) this.update({ busy: false });
   }
 
-  /** Reads a chat message, updates the trip and replies. */
+  /**
+   * Reads a chat message, updates the trip and replies. Over the daily limit,
+   * it stores nothing and returns what to tell the user.
+   */
   @callable()
-  async sendMessage(text: string): Promise<void> {
+  async sendMessage(text: string): Promise<string | null> {
     this.assertOpen();
     const typed = typeof text === "string" ? text.trim() : "";
     if (!typed || typed.length > MAX_MESSAGE_LENGTH) throw new Error("Invalid message");
-    if (this.state.busy) throw new Error("Still working on the last message");
+    this.assertIdle();
+    if (!(await this.mayUse("messages"))) return limitMessage("messages");
+    this.assertIdle();
 
     // From here on, only the cleaned message is stored and sent to the LLM.
     const { text: message, removed } = removePrivateDetails(typed, this.today());
@@ -56,7 +70,6 @@ export class TripAgent extends Agent<Env, TripState> {
     this.say("user", message);
     this.update({ busy: true });
     try {
-      if (!(await this.mayUse("messages"))) return this.say("assistant", limitMessage("messages"));
       const { changes, answer } = await this.assistant.read(message, {
         today: this.today(),
         details: this.state.details,
@@ -66,7 +79,7 @@ export class TripAgent extends Agent<Env, TripState> {
       const checked = withoutInventedPrices(changes, message);
       this.applyDetails(checked.changes, [removed ? PRIVATE : null, answer, ...checked.problems]);
     } catch (error) {
-      if (this.state.cleared) return;
+      if (this.state.cleared) return null;
       console.error("Could not read a message", error);
       this.say(
         "assistant",
@@ -75,6 +88,7 @@ export class TripAgent extends Agent<Env, TripState> {
     } finally {
       this.update({ busy: false });
     }
+    return null;
   }
 
   /** Saves changes made in the trip details form. */
@@ -87,16 +101,19 @@ export class TripAgent extends Agent<Env, TripState> {
   /**
    * Closes the trip for good and starts deleting it. The browser waits for
    * TRIP_DELETED before it says that the trip is gone. Calling this again
-   * repeats a deletion that failed.
+   * repeats a deletion that failed. A repeat that arrives after the deletion
+   * finds another trip under the same browser ID, and leaves it alone.
    */
   @callable()
-  async clearData(): Promise<void> {
-    this.setState({ ...this.initialState, cleared: true });
+  async clearData(tripId: string): Promise<void> {
+    if (tripId !== this.state.tripId) return;
+    this.setState({ ...this.initialState, tripId, cleared: true });
     await this.schedule(0, "deleteEverything", undefined, { idempotent: true });
   }
 
   /** Runs from an alarm, because destroying an agent during a call would cut off the reply. */
   async deleteEverything(): Promise<void> {
+    await this.usage.forget(this.name);
     await this.ctx.storage.deleteAll();
     await this.ctx.storage.sync();
     this.broadcast(JSON.stringify({ type: TRIP_DELETED }));
@@ -106,6 +123,10 @@ export class TripAgent extends Agent<Env, TripState> {
 
   private assertOpen(): void {
     if (this.state.cleared) throw new Error("This trip was cleared");
+  }
+
+  private assertIdle(): void {
+    if (this.state.busy) throw new Error("Still working on the last message");
   }
 
   private applyDetails(changes: DetailChanges, lead: (string | null)[]): void {
@@ -121,8 +142,12 @@ export class TripAgent extends Agent<Env, TripState> {
     return `Got it: ${details.origin} to ${details.destination}, ${formatDate(details.departOn)} to ${formatDate(details.returnOn)}, ${plural(details.travellers, "traveller")}, up to ${formatEuros(details.budget)}. You can change anything here or in the form.`;
   }
 
+  private get usage() {
+    return this.ctx.exports.UsageLimits.getByName("all-visitors");
+  }
+
   private async mayUse(what: Limited): Promise<boolean> {
-    const allowed = await this.ctx.exports.UsageLimits.getByName("all-visitors").take(what, this.name);
+    const allowed = await this.usage.take(what, this.name);
     // Nothing more leaves the agent once the trip is cleared.
     if (this.state.cleared) throw new Error("This trip was cleared");
     return allowed;

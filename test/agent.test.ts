@@ -3,7 +3,8 @@ import { exports } from "cloudflare:workers";
 import { getAgentByName } from "agents";
 import { describe, expect, it, vi } from "vitest";
 import type { Reading } from "../src/agent/assistant";
-import type { TripAgent } from "../src/agent/trip-agent";
+import { chooseAssistant, type TripAgent } from "../src/agent/trip-agent";
+import { emptyDetails } from "../src/domain/trip";
 
 const browserId = "3f0c1b9e-7a52-4c7e-9d0a-1f2e3d4c5b6a";
 
@@ -112,7 +113,7 @@ describe("collecting trip details", () => {
   it("deletes the trip on request", async () => {
     const agent = await agentFor(crypto.randomUUID());
     await agent.updateDetails({ origin: "Porto" });
-    await agent.clearData();
+    await agent.clearData((await stateOf(agent)).tripId);
     expect((await stateOf(agent)).details.origin).toBeNull();
     expect(await runDurableObjectAlarm(agent)).toBe(true);
   });
@@ -134,13 +135,35 @@ describe("collecting trip details", () => {
     await agent.updateDetails({ origin: "Braga" });
     expect(confirmed).toBe(false);
 
-    await agent.clearData();
+    await agent.clearData((await stateOf(agent)).tripId);
     await confirmation;
     // The next agent under this name starts empty.
     await vi.waitFor(async () => {
       const { cleared, details } = await stateOf(await agentFor(name));
       expect({ cleared, origin: details.origin }).toEqual({ cleared: false, origin: null });
     });
+  });
+
+  it("does not delete the next trip when a repeated request arrives late", async () => {
+    const name = crypto.randomUUID();
+    const agent = await agentFor(name);
+    const { tripId } = await stateOf(agent);
+    await agent.clearData(tripId);
+    const next = await vi.waitFor(async () => {
+      const replacement = await agentFor(name);
+      expect((await stateOf(replacement)).cleared).toBe(false);
+      return replacement;
+    });
+    await next.updateDetails({ origin: "Porto" });
+
+    await next.clearData(tripId);
+    expect(await stateOf(next)).toMatchObject({ cleared: false, details: { origin: "Porto" } });
+  });
+
+  it("does not answer like the demo when the AI binding is missing", async () => {
+    const assistant = chooseAssistant({ DEMO: "false" } as Env);
+    const context = { today: "2027-03-01", details: emptyDetails, asked: null, history: [] };
+    await expect(assistant.read("to Rome", context)).rejects.toThrow("The AI binding is missing");
   });
 
   it("does not let a late reply or another tab change a cleared trip", async () => {
@@ -151,7 +174,7 @@ describe("collecting trip details", () => {
       Object.assign(instance, { assistant: { read } });
       const pending = instance.sendMessage("to Rome");
       await vi.waitFor(() => expect(answer).toBeDefined());
-      await instance.clearData();
+      await instance.clearData(instance.state.tripId);
       const cleared = instance.state;
       expect(cleared).toMatchObject({ cleared: true, busy: false, details: { destination: null } });
 
@@ -159,7 +182,7 @@ describe("collecting trip details", () => {
       await pending;
       expect(() => instance.updateDetails({ origin: "Porto" })).toThrow("This trip was cleared");
       await expect(instance.sendMessage("to Paris")).rejects.toThrow("This trip was cleared");
-      await instance.clearData();
+      await instance.clearData(instance.state.tripId);
       expect(instance.state).toEqual(cleared);
     });
   });

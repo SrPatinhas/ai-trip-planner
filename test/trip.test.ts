@@ -47,6 +47,13 @@ describe("mergeDetails", () => {
     }
   });
 
+  it("reports a place that is not text and still saves the rest", () => {
+    const destination = Object.create(null) as string;
+    const { details, problems } = mergeDetails(trip, { destination, travellers: 3 }, today);
+    expect(details).toEqual({ ...trip, travellers: 3 });
+    expect(problems).toEqual(["I didn't recognise where you're going."]);
+  });
+
   it("asks again for a saved departure that is no longer ahead", () => {
     for (const now of ["2027-05-12", "2027-05-13"]) {
       const { details, problems } = mergeDetails(trip, { travellers: 3 }, now);
