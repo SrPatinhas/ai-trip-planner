@@ -185,13 +185,13 @@ describe("price watch in a trip", () => {
       await agent.startWatch({ target: 100, every: "day", time: "08:00" });
       expect(await places()).toHaveLength(1);
 
-      const failing = { releaseWatch: () => Promise.reject(new Error("limits failed")) };
+      const failing = { forget: () => Promise.reject(new Error("limits failed")) };
       const spy = vi.spyOn(agent as unknown as { usage: unknown }, "usage", "get").mockReturnValue(failing);
       await expect(agent.deleteEverything()).rejects.toThrow("limits failed");
       spy.mockRestore();
       expect(agent.state.watch).not.toBeNull();
 
-      await agent.clearData();
+      await agent.clearData(agent.state.tripId);
     });
     await vi.waitFor(async () => expect(await places()).toHaveLength(0));
   });
