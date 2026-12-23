@@ -9,6 +9,7 @@ interface StayOptionsProps {
   details: TripDetails;
   demo: boolean;
   disabled: boolean;
+  waiting: boolean;
   onSelect: (id: string) => void;
   onSearch: () => void;
 }

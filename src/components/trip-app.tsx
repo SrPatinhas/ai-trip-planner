@@ -1,7 +1,8 @@
 import { useAgent } from "agents/react";
 import { useEffect, useRef, useState } from "react";
-import { TRIP_DELETED, type TripState } from "../agent/state";
+import { openList, selected, TRIP_DELETED, type TripState } from "../agent/state";
 import type { TripAgent } from "../agent/trip-agent";
+import { hasStayWishes, missingForFlights } from "../domain/trip";
 import { type BrowserId, clearBrowserData, getBrowserId } from "../lib/browser-id";
 import { subscribeToPush, unsubscribeFromPush } from "../lib/notifications";
 import { BookingPanel } from "./booking-panel";
@@ -80,8 +81,9 @@ export function TripApp() {
   /** Resolves to false when the agent did not take the message. */
   async function send(text: string): Promise<boolean> {
     let refusal: string | null = null;
+    const list = openList(trip!);
     const answered = await run(async () => {
-      refusal = await agent.stub.sendMessage(text);
+      refusal = await agent.stub.sendMessage(text, list && trip![list].searchId);
     });
     if (refusal) setError(refusal);
     return answered && !refusal;
@@ -162,7 +164,8 @@ export function TripApp() {
           travellers={trip.details.travellers ?? 1}
           demo={trip.demo}
           disabled={trip.busy}
-          onSelect={(id) => run(() => agent.stub.selectFlight(id))}
+          waiting={missingForFlights(trip.details) === null}
+          onSelect={(id) => run(() => agent.stub.selectFlight(id, trip.flights.searchId))}
           onSearch={() => run(() => agent.stub.searchAgain("flights"))}
         />
         <PriceWatchCard
@@ -178,7 +181,8 @@ export function TripApp() {
           details={trip.details}
           demo={trip.demo}
           disabled={trip.busy}
-          onSelect={(id) => run(() => agent.stub.selectStay(id))}
+          waiting={selected(trip.flights) !== null && hasStayWishes(trip.details)}
+          onSelect={(id) => run(() => agent.stub.selectStay(id, trip.stays.searchId))}
           onSearch={() => run(() => agent.stub.searchAgain("stays"))}
         />
         <Summary trip={trip} />

@@ -5,7 +5,7 @@ import { samePrice } from "../domain/money";
 import type { Offer, Order, Quote } from "./booking";
 import { messageFor, ProviderError } from "./errors";
 import type { FlightProvider } from "./flights";
-import { HttpError, requestJson } from "./http";
+import { HttpError, type RequestOptions, requestJson } from "./http";
 
 const API = "https://api.duffel.com";
 const SUPPLIER_TIMEOUT_MS = 20_000;
@@ -57,23 +57,26 @@ export class DuffelFlights implements FlightProvider {
     }
   }
 
-  async search(query: FlightQuery): Promise<FlightOffer[]> {
+  async search(query: FlightQuery, signal?: AbortSignal): Promise<FlightOffer[]> {
     const [origin, destination] = await Promise.all([
-      this.findPlace(query.origin),
-      this.findPlace(query.destination),
+      this.findPlace(query.origin, signal),
+      this.findPlace(query.destination, signal),
     ]);
     const url = new URL("/air/offer_requests", API);
     url.searchParams.set("return_offers", "true");
     url.searchParams.set("supplier_timeout", String(SUPPLIER_TIMEOUT_MS));
 
     const { data } = await this.request(url, offerRequest, {
-      data: {
-        slices: [
-          { origin, destination, departure_date: query.departOn },
-          { origin: destination, destination: origin, departure_date: query.returnOn },
-        ],
-        passengers: Array.from({ length: query.travellers }, () => ({ type: "adult" })),
-        cabin_class: "economy",
+      signal,
+      body: {
+        data: {
+          slices: [
+            { origin, destination, departure_date: query.departOn },
+            { origin: destination, destination: origin, departure_date: query.returnOn },
+          ],
+          passengers: Array.from({ length: query.travellers }, () => ({ type: "adult" })),
+          cabin_class: "economy",
+        },
       },
     });
     return data.offers.filter((found) => !found.live_mode && found.slices.length === 2).map(toOffer);
@@ -101,29 +104,31 @@ export class DuffelFlights implements FlightProvider {
         new URL("/air/orders", API),
         createdOrder,
         {
-          data: {
-            type: "instant",
-            selected_offers: [offerId],
-            payments: [
-              { type: "balance", amount: current.total_amount, currency: current.total_currency },
-            ],
-            passengers: current.passengers.map(({ id }, index) => {
-              const traveller = party.travellers[index]!;
-              return {
-                id,
-                title: traveller.title,
-                given_name: traveller.givenName,
-                family_name: traveller.familyName,
-                gender: traveller.gender,
-                born_on: traveller.bornOn,
-                email: party.email,
-                phone_number: party.phone,
-              };
-            }),
-            metadata: { booking_key: key },
+          timeoutMs: BOOKING_TIMEOUT_MS,
+          body: {
+            data: {
+              type: "instant",
+              selected_offers: [offerId],
+              payments: [
+                { type: "balance", amount: current.total_amount, currency: current.total_currency },
+              ],
+              passengers: current.passengers.map(({ id }, index) => {
+                const traveller = party.travellers[index]!;
+                return {
+                  id,
+                  title: traveller.title,
+                  given_name: traveller.givenName,
+                  family_name: traveller.familyName,
+                  gender: traveller.gender,
+                  born_on: traveller.bornOn,
+                  email: party.email,
+                  phone_number: party.phone,
+                };
+              }),
+              metadata: { booking_key: key },
+            },
           },
         },
-        BOOKING_TIMEOUT_MS,
       );
       return { status: "booked", id: data.id, reference: data.booking_reference };
     } catch (error) {
@@ -133,8 +138,8 @@ export class DuffelFlights implements FlightProvider {
 
   async cancel(orderId: string): Promise<void> {
     const url = new URL("/air/order_cancellations", API);
-    const { data } = await this.request(url, cancellation, { data: { order_id: orderId } });
-    await this.request(new URL(`${url.pathname}/${data.id}/actions/confirm`, API), cancellation, {});
+    const { data } = await this.request(url, cancellation, { body: { data: { order_id: orderId } } });
+    await this.request(new URL(`${url.pathname}/${data.id}/actions/confirm`, API), cancellation, { body: {} });
   }
 
   /**
@@ -162,27 +167,22 @@ export class DuffelFlights implements FlightProvider {
   }
 
   /** Turns "Lisbon" into LIS. A city code covers all of its airports. */
-  private async findPlace(name: string): Promise<string> {
+  private async findPlace(name: string, signal?: AbortSignal): Promise<string> {
     const url = new URL("/places/suggestions", API);
     url.searchParams.set("query", name);
-    const { data } = await this.request(url, suggestions);
+    const { data } = await this.request(url, suggestions, { signal });
     const code = data.find((place) => place.iata_code)?.iata_code;
     if (!code) throw new ProviderError(`I couldn't find an airport for "${name}". Try a nearby city.`);
     return code;
   }
 
-  private async request<T>(
-    url: URL,
-    schema: z.ZodType<T>,
-    body?: unknown,
-    timeoutMs = SUPPLIER_TIMEOUT_MS + 10_000,
-  ): Promise<T> {
+  private async request<T>(url: URL, schema: z.ZodType<T>, options: RequestOptions = {}): Promise<T> {
     try {
       return await requestJson(url, schema, {
-        method: body ? "POST" : "GET",
+        method: options.body ? "POST" : "GET",
         headers: { Authorization: `Bearer ${this.token}`, "Duffel-Version": "v2" },
-        body,
-        timeoutMs,
+        timeoutMs: SUPPLIER_TIMEOUT_MS + 10_000,
+        ...options,
       });
     } catch (error) {
       if (error instanceof HttpError && error.status === 401) {

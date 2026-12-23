@@ -5,7 +5,7 @@ import { DuffelFlights } from "./duffel";
 import { ProviderError } from "./errors";
 
 export interface FlightProvider extends BookingProvider {
-  search(query: FlightQuery): Promise<FlightOffer[]>;
+  search(query: FlightQuery, signal?: AbortSignal): Promise<FlightOffer[]>;
 }
 
 /** Only demo mode uses invented flights. A missing key is an error, never a silent switch. */

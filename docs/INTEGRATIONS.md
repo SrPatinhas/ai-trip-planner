@@ -58,6 +58,7 @@ Runs the app, the agent, the LLM and voice. Workers AI is connected through a bi
 
 - The free plan includes 10,000 Neurons a day and resets at 00:00 UTC. After that, AI calls fail until the reset.
 - The app stops at 200 chat messages a day for everyone, and 60 for each browser. A message over the limit is not stored. A new browser ID gets new limits, so one person can still use up the total for everyone. Preventing that needs accounts or another way to recognise people. A rate limit (`CONNECTIONS`) also stops each IP address at about 30 connections a minute. Neither needs setup.
+- Searches have daily limits too, so visitors cannot use up the Duffel, LiteAPI and AI Gateway accounts. They are listed in `src/domain/limits.ts`.
 - The Workers Paid plan continues past the limit at $0.011 per 1,000 Neurons.
 - AI calls made while developing locally also use this allowance.
 
