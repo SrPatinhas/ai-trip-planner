@@ -1,5 +1,5 @@
 import { useAgent } from "agents/react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { TripState } from "../agent/state";
 import type { TripAgent } from "../agent/trip-agent";
 import { clearBrowserData, getBrowserId } from "../lib/browser-id";
@@ -11,14 +11,23 @@ import { Summary } from "./summary";
 import { TransportLinks } from "./transport-links";
 
 export function TripApp() {
-  const [browserId] = useState(() => getBrowserId());
+  const [browserId, setBrowserId] = useState<string>();
+  const [online, setOnline] = useState(false);
   const [trip, setTrip] = useState<TripState>();
   const [error, setError] = useState<string>();
   const agent = useAgent<TripAgent, TripState>({
     agent: "TripAgent",
     name: browserId,
+    // Wait for the saved ID, so that every tab opens the same agent.
+    enabled: browserId !== undefined,
+    onOpen: () => setOnline(true),
+    onClose: () => setOnline(false),
     onStateUpdate: setTrip,
   });
+
+  useEffect(() => {
+    void getBrowserId().then(setBrowserId);
+  }, []);
 
   /** Runs an action on the agent and shows a message if it fails. */
   async function run(action: () => Promise<unknown>): Promise<boolean> {
@@ -35,7 +44,7 @@ export function TripApp() {
 
   async function clearData() {
     if (await run(() => agent.stub.clearData())) {
-      clearBrowserData();
+      await clearBrowserData();
       location.reload();
     }
   }
@@ -44,6 +53,12 @@ export function TripApp() {
 
   return (
     <main className="planner">
+      {!online && (
+        // The trip stays on screen while the connection is down.
+        <p className="error wide" role="status">
+          Connection lost. Reconnecting…
+        </p>
+      )}
       {trip.demo && (
         <p className="notice wide">
           <strong>Demo mode:</strong> everything here is invented, and the chat only understands
