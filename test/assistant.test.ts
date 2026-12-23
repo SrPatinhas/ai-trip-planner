@@ -77,9 +77,20 @@ describe("picking an option", () => {
 });
 
 describe("withoutPrices", () => {
-  it.each(["Flights cost about €120.", "Around 90 euros a night.", "It is $80", "From 100 EUR"])(
+  it.each([
+    "Flights cost about €120.",
+    "Around 90 euros a night.",
+    "It is $80",
+    "From 100 EUR",
+    "EUR 100 is typical.",
+    "It costs one hundred euros.",
+    "About a hundred each way.",
+    "Expect a few CHF more.",
+    "Roughly fifty per night.",
+    "Around ٩٠ a night.",
+  ])(
     "replaces an invented price: %s",
-    (answer) => expect(withoutPrices(answer)).toMatch(/real search/),
+    (answer) => expect(withoutPrices(answer)).toMatch(/only quote prices from a real search/),
   );
 
   it("keeps other answers", () => {
@@ -111,6 +122,19 @@ describe("DemoAssistant", () => {
       returnOn: "2027-05-16",
       travellers: 2,
       budget: 900,
+    });
+  });
+
+  it("does not take dates for a destination", async () => {
+    const dates = { departOn: "2027-05-12", returnOn: "2027-05-16" };
+    expect(await read("May 12 to May 16")).toEqual(dates);
+    expect(await read("from May 12 to May 16", "departOn")).toEqual(dates);
+    expect(await read("12 to 16 May")).toEqual(dates);
+    expect(await read("May 12 to May 16, Lisbon to Rome")).toMatchObject({ ...dates, destination: "Rome" });
+    expect(await read("Lisbon to Marseille 5 June")).toEqual({
+      origin: "Lisbon",
+      destination: "Marseille",
+      departOn: "2027-06-05",
     });
   });
 

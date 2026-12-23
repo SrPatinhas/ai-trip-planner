@@ -1,6 +1,7 @@
 import { createAI } from "agents/models/ai-sdk";
 import { generateText, type LanguageModel, Output } from "ai";
 import { z } from "zod";
+import { mayStatePrice } from "../domain/amounts";
 import type { DetailChanges, DetailField, TripDetails } from "../domain/trip";
 import { questionFor } from "../domain/trip";
 import { readMessagePrompt } from "./prompts";
@@ -76,12 +77,10 @@ export class LlmAssistant implements Assistant {
   }
 }
 
-const PRICE = /[€$£]\s?\d|\d\s?(€|\$|£|eur\b|euros?\b|usd\b|dollars?\b|gbp\b|pounds?\b)/i;
-
-/** The prompt forbids prices, but a prompt is not a guarantee. */
+/** The prompt forbids prices, but a prompt is not a guarantee. An answer with any number is refused. */
 export function withoutPrices(answer: string | null): string | null {
   if (!answer?.trim()) return null;
-  return PRICE.test(answer)
-    ? "I can only quote prices from a real search, so I'd rather not guess."
+  return mayStatePrice(answer)
+    ? "I'd rather not guess at numbers. I only quote prices from a real search."
     : answer.trim();
 }

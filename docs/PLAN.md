@@ -44,6 +44,8 @@ flowchart LR
 | Random browser ID, preferences | Browser storage | Only this browser needs them |
 | Traveller names, birth dates, contacts | Browser storage | Sent only to book an approved item, and never to the LLM |
 
+If someone types such details in the chat, the agent removes contacts, document numbers, birth dates and names introduced as names ("my name is...") before it stores the message or sends it to the LLM. Other names can't be told apart from places with certainty, so the page also asks people to leave them out.
+
 A "Clear my data" button deletes both.
 
 ## Booking rules

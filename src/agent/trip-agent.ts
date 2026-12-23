@@ -1,6 +1,7 @@
 import { Agent, callable, type Connection } from "agents";
 import { bestFlights, type FlightOffer } from "../domain/flights";
 import { formatDate, formatDuration, formatMoney, formatTime, plural } from "../domain/format";
+import { removePrivateDetails } from "../domain/private-details";
 import {
   type CompleteDetails,
   type DetailChanges,
@@ -8,6 +9,7 @@ import {
   mergeDetails,
   nextMissing,
   questionFor,
+  withoutInventedPrices,
 } from "../domain/trip";
 import { messageFor } from "../providers/errors";
 import { flightProvider } from "../providers/flights";
@@ -21,6 +23,9 @@ import {
   noChoice,
   type TripState,
 } from "./state";
+
+const PRIVATE =
+  "I removed personal details from your message. You don't need to share them in the chat.";
 
 /** One agent per browser. It owns the trip and is the only writer of its state. */
 export class TripAgent extends Agent<Env, TripState> {
@@ -49,10 +54,12 @@ export class TripAgent extends Agent<Env, TripState> {
   /** Reads a chat message, updates the trip and replies. */
   @callable()
   async sendMessage(text: string): Promise<void> {
-    const message = typeof text === "string" ? text.trim() : "";
-    if (!message || message.length > MAX_MESSAGE_LENGTH) throw new Error("Invalid message");
+    const typed = typeof text === "string" ? text.trim() : "";
+    if (!typed || typed.length > MAX_MESSAGE_LENGTH) throw new Error("Invalid message");
 
     await this.work(async () => {
+      // From here on, only the cleaned message is stored and sent to the LLM.
+      const { text: message, removed } = removePrivateDetails(typed, this.today());
       const history = this.state.messages;
       this.say("user", message);
       const { changes, pick, answer } = await this.assistant.read(message, {
@@ -62,9 +69,9 @@ export class TripAgent extends Agent<Env, TripState> {
         options: this.openOptions(),
         history,
       });
-      const problems = this.applyDetails(changes);
+      const problems = this.applyDetails(withoutInventedPrices(changes, message));
       if (pick !== null) this.pickOption(pick, problems);
-      await this.continueTrip([answer, ...problems]);
+      await this.continueTrip([removed ? PRIVATE : null, answer, ...problems]);
     });
   }
 
@@ -94,12 +101,13 @@ export class TripAgent extends Agent<Env, TripState> {
     });
   }
 
-  /** Deletes everything this agent has stored. */
+  /** Deletes the trip and closes it for good. The empty agent itself goes a second later. */
   @callable()
   async clearData(): Promise<void> {
-    this.setState(this.initialState);
+    if (this.state.cleared) return;
     // Destroying the agent closes the connection, so reply to the browser first.
     await this.schedule(1, "deleteEverything");
+    this.setState({ ...this.initialState, cleared: true });
   }
 
   async deleteEverything(): Promise<void> {
@@ -108,11 +116,13 @@ export class TripAgent extends Agent<Env, TripState> {
 
   /** Runs one action at a time, so two of them can never change the trip at once. */
   private async work(action: () => Promise<void>): Promise<void> {
+    if (this.state.cleared) throw new Error("This trip was cleared");
     if (this.state.busy) throw new Error("Still working on the last request");
     this.update({ busy: true });
     try {
       await action();
     } catch (error) {
+      if (this.state.cleared) return;
       console.error("An action failed", error);
       this.say("assistant", "Sorry, something went wrong just now. Please try that again.");
     } finally {
@@ -194,6 +204,8 @@ export class TripAgent extends Agent<Env, TripState> {
   }
 
   private update(changes: Partial<TripState>): void {
+    // A reply that was on its way when the user cleared the trip must not bring it back.
+    if (this.state.cleared) return;
     this.setState({ ...this.state, ...changes });
   }
 }

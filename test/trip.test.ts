@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { emptyDetails, mergeDetails, nextMissing, type TripDetails } from "../src/domain/trip";
+import {
+  emptyDetails,
+  mergeDetails,
+  nextMissing,
+  type TripDetails,
+  withoutInventedPrices,
+} from "../src/domain/trip";
 
 const today = "2027-03-01";
 const trip: TripDetails = {
@@ -33,9 +39,29 @@ describe("mergeDetails", () => {
     expect(problems).toHaveLength(1);
   });
 
+  it("asks again for a saved departure that is no longer ahead", () => {
+    for (const now of ["2027-05-12", "2027-05-13"]) {
+      const { details, problems } = mergeDetails(trip, { travellers: 3 }, now);
+      expect(details).toMatchObject({ departOn: null, travellers: 3 });
+      expect(problems).toEqual(["The departure date has to be after today."]);
+    }
+    expect(mergeDetails(trip, {}, "2027-05-11").details).toEqual(trip);
+  });
+
   it("clears the return date when the trip moves past it", () => {
     const { details } = mergeDetails(trip, { departOn: "2027-06-01" }, today);
     expect(details).toMatchObject({ departOn: "2027-06-01", returnOn: null });
+  });
+});
+
+describe("withoutInventedPrices", () => {
+  it("drops a place that could state a price, unless the user wrote it", () => {
+    const changes = { origin: "Three Rivers", destination: "Rome from €49", budget: 900 };
+    expect(withoutInventedPrices(changes, "from three rivers to Rome, €900")).toEqual({
+      origin: "Three Rivers",
+      budget: 900,
+    });
+    expect(withoutInventedPrices({ destination: "Lisbon" }, "Lisboa")).toEqual({ destination: "Lisbon" });
   });
 });
 

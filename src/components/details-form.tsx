@@ -1,25 +1,46 @@
-import type { FormEvent } from "react";
-import { type DetailChanges, MAX_TRAVELLERS, type TripDetails } from "../domain/trip";
+import { type FormEvent, useState } from "react";
+import {
+  type DetailChanges,
+  type DetailField,
+  MAX_TRAVELLERS,
+  type TripDetails,
+} from "../domain/trip";
 
 interface DetailsFormProps {
   details: TripDetails;
   disabled: boolean;
-  onSave: (changes: DetailChanges) => void;
+  /** Resolves to false when the changes could not be saved. */
+  onSave: (changes: DetailChanges) => Promise<boolean>;
 }
 
+const NUMBERS: readonly DetailField[] = ["travellers", "budget"];
+
 export function DetailsForm({ details, disabled, onSave }: DetailsFormProps) {
-  function submit(event: FormEvent<HTMLFormElement>) {
+  /** Only what the user typed and has not saved. Every other field shows the trip as it is. */
+  const [edits, setEdits] = useState<Partial<Record<DetailField, string>>>({});
+
+  const field = (name: DetailField) => ({
+    name,
+    value: edits[name] ?? String(details[name] ?? ""),
+    onChange: ({ target }: { target: { value: string } }) =>
+      setEdits((current) => ({ ...current, [name]: target.value })),
+  });
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    const text = (name: string) => String(data.get(name) ?? "").trim() || null;
-    const number = (name: string) => (text(name) ? Number(text(name)) : null);
-    onSave({
-      origin: text("origin"),
-      destination: text("destination"),
-      departOn: text("departOn"),
-      returnOn: text("returnOn"),
-      travellers: number("travellers"),
-      budget: number("budget"),
+    const sent = Object.entries(edits) as [DetailField, string][];
+    const changes: DetailChanges = {};
+    for (const [name, text] of sent) {
+      const value = text.trim() || null;
+      changes[name] = value && NUMBERS.includes(name) ? Number(value) : value;
+    }
+    if (!(await onSave(changes))) return;
+
+    // Show what the planner accepted, except where the user has typed again since.
+    setEdits((current) => {
+      const left = { ...current };
+      for (const [name, text] of sent) if (left[name] === text) delete left[name];
+      return left;
     });
   }
 
@@ -28,33 +49,27 @@ export function DetailsForm({ details, disabled, onSave }: DetailsFormProps) {
       <h2>Trip details</h2>
       <label>
         From
-        <input name="origin" defaultValue={details.origin ?? ""} maxLength={80} />
+        <input {...field("origin")} maxLength={80} />
       </label>
       <label>
         To
-        <input name="destination" defaultValue={details.destination ?? ""} maxLength={80} />
+        <input {...field("destination")} maxLength={80} />
       </label>
       <label>
         Leave
-        <input name="departOn" type="date" defaultValue={details.departOn ?? ""} />
+        <input {...field("departOn")} type="date" />
       </label>
       <label>
         Return
-        <input name="returnOn" type="date" defaultValue={details.returnOn ?? ""} />
+        <input {...field("returnOn")} type="date" />
       </label>
       <label>
         Travellers
-        <input
-          name="travellers"
-          type="number"
-          min={1}
-          max={MAX_TRAVELLERS}
-          defaultValue={details.travellers ?? ""}
-        />
+        <input {...field("travellers")} type="number" min={1} max={MAX_TRAVELLERS} />
       </label>
       <label>
         Total budget (€)
-        <input name="budget" type="number" min={1} step="any" defaultValue={details.budget ?? ""} />
+        <input {...field("budget")} type="number" min={1} step="any" />
       </label>
       <button type="submit" disabled={disabled}>
         Save details

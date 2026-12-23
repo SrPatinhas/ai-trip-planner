@@ -22,6 +22,7 @@ Fill "changes" with only what the latest message states or corrects. Use null fo
 Fill "pick" with the number of an option on screen, only if the latest message clearly chooses one. "The cheapest" and "the second one" count. Otherwise use null.
 
 If the latest message asks a question or needs an answer, put one or two short sentences in "answer". Otherwise use null.
+- Do not use any numbers, in digits or in words.
 - Never state a price, a timetable or whether something is available. The screen shows those.
 - Never say that something was searched, booked or cancelled.
 - Do not ask for trip details. The planner does that.`;
