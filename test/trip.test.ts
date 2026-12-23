@@ -39,6 +39,14 @@ describe("mergeDetails", () => {
     expect(problems).toHaveLength(1);
   });
 
+  it("does not save personal details in a place", () => {
+    for (const place of ["ana@example.com", "Rome, +351 912 345 678", "Rome, born 03/05/85"]) {
+      const { details, problems } = mergeDetails(trip, { destination: place, travellers: 3 }, today);
+      expect(details).toEqual({ ...trip, travellers: 3 });
+      expect(problems).toEqual(["I didn't save a place that had personal details in it."]);
+    }
+  });
+
   it("asks again for a saved departure that is no longer ahead", () => {
     for (const now of ["2027-05-12", "2027-05-13"]) {
       const { details, problems } = mergeDetails(trip, { travellers: 3 }, now);

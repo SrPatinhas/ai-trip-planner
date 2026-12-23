@@ -1,7 +1,7 @@
 import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
 import { getAgentByName } from "agents";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Reading } from "../src/agent/assistant";
 import type { TripAgent } from "../src/agent/trip-agent";
 
@@ -117,18 +117,45 @@ describe("collecting trip details", () => {
     expect(await runDurableObjectAlarm(agent)).toBe(true);
   });
 
+  it("confirms the deletion only once nothing is stored, and can repeat one that failed", async () => {
+    const name = crypto.randomUUID();
+    const agent = await agentFor(name);
+    await agent.updateDetails({ origin: "Porto" });
+    const socket = (await open(name)).webSocket!;
+    let confirmed = false;
+    const confirmation = waitFor(socket, "trip-deleted").then(() => (confirmed = true));
+    socket.accept();
+
+    await runInDurableObject(agent, async (instance: TripAgent, { storage }) => {
+      const failing = vi.spyOn(storage, "deleteAll").mockRejectedValue(new Error("storage failed"));
+      await expect(instance.deleteEverything()).rejects.toThrow("storage failed");
+      failing.mockRestore();
+    });
+    await agent.updateDetails({ origin: "Braga" });
+    expect(confirmed).toBe(false);
+
+    await agent.clearData();
+    await confirmation;
+    // The next agent under this name starts empty.
+    await vi.waitFor(async () => {
+      const { cleared, details } = await stateOf(await agentFor(name));
+      expect({ cleared, origin: details.origin }).toEqual({ cleared: false, origin: null });
+    });
+  });
+
   it("does not let a late reply or another tab change a cleared trip", async () => {
     const agent = await agentFor(crypto.randomUUID());
     await runInDurableObject(agent, async (instance: TripAgent) => {
-      let answer = (_reading: Reading) => {};
+      let answer: ((reading: Reading) => void) | undefined;
       const read = () => new Promise<Reading>((resolve) => (answer = resolve));
       Object.assign(instance, { assistant: { read } });
       const pending = instance.sendMessage("to Rome");
+      await vi.waitFor(() => expect(answer).toBeDefined());
       await instance.clearData();
       const cleared = instance.state;
       expect(cleared).toMatchObject({ cleared: true, busy: false, details: { destination: null } });
 
-      answer({ changes: { destination: "Rome" }, answer: null });
+      answer!({ changes: { destination: "Rome" }, answer: null });
       await pending;
       expect(() => instance.updateDetails({ origin: "Porto" })).toThrow("This trip was cleared");
       await expect(instance.sendMessage("to Paris")).rejects.toThrow("This trip was cleared");

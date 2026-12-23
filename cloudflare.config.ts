@@ -16,6 +16,11 @@ export default defineConfig((ctx) => ({
     env: {
       AI: !usesFakes(ctx.mode) && bindings.ai(),
       DEMO: bindings.text(usesFakes(ctx.mode) ? "true" : "false"),
+      CONNECTIONS: bindings.rateLimit({
+        // Any number that no other Worker in the account uses.
+        namespace: "20261",
+        simple: { limit: 30, period: 60 },
+      }),
       TripAgent: bindings.durableObject({
         worker: "ai-trip-planner",
         exportName: "TripAgent",
@@ -23,6 +28,7 @@ export default defineConfig((ctx) => ({
     },
     exports: {
       TripAgent: exports.durableObject({ storage: "sqlite" }),
+      UsageLimits: exports.durableObject({ storage: "sqlite" }),
     },
   },
 }));

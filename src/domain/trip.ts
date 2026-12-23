@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { mayStatePrice } from "./amounts";
+import { removePrivateDetails } from "./private-details";
 
 /** Everything the planner must know before it can search. */
 export interface TripDetails {
@@ -25,6 +26,9 @@ export const emptyDetails: TripDetails = {
 
 export const MAX_TRAVELLERS = 9;
 const MAX_BUDGET = 1_000_000;
+
+/** Fields with free text. The planner repeats them, stores them and sends them to the LLM. */
+const PLACES: readonly DetailField[] = ["origin", "destination"];
 
 const place = z.string().trim().min(2).max(80);
 const fields = {
@@ -60,6 +64,10 @@ export function mergeDetails(
   for (const field of Object.keys(fields) as DetailField[]) {
     const value = changes[field];
     if (value === undefined || value === null || value === "") continue;
+    if (PLACES.includes(field) && removePrivateDetails(String(value), today).removed) {
+      found.push("I didn't save a place that had personal details in it.");
+      continue;
+    }
     const parsed = fields[field].safeParse(value);
     if (parsed.success) Object.assign(details, { [field]: parsed.data });
     else found.push(problems[field]);
@@ -93,8 +101,6 @@ const questions: Record<DetailField, string> = {
   travellers: "How many people are travelling?",
   budget: "What is your total budget in euros, for everyone?",
 };
-
-const PLACES = ["origin", "destination"] as const satisfies DetailField[];
 
 /**
  * Drops places from the LLM that could state a price, because the planner
