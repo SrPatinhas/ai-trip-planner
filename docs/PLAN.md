@@ -43,6 +43,7 @@ flowchart LR
 | Price watches and price history | Agent storage | Checks run while the browser is closed |
 | Random browser ID, preferences | Browser storage | Only this browser needs them |
 | Traveller names, birth dates, contacts | Browser storage | Sent only to book an approved item, and never to the LLM |
+| The same details, after an approval | Booking workflow, deleted one hour after it ends | A booking must survive a restart |
 
 A "Clear my data" button deletes both.
 
@@ -52,7 +53,8 @@ A "Clear my data" button deletes both.
 2. Approval is a tap on the screen that shows the item and exact price. A spoken "yes" is not enough.
 3. If the price changes after approval, ask again.
 4. A retry must never create a second booking.
-5. If one item fails, stop. Show what is booked, and offer alternatives or cancellation.
+5. If the provider does not say whether it booked, show "not confirmed" and never try again.
+6. If one item fails, stop. Show what is booked, and offer alternatives or cancellation.
 
 ## Decisions
 

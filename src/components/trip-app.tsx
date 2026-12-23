@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { TripState } from "../agent/state";
 import type { TripAgent } from "../agent/trip-agent";
 import { clearBrowserData, getBrowserId } from "../lib/browser-id";
+import { BookingPanel } from "./booking-panel";
 import { Chat } from "./chat";
 import { DetailsForm } from "./details-form";
 import { FlightOptions } from "./flight-options";
@@ -86,6 +87,13 @@ export function TripApp() {
           onSearch={() => run(() => agent.stub.searchAgain("stays"))}
         />
         <Summary trip={trip} />
+        <BookingPanel
+          trip={trip}
+          onStart={() => run(() => agent.stub.startBooking())}
+          onApprove={(id, price, party) => run(() => agent.stub.approveItem(id, price, party))}
+          onDecline={(id) => run(() => agent.stub.declineItem(id))}
+          onCancel={(kind) => run(() => agent.stub.cancelItem(kind))}
+        />
         <button type="button" className="quiet" onClick={clearData}>
           Clear my data
         </button>

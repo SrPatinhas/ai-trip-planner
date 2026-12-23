@@ -1,9 +1,10 @@
 import type { FlightOffer, FlightQuery } from "../domain/flights";
+import type { BookingProvider } from "./booking";
 import { DemoFlights } from "./demo-flights";
 import { DuffelFlights } from "./duffel";
 import { ProviderError } from "./errors";
 
-export interface FlightProvider {
+export interface FlightProvider extends BookingProvider {
   search(query: FlightQuery): Promise<FlightOffer[]>;
 }
 

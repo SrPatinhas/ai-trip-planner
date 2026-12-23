@@ -18,6 +18,11 @@ export default defineConfig((ctx) => ({
       DEMO: bindings.text(usesFakes(ctx.mode) ? "true" : "false"),
       DUFFEL_ACCESS_TOKEN: !usesFakes(ctx.mode) && bindings.secret(),
       LITEAPI_KEY: !usesFakes(ctx.mode) && bindings.secret(),
+      BOOKING: bindings.workflow({
+        name: "trip-booking",
+        worker: "ai-trip-planner",
+        exportName: "BookingWorkflow",
+      }),
       TripAgent: bindings.durableObject({
         worker: "ai-trip-planner",
         exportName: "TripAgent",
@@ -25,6 +30,7 @@ export default defineConfig((ctx) => ({
     },
     exports: {
       TripAgent: exports.durableObject({ storage: "sqlite" }),
+      BookingWorkflow: exports.workflow({ name: "trip-booking" }),
     },
   },
 }));

@@ -1,11 +1,17 @@
 import { z } from "zod";
 import type { FlightLeg, FlightOffer, FlightQuery } from "../domain/flights";
-import { ProviderError } from "./errors";
+import type { BookResult } from "../domain/booking";
+import { samePrice } from "../domain/money";
+import type { Offer, Order, Quote } from "./booking";
+import { messageFor, ProviderError } from "./errors";
 import type { FlightProvider } from "./flights";
 import { HttpError, requestJson } from "./http";
 
 const API = "https://api.duffel.com";
 const SUPPLIER_TIMEOUT_MS = 20_000;
+
+/** Airlines can take up to 120 seconds to confirm. */
+const BOOKING_TIMEOUT_MS = 130_000;
 
 const airport = z.object({ iata_code: z.string() });
 const segment = z.object({
@@ -28,6 +34,18 @@ const offer = z.object({
 type DuffelOffer = z.infer<typeof offer>;
 
 const offerRequest = z.object({ data: z.object({ offers: z.array(offer) }) });
+const singleOffer = z.object({
+  data: z.object({
+    id: z.string(),
+    live_mode: z.boolean(),
+    total_amount: z.string(),
+    total_currency: z.string(),
+    passengers: z.array(z.object({ id: z.string() })),
+    passenger_identity_documents_required: z.boolean().nullish(),
+  }),
+});
+const createdOrder = z.object({ data: z.object({ id: z.string(), booking_reference: z.string() }) });
+const cancellation = z.object({ data: z.object({ id: z.string() }) });
 const suggestions = z.object({
   data: z.array(z.object({ iata_code: z.string().nullish(), name: z.string() })),
 });
@@ -61,6 +79,88 @@ export class DuffelFlights implements FlightProvider {
     return data.offers.filter((found) => !found.live_mode && found.slices.length === 2).map(toOffer);
   }
 
+  async quote({ id }: Offer): Promise<Quote> {
+    const { data } = await this.fetchOffer(id);
+    if (data.passenger_identity_documents_required) {
+      throw new ProviderError("This airline needs passport details, which the app doesn't collect.");
+    }
+    return { token: id, price: toPrice(data) };
+  }
+
+  async book(offerId: string, { key, price, party }: Order): Promise<BookResult> {
+    let current: z.infer<typeof singleOffer>["data"];
+    try {
+      ({ data: current } = await this.fetchOffer(offerId));
+    } catch (error) {
+      return { status: "failed", problem: messageFor(error, "The offer is no longer available.") };
+    }
+    if (!samePrice(toPrice(current), price)) return { status: "price-changed", price: toPrice(current) };
+
+    try {
+      const { data } = await this.request(
+        new URL("/air/orders", API),
+        createdOrder,
+        {
+          data: {
+            type: "instant",
+            selected_offers: [offerId],
+            payments: [
+              { type: "balance", amount: current.total_amount, currency: current.total_currency },
+            ],
+            passengers: current.passengers.map(({ id }, index) => {
+              const traveller = party.travellers[index]!;
+              return {
+                id,
+                title: traveller.title,
+                given_name: traveller.givenName,
+                family_name: traveller.familyName,
+                gender: traveller.gender,
+                born_on: traveller.bornOn,
+                email: party.email,
+                phone_number: party.phone,
+              };
+            }),
+            metadata: { booking_key: key },
+          },
+        },
+        BOOKING_TIMEOUT_MS,
+      );
+      return { status: "booked", id: data.id, reference: data.booking_reference };
+    } catch (error) {
+      return this.readBookingError(error, offerId);
+    }
+  }
+
+  async cancel(orderId: string): Promise<void> {
+    const url = new URL("/air/order_cancellations", API);
+    const { data } = await this.request(url, cancellation, { data: { order_id: orderId } });
+    await this.request(new URL(`${url.pathname}/${data.id}/actions/confirm`, API), cancellation, {});
+  }
+
+  /**
+   * Duffel documents 422 and 503 as "nothing was booked". For anything else,
+   * such as a timeout or a 500, the airline may have booked it.
+   */
+  private async readBookingError(error: unknown, offerId: string): Promise<BookResult> {
+    if (!(error instanceof HttpError)) return { status: "unknown" };
+    if (error.status === 503) {
+      return { status: "failed", problem: "The airline isn't answering. Try again later." };
+    }
+    if (error.status !== 422 || ALREADY_BOOKED.has(error.code ?? "")) return { status: "unknown" };
+    if (error.code === "price_changed") {
+      const found = await this.fetchOffer(offerId).catch(() => null);
+      if (found) return { status: "price-changed", price: toPrice(found.data) };
+    }
+    return { status: "failed", problem: PROBLEMS[error.code ?? ""] ?? "The airline refused the booking." };
+  }
+
+  private async fetchOffer(id: string) {
+    const url = new URL(`/air/offers/${encodeURIComponent(id)}`, API);
+    const found = await this.request(url, singleOffer);
+    if (found.data.live_mode) throw new ProviderError("This is not a test offer, so it can't be booked.");
+    return found;
+  }
+
   /** Turns "Lisbon" into LIS. A city code covers all of its airports. */
   private async findPlace(name: string): Promise<string> {
     const url = new URL("/places/suggestions", API);
@@ -71,13 +171,18 @@ export class DuffelFlights implements FlightProvider {
     return code;
   }
 
-  private async request<T>(url: URL, schema: z.ZodType<T>, body?: unknown): Promise<T> {
+  private async request<T>(
+    url: URL,
+    schema: z.ZodType<T>,
+    body?: unknown,
+    timeoutMs = SUPPLIER_TIMEOUT_MS + 10_000,
+  ): Promise<T> {
     try {
       return await requestJson(url, schema, {
         method: body ? "POST" : "GET",
         headers: { Authorization: `Bearer ${this.token}`, "Duffel-Version": "v2" },
         body,
-        timeoutMs: SUPPLIER_TIMEOUT_MS + 10_000,
+        timeoutMs,
       });
     } catch (error) {
       if (error instanceof HttpError && error.status === 401) {
@@ -88,11 +193,30 @@ export class DuffelFlights implements FlightProvider {
   }
 }
 
+const ALREADY_BOOKED = new Set([
+  "duplicate_booking",
+  "order_creation_already_attempted",
+  "offer_request_already_booked",
+]);
+const PROBLEMS: Record<string, string> = {
+  offer_no_longer_available: "This flight is no longer available.",
+  offer_expired: "This offer has expired. Search again for new prices.",
+  insufficient_balance: "The Duffel test account has no balance left.",
+  invalid_phone_number: "The airline refused the phone number.",
+  invalid_email_address: "The airline refused the email address.",
+  duplicate_passenger_names: "Two travellers have the same name.",
+};
+
+const toPrice = (found: { total_amount: string; total_currency: string }) => ({
+  amount: Number(found.total_amount),
+  currency: found.total_currency,
+});
+
 function toOffer(found: DuffelOffer): FlightOffer {
   return {
     id: found.id,
     airline: found.owner.name,
-    price: { amount: Number(found.total_amount), currency: found.total_currency },
+    price: toPrice(found),
     outbound: toLeg(found.slices[0]!),
     inbound: toLeg(found.slices[1]!),
     expiresAt: found.expires_at,

@@ -1,3 +1,4 @@
+import type { Booking } from "../domain/booking";
 import type { FlightOffer } from "../domain/flights";
 import type { StayOffer } from "../domain/stays";
 import type { TransportLink } from "../domain/transport";
@@ -33,6 +34,8 @@ export interface TripState {
   /** Links only, so nothing is ever selected here. */
   transport: Choice<TransportLink>;
   stays: Choice<StayOffer>;
+  /** The latest booking run, or null before the first one. */
+  booking: Booking | null;
 }
 
 export const MAX_MESSAGES = 100;
@@ -53,6 +56,7 @@ export const initialTripState: TripState = {
   flights: noChoice,
   transport: noChoice,
   stays: noChoice,
+  booking: null,
 };
 
 export const selected = <Option extends { id: string }>(choice: Choice<Option>): Option | null =>

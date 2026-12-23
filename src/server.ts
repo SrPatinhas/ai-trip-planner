@@ -3,6 +3,7 @@ import { routeAgentRequest } from "agents";
 import { requireBrowserId } from "./agent/access";
 
 export { TripAgent } from "./agent/trip-agent";
+export { BookingWorkflow } from "./workflows/booking";
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {

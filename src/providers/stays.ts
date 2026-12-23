@@ -1,9 +1,10 @@
 import type { StayOffer, StayQuery } from "../domain/stays";
+import type { BookingProvider } from "./booking";
 import { DemoStays } from "./demo-stays";
 import { ProviderError } from "./errors";
 import { LiteApiStays } from "./liteapi";
 
-export interface StayProvider {
+export interface StayProvider extends BookingProvider {
   search(query: StayQuery): Promise<StayOffer[]>;
 }
 

@@ -1,18 +1,19 @@
 import type { FlightLeg, FlightOffer, FlightQuery } from "../domain/flights";
+import { DemoBooking } from "./demo-booking";
 import type { FlightProvider } from "./flights";
 
-const AIRLINES = ["Demo Air", "Sample Airways", "Example Jet"];
+const AIRLINES = ["Demo Air", "Sample Airways", "Price Rise Jet"];
 const OFFER_LIFETIME_MS = 30 * 60_000;
 
 /** Invented flights for demo mode and tests. The same query always gives the same prices. */
-export class DemoFlights implements FlightProvider {
+export class DemoFlights extends DemoBooking implements FlightProvider {
   async search(query: FlightQuery): Promise<FlightOffer[]> {
     const from = demoCode(query.origin);
     const to = demoCode(query.destination);
     const base = 60 + ([...`${from}${to}`].reduce((sum, char) => sum + char.charCodeAt(0), 0) % 60);
 
     return AIRLINES.map((airline, index) => ({
-      id: `demo-flight-${index + 1}`,
+      id: index === 2 ? "demo-flight-price-rise" : `demo-flight-${index + 1}`,
       airline,
       price: { amount: (base + index * 35) * query.travellers, currency: "EUR" },
       outbound: leg(from, to, query.departOn, 7 + index * 4, index),
