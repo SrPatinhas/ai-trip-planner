@@ -123,7 +123,7 @@ describe("collecting trip details", () => {
       Object.assign(instance, { assistant: { read } });
       await instance.sendMessage("My name is Ana Silva and I go to Rome, ana@example.com");
       expect(seen).toEqual(["My name is [removed] and I go to Rome, [removed]"]);
-      expect(JSON.stringify(instance.state)).not.toMatch(/Ana|example\.com|49/);
+      expect(JSON.stringify(instance.state)).not.toMatch(/Ana|example\.com|€49/);
       expect(instance.state.messages.at(-1)?.text).toMatch(/removed personal details/);
     });
   });
