@@ -23,6 +23,11 @@ export default defineConfig((ctx) => ({
         worker: "ai-trip-planner",
         exportName: "BookingWorkflow",
       }),
+      CONNECTIONS: bindings.rateLimit({
+        // Any number that no other Worker in the account uses.
+        namespace: "20261",
+        simple: { limit: 30, period: 60 },
+      }),
       TripAgent: bindings.durableObject({
         worker: "ai-trip-planner",
         exportName: "TripAgent",
@@ -31,6 +36,7 @@ export default defineConfig((ctx) => ({
     exports: {
       TripAgent: exports.durableObject({ storage: "sqlite" }),
       BookingWorkflow: exports.workflow({ name: "trip-booking" }),
+      UsageLimits: exports.durableObject({ storage: "sqlite" }),
     },
   },
 }));

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { mayStatePrice } from "./amounts";
+import { removePrivateDetails } from "./private-details";
 
 export const STAY_TYPES = ["hotel", "apartment", "hostel"] as const;
 export type StayType = (typeof STAY_TYPES)[number];
@@ -51,6 +52,9 @@ export const ANYWHERE = "anywhere";
 export const MAX_TRAVELLERS = 9;
 const MAX_BUDGET = 1_000_000;
 
+/** Fields with free text. The planner repeats them, stores them and sends them to the LLM. */
+const PLACES: readonly DetailField[] = ["origin", "destination", "transportFrom", "stayArea"];
+
 const place = z.string().trim().min(2).max(80);
 const fields = {
   origin: place,
@@ -96,6 +100,10 @@ export function mergeDetails(
   for (const field of Object.keys(fields) as DetailField[]) {
     const value = changes[field];
     if (value === undefined || value === null || value === "") continue;
+    if (PLACES.includes(field) && removePrivateDetails(String(value), today).removed) {
+      found.push("I didn't save a place that had personal details in it.");
+      continue;
+    }
     const parsed = fields[field].safeParse(value);
     if (parsed.success) Object.assign(details, { [field]: parsed.data });
     else found.push(problems[field]);
@@ -136,21 +144,27 @@ const questions: Record<DetailField, string> = {
   nightlyBudget: "What is the most you'd pay per night in euros, for everyone?",
 };
 
-const PLACES = ["origin", "destination", "transportFrom", "stayArea"] as const satisfies DetailField[];
-
 /**
  * Drops places from the LLM that could state a price, because the planner
  * repeats places in its replies. Names such as "Three Rivers" pass when the user
  * wrote them.
  */
-export function withoutInventedPrices(changes: DetailChanges, message: string): DetailChanges {
+export function withoutInventedPrices(
+  changes: DetailChanges,
+  message: string,
+): { changes: DetailChanges; problems: string[] } {
   const checked = { ...changes };
+  const rejected: string[] = [];
+  const typed = message.toLowerCase();
   for (const field of PLACES) {
     const place = checked[field];
     if (typeof place !== "string" || !mayStatePrice(place)) continue;
-    if (!message.toLowerCase().includes(place.trim().toLowerCase())) delete checked[field];
+    if (!typed.includes(place.trim().toLowerCase())) {
+      delete checked[field];
+      rejected.push(problems[field]);
+    }
   }
-  return checked;
+  return { changes: checked, problems: rejected };
 }
 
 export function questionFor(field: DetailField): string {
