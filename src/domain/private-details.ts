@@ -5,18 +5,24 @@ const DAY = "\\d{1,2}(?:st|nd|rd|th)?";
 const FULL_DATE = `(?:\\d{4}[-/.]\\d{1,2}[-/.]\\d{1,2}|\\d{1,2}[-/.]\\d{1,2}[-/.]\\d{4}|${DAY}(?: of)? ${MONTH},? \\d{4}|${MONTH} ${DAY},? \\d{4})`;
 const SHORT_DATE = `(?:\\d{1,2}[-/.]\\d{1,2}(?:[-/.]\\d{2})?|${DAY}(?: of)? ${MONTH}|${MONTH} ${DAY}|\\d{4})`;
 
+/** The same with a two-digit year. */
+const TWO_DIGIT_YEAR = "\\d{1,2}[-/.]\\d{1,2}[-/.]\\d{2}(?!\\d)";
+
 const EMAIL = /[^\s@<>,;]+@[^\s@<>,;]+\.\p{L}{2,}/giu;
 const DOCUMENT =
   /\b(?:passport|id card|identity card|driving licen[cs]e)(?:\s+(?:number|no\.?|is|number is))?[\s:#]*(?=[a-z]*\d)[a-z0-9]{5,}/gi;
 const BIRTH_DATE = new RegExp(
-  `\\b(?:born|dob|date of birth|birth ?date)\\b[^.;!?\\n]{0,30}?(?:${FULL_DATE}|${SHORT_DATE})`,
-  "gi",
+  `(?:\\b(?:born|date[ -]of[ -]birth|birth[ -]?date|birthday(?: is|:|'s))|\\bd\\.? ?o\\.? ?b\\.?)(?!\\p{L})[^.;!?\\n]{0,30}?(?:${FULL_DATE}|${SHORT_DATE})`,
+  "giu",
 );
-const ANY_FULL_DATE = new RegExp(`\\b${FULL_DATE}\\b`, "gi");
+const DATE_WITH_YEAR = new RegExp(`\\b(?:${FULL_DATE}|${TWO_DIGIT_YEAR})\\b`, "gi");
 const PHONE = /(?<![\d\p{Sc}])(?:\+\s?)?\d(?:[ .()-]{0,2}\d){8,14}(?!\d)/gu;
 const NAME =
-  /\b(name(?: is|:|'s)\s+)\p{L}[\p{L}'’ -]*?(?=\s+(?:and|from|to|with|for|born|going|travelling|i|i'm|we|we're|my|her|his|their)\b|\s*[,.;!?\d[]|\s*$)/giu;
-const NAMES = /\b(names(?: are|:)\s+)[^.;!?\n]+/gi;
+  /\b(name(?: is|:|'s)\s+)\p{L}[\p{L}'’ -]*?(?=\s+(?:and|from|to|with|for|born|going|travelling|i|i'm|we|we're|my|her|his|their)\b|\s*[,.;!?\d[\u0000]|\s*$)/giu;
+// Require a clause separator or a travel verb with a date or route after it.
+// A bare word such as "To" can be part of a name.
+const NAMES =
+  /\b(names(?: are|:)\s+)[^.;!?\n]+?(?=(?:\s*,\s*(?:and\s+)?|\s+and\s+)(?:from|to|leaving|departing|return(?:ing)?|going|travell?ing|flying)\b|\s+(?:leaving|departing|return(?:ing)?|going|travell?ing|flying)\s+(?:\u0000date:|\d|(?:on|for|from|to)\b)|\s*\u0000date:|[.;!?\n]|$)/gi;
 
 const REMOVED = "[removed]";
 
@@ -31,22 +37,27 @@ export function removePrivateDetails(
   today: string,
 ): { text: string; removed: boolean } {
   const thisYear = Number(today.slice(0, 4));
-  const isTripDate = (date: string) => Number(/\d{4}/.exec(date)![0]) >= thisYear - 1;
+  /** Trips are planned a few years ahead at most. "85" means 1985, not 2085. */
+  const isTripDate = (date: string) => {
+    const year = Number(/\d{4}/.exec(date)?.[0] ?? `20${date.slice(-2)}`);
+    return year >= thisYear - 1 && (/\d{4}/.test(date) || year <= thisYear + 5);
+  };
 
   // Trip dates are set aside first, because two in a row look like a phone number.
+  let marker = "\u0000date:";
+  while (text.includes(marker)) marker += ":";
   const dates: string[] = [];
   const clean = text
     .replace(EMAIL, REMOVED)
     .replace(DOCUMENT, REMOVED)
     .replace(BIRTH_DATE, REMOVED)
-    .replace(ANY_FULL_DATE, (date) => {
+    .replace(DATE_WITH_YEAR, (date) => {
       if (!isTripDate(date)) return REMOVED;
-      dates.push(date);
-      return "\u0000";
+      return `${marker}${dates.push(date) - 1}\u0000`;
     })
     .replace(PHONE, REMOVED)
     .replace(NAMES, `$1${REMOVED}`)
     .replace(NAME, `$1${REMOVED}`)
-    .replace(/\u0000/g, () => dates.shift() ?? "");
+    .replace(new RegExp(`${marker}(\\d+)\u0000`, "g"), (_, index: string) => dates[Number(index)]!);
   return { text: clean, removed: clean !== text };
 }
