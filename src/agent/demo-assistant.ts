@@ -1,4 +1,5 @@
 import { ANYWHERE, type DetailChanges, STAY_TYPES } from "../domain/trip";
+import type { WatchRequest } from "../domain/watch";
 import type { Assistant, Reading, ReadingContext } from "./assistant";
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
@@ -17,6 +18,9 @@ const PLACE = "([\\p{L}][\\p{L}'. -]*?)(?=\\s+(?:to|from|on|in|for|with|leaving|
  */
 export class DemoAssistant implements Assistant {
   async read(message: string, context: ReadingContext): Promise<Reading> {
+    const watch = readWatch(message);
+    if (watch) return { changes: {}, pick: null, watch, answer: null };
+
     const changes: DetailChanges = {};
     // "12 to 16 May" becomes "12 May to 16 May".
     const text = message
@@ -69,11 +73,34 @@ export class DemoAssistant implements Assistant {
     }
     // An answer such as "from Rossio" names the start of the airport transfer, not a new trip.
     if (context.asked === "transportFrom") return onlyChanges({ transportFrom: from?.[1] ?? text });
-    return { changes, pick: context.options.length > 0 ? readPick(text) : null, answer: null };
+    return {
+      changes,
+      pick: context.options.length > 0 ? readPick(text) : null,
+      watch: null,
+      answer: null,
+    };
   }
 }
 
-const onlyChanges = (changes: DetailChanges): Reading => ({ changes, pick: null, answer: null });
+const onlyChanges = (changes: DetailChanges): Reading => ({
+  changes,
+  pick: null,
+  watch: null,
+  answer: null,
+});
+
+/** Understands "check every day at 8:00 and tell me if flights drop below €200". */
+function readWatch(text: string): WatchRequest | null {
+  const every = /\b(?:every|each) (day|week)\b|\b(daily|weekly)\b/i.exec(text);
+  const target = /\b(?:below|under) €?\s?(\d+)/i.exec(text);
+  if (!every || !target) return null;
+  const time = /\bat (\d{1,2})(?::(\d{2}))?\b/i.exec(text);
+  return {
+    target: Number(target[1]),
+    every: /week/i.test(every[0]) ? "week" : "day",
+    time: time ? `${time[1]!.padStart(2, "0")}:${time[2] ?? "00"}` : "08:00",
+  };
+}
 
 const ORDINALS = ["first", "second", "third", "fourth", "fifth"];
 

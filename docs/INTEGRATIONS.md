@@ -157,7 +157,8 @@ A working key returns your plan and the searches left. The reply also contains y
 
 - The free plan has 250 searches a month. One daily watch uses about 30.
 - An identical search within an hour comes from cache and is not counted.
-- Listing the return flights for a round trip takes a second search.
+- The app checks at most eight prices a day for all visitors together, and runs at most five watches at once. Both limits are in `src/domain/limits.ts`.
+- The price is for one adult, so the target is for one traveller too.
 - The key is sent in the URL, so the app must never log these URLs.
 - SerpApi gets its data by scraping Google Flights. That is acceptable for this demo, but review it before any commercial use.
 
@@ -180,6 +181,8 @@ Tells the user about a price drop when the tab is closed. There is no account to
    ```
 
 3. Use the same keys on Cloudflare. If they change, everyone has to turn notifications on again.
+
+Without these keys, price drops still appear in the chat. Demo mode can use the keys too, because they need no account.
 
 Notifications need HTTPS or `localhost`. On iPhone and iPad, the site must first be added to the Home Screen.
 

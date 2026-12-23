@@ -38,5 +38,8 @@ Set in `src/domain/limits.ts`. They reset at 00:00 UTC.
 | Stay searches | 20 | 200 |
 | Transport searches | 10 | 100 |
 | Booking runs | 10 | 100 |
+| Price checks | 3 | 8 |
+
+At most five price watches run at once.
 
 A new browser ID gets new limits, so the totals for everyone are what protects the accounts. Each IP address can also open at most 30 connections a minute.

@@ -28,7 +28,7 @@ function badAssistant(answer: string) {
   return new LlmAssistant(
     new MockLanguageModelV4({
       doGenerate: async () => ({
-        content: [{ type: "text", text: JSON.stringify({ changes: complete, pick: 1, answer }) }],
+        content: [{ type: "text", text: JSON.stringify({ changes: complete, pick: 1, watch: null, answer }) }],
         finishReason: { unified: "stop", raw: "stop" },
         usage: {
           inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
@@ -78,7 +78,7 @@ describe("daily limits", () => {
 
   it("tells the user and does not call the LLM", async () => {
     let calls = 0;
-    const counting = { read: async () => (calls++, { changes: {}, pick: null, answer: null }) };
+    const counting = { read: async () => (calls++, { changes: {}, pick: null, watch: null, answer: null }) };
     const messages = Array.from({ length: DAILY_LIMITS.messages.browser + 1 }, () => "hi");
     const { state } = await playTrip(messages, counting);
     expect(calls).toBe(DAILY_LIMITS.messages.browser);

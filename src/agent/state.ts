@@ -2,6 +2,7 @@ import type { Booking } from "../domain/booking";
 import type { FlightOffer } from "../domain/flights";
 import type { StayOffer } from "../domain/stays";
 import type { TransportLink } from "../domain/transport";
+import type { PriceWatch } from "../domain/watch";
 import { emptyDetails, type TripDetails } from "../domain/trip";
 
 export interface ChatMessage {
@@ -36,6 +37,9 @@ export interface TripState {
   stays: Choice<StayOffer>;
   /** The latest booking run, or null before the first one. */
   booking: Booking | null;
+  watch: PriceWatch | null;
+  /** The browser's time zone, such as "Europe/Lisbon". */
+  timeZone: string;
 }
 
 export const MAX_MESSAGES = 100;
@@ -57,6 +61,8 @@ export const initialTripState: TripState = {
   transport: noChoice,
   stays: noChoice,
   booking: null,
+  watch: null,
+  timeZone: "UTC",
 };
 
 export const selected = <Option extends { id: string }>(choice: Choice<Option>): Option | null =>

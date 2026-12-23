@@ -1,12 +1,14 @@
 import { useAgent } from "agents/react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { TripState } from "../agent/state";
 import type { TripAgent } from "../agent/trip-agent";
 import { clearBrowserData, getBrowserId } from "../lib/browser-id";
+import { subscribeToPush, unsubscribeFromPush } from "../lib/notifications";
 import { BookingPanel } from "./booking-panel";
 import { Chat } from "./chat";
 import { DetailsForm } from "./details-form";
 import { FlightOptions } from "./flight-options";
+import { PriceWatchCard } from "./price-watch";
 import { StayOptions } from "./stay-options";
 import { Summary } from "./summary";
 import { TransportLinks } from "./transport-links";
@@ -20,6 +22,23 @@ export function TripApp() {
     name: browserId,
     onStateUpdate: setTrip,
   });
+
+  const connected = trip !== undefined;
+  useEffect(() => {
+    if (!connected) return;
+    const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
+    agent.stub.setTimeZone(timeZone).catch(console.error);
+  }, [agent, connected]);
+
+  /** Turns notifications on and returns what to tell the user. */
+  async function enableNotifications(): Promise<string> {
+    const key = await agent.stub.getPushKey();
+    if (!key) return "Notifications aren't set up here. Price drops still appear in the chat.";
+    const subscription = await subscribeToPush(key);
+    if (!subscription) return "Your browser is blocking notifications for this site.";
+    await agent.stub.savePushSubscription(subscription);
+    return "Notifications are on for this browser.";
+  }
 
   /** Runs an action on the agent and shows a message if it fails. */
   async function run(action: () => Promise<unknown>): Promise<boolean> {
@@ -36,6 +55,7 @@ export function TripApp() {
 
   async function clearData() {
     if (await run(() => agent.stub.clearData())) {
+      await unsubscribeFromPush().catch(console.error);
       clearBrowserData();
       location.reload();
     }
@@ -76,6 +96,13 @@ export function TripApp() {
           disabled={trip.busy}
           onSelect={(id) => run(() => agent.stub.selectFlight(id))}
           onSearch={() => run(() => agent.stub.searchAgain("flights"))}
+        />
+        <PriceWatchCard
+          trip={trip}
+          onStart={(request) => run(() => agent.stub.startWatch(request))}
+          onCheck={() => run(() => agent.stub.checkPriceNow())}
+          onStop={() => run(() => agent.stub.stopWatch())}
+          onNotify={enableNotifications}
         />
         <TransportLinks transport={trip.transport} />
         <StayOptions

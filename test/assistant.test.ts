@@ -30,10 +30,10 @@ function modelReturning(text: string) {
 describe("LlmAssistant", () => {
   it("returns the changes and tells the LLM what is known", async () => {
     const model = modelReturning(
-      JSON.stringify({ changes: { ...nothing, destination: "Rome" }, pick: null, answer: null }),
+      JSON.stringify({ changes: { ...nothing, destination: "Rome" }, pick: null, watch: null, answer: null }),
     );
     const reading = await new LlmAssistant(model).read("Rome please", context);
-    expect(reading).toEqual({ changes: { ...nothing, destination: "Rome" }, pick: null, answer: null });
+    expect(reading).toEqual({ changes: { ...nothing, destination: "Rome" }, pick: null, watch: null, answer: null });
 
     const prompt = JSON.stringify(model.doGenerateCalls[0]!.prompt);
     expect(prompt).toContain("Today is 2027-03-01");
@@ -62,7 +62,7 @@ describe("picking an option", () => {
   });
 
   it("numbers the options in the LLM's instructions", async () => {
-    const model = modelReturning(JSON.stringify({ changes: nothing, pick: 2, answer: null }));
+    const model = modelReturning(JSON.stringify({ changes: nothing, pick: 2, watch: null, answer: null }));
     const reading = await new LlmAssistant(model).read("the second", { ...context, options });
     expect(reading.pick).toBe(2);
     expect(JSON.stringify(model.doGenerateCalls[0]!.prompt)).toContain("2. Sample Airways, €120.00");

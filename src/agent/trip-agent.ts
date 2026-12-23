@@ -8,7 +8,7 @@ import {
 } from "../domain/booking";
 import { bestFlights } from "../domain/flights";
 import { formatDate, formatEuros, formatMoney, plural } from "../domain/format";
-import { type Limited, limitMessage } from "../domain/limits";
+import { type Limited, limitMessage, MAX_WATCHES } from "../domain/limits";
 import { type Money, samePrice } from "../domain/money";
 import { bestStays, type StayQuery } from "../domain/stays";
 import { summarise } from "../domain/summary";
@@ -25,9 +25,20 @@ import {
   type TripBasics,
 } from "../domain/trip";
 import { type Party, readParty } from "../domain/travellers";
+import {
+  isTimeZone,
+  MAX_HISTORY,
+  nextCheck,
+  type PriceWatch,
+  readDrop,
+  type WatchRequest,
+  watchRequestSchema,
+} from "../domain/watch";
 import { bookingProvider } from "../providers/booking";
 import { messageFor, ProviderError } from "../providers/errors";
 import { flightProvider } from "../providers/flights";
+import { priceProvider } from "../providers/prices";
+import { canPush, type Notice, sendPush, subscriptionSchema } from "../providers/push";
 import { stayProvider } from "../providers/stays";
 import { transportProvider } from "../providers/transport";
 import type { BookingParams } from "../workflows/booking";
@@ -62,6 +73,8 @@ const newItem = {
   reference: null,
   problem: null,
 } as const;
+
+const PUSH_KEY = "push-subscription";
 
 const UNKNOWN_RESULT =
   "It may have been booked, so I won't try again. Check it in the provider's dashboard.";
@@ -104,7 +117,7 @@ export class TripAgent extends Agent<Env, TripState> {
       const history = this.state.messages;
       this.say("user", message);
       if (!(await this.mayUse("messages"))) return this.say("assistant", limitMessage("messages"));
-      const { changes, pick, answer } = await this.assistant.read(message, {
+      const { changes, pick, watch, answer } = await this.assistant.read(message, {
         today: this.today(),
         details: this.state.details,
         asked: this.asked(),
@@ -112,6 +125,7 @@ export class TripAgent extends Agent<Env, TripState> {
         history,
       });
       const problems = this.applyDetails(changes);
+      if (watch) return this.say("assistant", await this.setWatch(watch));
       const picked = pick === null ? null : this.pickOption(pick);
       await this.continueTrip([answer, ...problems, picked]);
     });
@@ -304,6 +318,55 @@ export class TripAgent extends Agent<Env, TripState> {
     this.finishBooking(bookingId);
   }
 
+  /** Remembers the browser's time zone, so "8:00" means 8:00 for the user. */
+  @callable()
+  setTimeZone(timeZone: string): void {
+    if (isTimeZone(timeZone) && timeZone !== this.state.timeZone) this.update({ timeZone });
+  }
+
+  /** Watches the price of the trip's flights. It replaces an earlier watch. */
+  @callable()
+  async startWatch(request: WatchRequest): Promise<void> {
+    await this.work(async () => this.say("assistant", await this.setWatch(request)));
+  }
+
+  @callable()
+  async checkPriceNow(): Promise<void> {
+    await this.work(() => this.recordPrice());
+  }
+
+  @callable()
+  async stopWatch(): Promise<void> {
+    await this.work(async () => {
+      await this.endWatch();
+      this.update({ watch: null });
+      this.say("assistant", "I stopped watching the price.");
+    });
+  }
+
+  /** The key that a browser needs to accept notifications, or null when they are not set up. */
+  @callable()
+  getPushKey(): string | null {
+    return canPush(this.env) ? this.env.VAPID_PUBLIC_KEY! : null;
+  }
+
+  /** Stored apart from the trip, because anyone who has it can send notifications to this browser. */
+  @callable()
+  async savePushSubscription(input: unknown): Promise<void> {
+    const parsed = subscriptionSchema.safeParse(input);
+    if (!parsed.success) throw new Error("Invalid push subscription");
+    await this.ctx.storage.put(PUSH_KEY, parsed.data);
+  }
+
+  /** Runs on schedule, also when no browser is open. */
+  async checkPrice(): Promise<void> {
+    const { watch } = this.state;
+    if (!watch) return;
+    // Set up the next check first, so that a failed one does not end the watch.
+    await this.scheduleCheck(watch, watch.every === "week" ? 7 : 1);
+    await this.recordPrice();
+  }
+
   /** Deletes everything this agent has stored. */
   @callable()
   async clearData(): Promise<void> {
@@ -316,6 +379,7 @@ export class TripAgent extends Agent<Env, TripState> {
         console.error("Could not stop the booking workflow", error),
       );
     }
+    await this.endWatch();
     this.setState(this.initialState);
     // Destroying the agent closes the connection, so reply to the browser first.
     await this.schedule(1, "deleteEverything");
@@ -323,6 +387,101 @@ export class TripAgent extends Agent<Env, TripState> {
 
   async deleteEverything(): Promise<void> {
     await this.destroy();
+  }
+
+  private async setWatch(input: WatchRequest): Promise<string> {
+    const parsed = watchRequestSchema.safeParse(input);
+    if (!parsed.success) return "I need a price above zero and a time, such as 08:00.";
+    const { details, flights, timeZone } = this.state;
+    const flight = selected(flights) ?? flights.options[0];
+    if (!flight || !hasBasics(details)) return "Tell me the trip first, so I know which flights to watch.";
+
+    await this.endWatch();
+    if (!(await this.usage.reserveWatch(this.name, details.departOn))) {
+      this.update({ watch: null });
+      return `This demo watches at most ${MAX_WATCHES} trips at a time, and all places are taken.`;
+    }
+    const { from, to } = flight.outbound;
+    const { departOn, returnOn } = details;
+    const watch: PriceWatch = {
+      ...parsed.data,
+      id: crypto.randomUUID(),
+      from,
+      to,
+      departOn,
+      returnOn,
+      timeZone,
+      scheduleId: null,
+      nextCheckAt: null,
+      history: [],
+      typical: null,
+      notifiedAt: null,
+      problem: null,
+    };
+    this.update({ watch });
+    await this.scheduleCheck(watch, 0);
+    return `I'll check flights from ${from} to ${to} every ${watch.every} at ${watch.time} and tell you when they cost ${formatEuros(watch.target)} or less for one traveller.`;
+  }
+
+  /** Plans the check that comes at least `days` after today, or ends the watch when the trip has started by then. */
+  private async scheduleCheck(watch: PriceWatch, days: number): Promise<void> {
+    const next = nextCheck(new Date(), watch.time, watch.timeZone, days);
+    if (watch.scheduleId) await this.cancelSchedule(watch.scheduleId);
+    if (next.toISOString().slice(0, 10) >= watch.departOn) {
+      await this.usage.releaseWatch(this.name);
+      return this.updateWatch(watch.id, { scheduleId: null, nextCheckAt: null });
+    }
+    const { id } = await this.schedule(next, "checkPrice");
+    this.updateWatch(watch.id, { scheduleId: id, nextCheckAt: next.toISOString() });
+  }
+
+  private async endWatch(): Promise<void> {
+    const { watch } = this.state;
+    if (!watch) return;
+    if (watch.scheduleId) await this.cancelSchedule(watch.scheduleId);
+    await this.usage.releaseWatch(this.name);
+  }
+
+  private async recordPrice(): Promise<void> {
+    const { watch } = this.state;
+    if (!watch) return;
+    try {
+      if (!(await this.mayUse("prices"))) throw new ProviderError(limitMessage("prices"));
+      const { price, typical } = await priceProvider(this.env).lowest({
+        ...watch,
+        checks: watch.history.length,
+      });
+      const { notify, notifiedAt } = readDrop(watch, price.amount);
+      const history = [...watch.history, { at: new Date().toISOString(), price }].slice(-MAX_HISTORY);
+      this.updateWatch(watch.id, { history, typical, notifiedAt, problem: null });
+      // The user may have stopped the watch in the meantime.
+      if (notify && this.state.watch?.id === watch.id) {
+        const body = `${watch.from} to ${watch.to} now costs ${formatMoney(price)} for one traveller, ${formatDate(watch.departOn)} to ${formatDate(watch.returnOn)}.`;
+        this.say("assistant", `Price drop: ${body}`);
+        await this.notify({ title: "Flight price drop", body });
+      }
+    } catch (error) {
+      if (!(error instanceof ProviderError)) console.error("Price check failed", error);
+      const problem = messageFor(error, "The last price check didn't work. I'll try again next time.");
+      this.updateWatch(watch.id, { problem });
+    }
+  }
+
+  private async notify(notice: Notice): Promise<void> {
+    const subscription = subscriptionSchema.safeParse(await this.ctx.storage.get(PUSH_KEY));
+    if (!subscription.success || !canPush(this.env)) return;
+    try {
+      const result = await sendPush(subscription.data, notice, this.env);
+      if (result === "gone") await this.ctx.storage.delete(PUSH_KEY);
+    } catch (error) {
+      // The price is already saved and shown in the chat, so the check itself worked.
+      console.error("Could not send a notification", error);
+    }
+  }
+
+  private updateWatch(id: string, changes: Partial<PriceWatch>): void {
+    const { watch } = this.state;
+    if (watch?.id === id) this.update({ watch: { ...watch, ...changes } });
   }
 
   private itemAwaiting(approvalId: string): BookingItem {
@@ -535,7 +694,11 @@ export class TripAgent extends Agent<Env, TripState> {
   }
 
   private async mayUse(what: Limited): Promise<boolean> {
-    return this.ctx.exports.UsageLimits.getByName("all-visitors").take(what, this.name);
+    return this.usage.take(what, this.name);
+  }
+
+  private get usage() {
+    return this.ctx.exports.UsageLimits.getByName("all-visitors");
   }
 
   private today(): string {

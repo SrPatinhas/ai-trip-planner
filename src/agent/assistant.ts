@@ -3,6 +3,7 @@ import { generateText, type LanguageModel, Output } from "ai";
 import { z } from "zod";
 import type { DetailChanges, DetailField, TripDetails } from "../domain/trip";
 import { questionFor, STAY_TYPES } from "../domain/trip";
+import { type WatchRequest, watchRequestSchema } from "../domain/watch";
 import { readMessagePrompt } from "./prompts";
 import type { ChatMessage } from "./state";
 
@@ -10,6 +11,8 @@ export interface Reading {
   changes: DetailChanges;
   /** The number of the option the user picked from the list on screen, starting at 1. */
   pick: number | null;
+  /** A request to watch the price, if the message has one. */
+  watch: WatchRequest | null;
   /** A reply to something the user asked, if anything. */
   answer: string | null;
 }
@@ -48,6 +51,7 @@ const readingSchema = z.object({
     nightlyBudget: z.number().nullable(),
   }),
   pick: z.number().int().nullable(),
+  watch: watchRequestSchema.nullable(),
   answer: z.string().nullable(),
 });
 

@@ -1,0 +1,196 @@
+import { exports } from "cloudflare:workers";
+import { runInDurableObject } from "cloudflare:test";
+import { getAgentByName } from "agents";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import * as webpush from "web-push";
+import type { TripAgent } from "../src/agent/trip-agent";
+import { MAX_WATCHES } from "../src/domain/limits";
+import { nextCheck, type PriceWatch, readDrop } from "../src/domain/watch";
+import { SerpApiPrices } from "../src/providers/prices";
+import { sendPush, subscriptionSchema } from "../src/providers/push";
+import { DEPART, RETURN } from "./dates";
+
+afterEach(() => vi.unstubAllGlobals());
+
+const json = (body: unknown, status = 200) => vi.fn(async () => Response.json(body, { status }));
+
+describe("time of the next check", () => {
+  const next = (after: string, days?: number) =>
+    nextCheck(new Date(after), "08:00", "Europe/Lisbon", days).toISOString();
+
+  it("follows the user's clock through summer time", () => {
+    expect(next("2027-01-10T07:00:00Z")).toBe("2027-01-10T08:00:00.000Z");
+    expect(next("2027-07-10T06:00:00Z")).toBe("2027-07-10T07:00:00.000Z");
+    expect(next("2027-03-27T09:00:00Z")).toBe("2027-03-28T07:00:00.000Z");
+    expect(next("2027-10-30T09:00:00Z")).toBe("2027-10-31T08:00:00.000Z");
+  });
+
+  it("goes to the next day when the time has passed, or to the next week", () => {
+    expect(next("2027-01-10T08:00:00Z")).toBe("2027-01-11T08:00:00.000Z");
+    expect(next("2027-01-10T08:00:00Z", 7)).toBe("2027-01-17T08:00:00.000Z");
+  });
+
+  it("uses the local date, not the UTC date", () => {
+    expect(nextCheck(new Date("2027-01-10T23:30:00Z"), "08:00", "Asia/Tokyo").toISOString()).toBe(
+      "2027-01-11T23:00:00.000Z",
+    );
+  });
+});
+
+describe("price drops", () => {
+  const watch = (notifiedAt: number | null) => ({ target: 100, notifiedAt }) as PriceWatch;
+
+  it("reports a drop once, and again only when it falls further or returns", () => {
+    expect(readDrop(watch(null), 101)).toEqual({ notify: false, notifiedAt: null });
+    expect(readDrop(watch(null), 100)).toEqual({ notify: true, notifiedAt: 100 });
+    expect(readDrop(watch(100), 100)).toEqual({ notify: false, notifiedAt: 100 });
+    expect(readDrop(watch(100), 90)).toEqual({ notify: true, notifiedAt: 90 });
+    expect(readDrop(watch(90), 120)).toEqual({ notify: false, notifiedAt: null });
+  });
+});
+
+describe("SerpApi", () => {
+  const query = { from: "LIS", to: "FCO", departOn: DEPART, returnOn: RETURN, checks: 0 };
+  const lowest = () => new SerpApiPrices("secret-key").lowest(query);
+
+  it("asks for one traveller in euros and reads the lowest price", async () => {
+    const fetch = json({
+      best_flights: [{ price: 150 }, {}],
+      other_flights: [{ price: 132 }],
+      price_insights: { lowest_price: 140, typical_price_range: [120, 200] },
+    });
+    vi.stubGlobal("fetch", fetch);
+    expect(await lowest()).toEqual({ price: { amount: 132, currency: "EUR" }, typical: [120, 200] });
+    const url = new URL(String((fetch.mock.calls as unknown[][])[0]![0]));
+    expect(Object.fromEntries(url.searchParams)).toMatchObject({
+      departure_id: "LIS",
+      arrival_id: "FCO",
+      outbound_date: DEPART,
+      adults: "1",
+      currency: "EUR",
+    });
+  });
+
+  it.each([
+    [401, /refused the key/],
+    [429, /used up/],
+    [500, /did not answer/],
+  ])("explains status %i without showing the key", async (status, message) => {
+    vi.stubGlobal("fetch", json({ error: "secret-key" }, status));
+    const error = await lowest().catch((caught: Error) => caught);
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toMatch(message);
+    expect(`${error} ${(error as Error).cause ?? ""}`).not.toContain("secret-key");
+  });
+
+  it("says when there is no price", async () => {
+    vi.stubGlobal("fetch", json({ error: "Google Flights hasn't returned any results" }));
+    await expect(lowest()).rejects.toThrow(/no price/);
+  });
+});
+
+describe("notifications", () => {
+  it("accepts only the push services of browsers", () => {
+    const accepts = (endpoint: string) =>
+      subscriptionSchema.safeParse({ endpoint, keys: { p256dh: "a", auth: "b" } }).success;
+    expect(accepts("https://fcm.googleapis.com/fcm/send/x")).toBe(true);
+    expect(accepts("https://updates.push.services.mozilla.com/wpush/v2/x")).toBe(true);
+    expect(accepts("http://fcm.googleapis.com/x")).toBe(false);
+    expect(accepts("https://fcm.googleapis.com.example.com/x")).toBe(false);
+    expect(accepts("https://localhost/x")).toBe(false);
+  });
+
+  it("encrypts the message, and reports a browser that is gone", async () => {
+    const vapid = webpush.generateVAPIDKeys();
+    const env = {
+      VAPID_PUBLIC_KEY: vapid.publicKey,
+      VAPID_PRIVATE_KEY: vapid.privateKey,
+      VAPID_SUBJECT: "mailto:test@example.com",
+    };
+    // Any P-256 public key works as the browser's key.
+    const keys = { p256dh: webpush.generateVAPIDKeys().publicKey, auth: "AAAAAAAAAAAAAAAAAAAAAA" };
+    const subscription = { endpoint: "https://fcm.googleapis.com/fcm/send/x", keys };
+    const fetch = vi.fn(async (_url: string, _init: RequestInit) => new Response(null, { status: 201 }));
+    vi.stubGlobal("fetch", fetch);
+    expect(await sendPush(subscription, { title: "Hi", body: "LIS to FCO" }, env)).toBe("sent");
+    const init = fetch.mock.calls[0]![1];
+    expect(new Headers(init.headers).get("Authorization")).toMatch(/^vapid t=/);
+    expect(new TextDecoder().decode(init.body as Uint8Array<ArrayBuffer>)).not.toContain("FCO");
+
+    vi.stubGlobal("fetch", async () => new Response(null, { status: 410 }));
+    expect(await sendPush(subscription, { title: "Hi", body: "x" }, env)).toBe("gone");
+  });
+});
+
+describe("price watch in a trip", () => {
+  const plan = async (test: (agent: TripAgent) => Promise<void>) => {
+    const agent = await getAgentByName(exports.TripAgent, crypto.randomUUID());
+    await runInDurableObject(agent, async (instance: TripAgent) => {
+      instance.setTimeZone("Europe/Lisbon");
+      await instance.updateDetails({
+        origin: "Lisbon",
+        destination: "Rome",
+        departOn: DEPART,
+        returnOn: RETURN,
+        travellers: 2,
+        budget: 900,
+        needsTransport: false,
+      });
+      await test(instance);
+      await instance.stopWatch();
+    });
+  };
+
+  it("starts from the chat, checks on schedule and reports one drop", async () => {
+    await plan(async (agent) => {
+      await agent.sendMessage("Check every day at 7:30 and tell me if flights drop below €120");
+      expect(agent.state.messages.at(-1)!.text).toMatch(/^I'll check flights/);
+      expect(agent.state.watch).toMatchObject({
+        target: 120,
+        every: "day",
+        time: "07:30",
+        timeZone: "Europe/Lisbon",
+        departOn: DEPART,
+      });
+      expect(await agent.listSchedules()).toHaveLength(1);
+
+      const drops = () => agent.state.messages.filter(({ text }) => text.startsWith("Price drop")).length;
+      await agent.checkPrice();
+      expect(drops()).toBe(0);
+      await agent.checkPrice();
+      expect(drops()).toBe(1);
+      expect(agent.state.watch!.history.map(({ price }) => price.amount)).toEqual([140, 120]);
+      expect(await agent.listSchedules()).toHaveLength(1);
+    });
+  });
+
+  it("stops the schedule with the watch", async () => {
+    await plan(async (agent) => {
+      await agent.startWatch({ target: 100, every: "week", time: "08:00" });
+      expect(agent.state.watch).not.toBeNull();
+      await agent.stopWatch();
+      expect(agent.state.watch).toBeNull();
+      expect(await agent.listSchedules()).toHaveLength(0);
+    });
+  });
+
+  it("needs a trip first", async () => {
+    const agent = await getAgentByName(exports.TripAgent, crypto.randomUUID());
+    await runInDurableObject(agent, async (instance: TripAgent) => {
+      await instance.startWatch({ target: 100, every: "day", time: "08:00" });
+      expect(instance.state.watch).toBeNull();
+      expect(instance.state.messages.at(-1)!.text).toMatch(/Tell me the trip first/);
+    });
+  });
+
+  it("limits how many watches run at once", async () => {
+    const usage = exports.UsageLimits.getByName(crypto.randomUUID());
+    for (let n = 0; n < MAX_WATCHES; n++) {
+      expect(await usage.reserveWatch(`b${n}`, "2027-05-01", "2027-01-01")).toBe(true);
+    }
+    expect(await usage.reserveWatch("new", "2027-05-01", "2027-01-01")).toBe(false);
+    expect(await usage.reserveWatch("b0", "2027-06-01", "2027-01-01")).toBe(true);
+    // The other places are free again after their trips start.
+    expect(await usage.reserveWatch("new", "2027-06-01", "2027-05-02")).toBe(true);
+  });
+});
