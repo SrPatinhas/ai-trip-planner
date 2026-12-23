@@ -60,7 +60,8 @@ export class TripAgent extends Agent<Env, TripState> {
         asked: nextMissing(this.state.details),
         history,
       });
-      this.applyDetails(withoutInventedPrices(changes, message), removed ? [PRIVATE, answer] : [answer]);
+      const checked = withoutInventedPrices(changes, message);
+      this.applyDetails(checked.changes, [removed ? PRIVATE : null, answer, ...checked.problems]);
     } catch (error) {
       console.error("Could not read a message", error);
       this.say(

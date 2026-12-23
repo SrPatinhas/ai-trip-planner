@@ -74,6 +74,33 @@ describe("collecting trip details", () => {
     expect((await stateOf(agent)).messages.at(-1)?.text).toMatch(/1 to 9 travellers.*What day/);
   });
 
+  it("explains a rejected place correction while applying other changes", async () => {
+    const agent = await agentFor(crypto.randomUUID());
+    await runInDurableObject(agent, async (instance: TripAgent) => {
+      instance.updateDetails({
+        origin: "Lisbon",
+        destination: "Madrid",
+        departOn: "2099-05-12",
+        returnOn: "2099-05-16",
+        travellers: 2,
+        budget: 900,
+      });
+      const read = async (): Promise<Reading> => ({
+        changes: { destination: "Rome from €49", travellers: 3 },
+        answer: null,
+      });
+      Object.assign(instance, { assistant: { read } });
+
+      await instance.sendMessage("Change the destination to Rome for 3 people.");
+
+      expect(instance.state.details).toMatchObject({ destination: "Madrid", travellers: 3 });
+      const reply = instance.state.messages.at(-1)?.text;
+      expect(reply).toContain("I didn't recognise where you're going.");
+      expect(reply).toContain("Lisbon to Madrid");
+      expect(reply).not.toContain("€49");
+    });
+  });
+
   it("refuses empty and oversized messages", async () => {
     const agent = await agentFor(crypto.randomUUID());
     await runInDurableObject(agent, async (instance: TripAgent) => {

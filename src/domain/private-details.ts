@@ -16,7 +16,10 @@ const ANY_FULL_DATE = new RegExp(`\\b${FULL_DATE}\\b`, "gi");
 const PHONE = /(?<![\d\p{Sc}])(?:\+\s?)?\d(?:[ .()-]{0,2}\d){8,14}(?!\d)/gu;
 const NAME =
   /\b(name(?: is|:|'s)\s+)\p{L}[\p{L}'’ -]*?(?=\s+(?:and|from|to|with|for|born|going|travelling|i|i'm|we|we're|my|her|his|their)\b|\s*[,.;!?\d[]|\s*$)/giu;
-const NAMES = /\b(names(?: are|:)\s+)[^.;!?\n]+/gi;
+// Require a clause separator or a travel verb with a date or route after it.
+// A bare word such as "To" can be part of a name.
+const NAMES =
+  /\b(names(?: are|:)\s+)[^.;!?\n]+?(?=(?:\s*,\s*(?:and\s+)?|\s+and\s+)(?:from|to|leaving|departing|return(?:ing)?|going|travell?ing|flying)\b|\s+(?:leaving|departing|return(?:ing)?|going|travell?ing|flying)\s+(?:\u0000date:|\d|(?:on|for|from|to)\b)|\s*\u0000date:|[.;!?\n]|$)/gi;
 
 const REMOVED = "[removed]";
 
@@ -34,6 +37,8 @@ export function removePrivateDetails(
   const isTripDate = (date: string) => Number(/\d{4}/.exec(date)![0]) >= thisYear - 1;
 
   // Trip dates are set aside first, because two in a row look like a phone number.
+  let marker = "\u0000date:";
+  while (text.includes(marker)) marker += ":";
   const dates: string[] = [];
   const clean = text
     .replace(EMAIL, REMOVED)
@@ -41,12 +46,11 @@ export function removePrivateDetails(
     .replace(BIRTH_DATE, REMOVED)
     .replace(ANY_FULL_DATE, (date) => {
       if (!isTripDate(date)) return REMOVED;
-      dates.push(date);
-      return "\u0000";
+      return `${marker}${dates.push(date) - 1}\u0000`;
     })
     .replace(PHONE, REMOVED)
     .replace(NAMES, `$1${REMOVED}`)
     .replace(NAME, `$1${REMOVED}`)
-    .replace(/\u0000/g, () => dates.shift() ?? "");
+    .replace(new RegExp(`${marker}(\\d+)\u0000`, "g"), (_, index: string) => dates[Number(index)]!);
   return { text: clean, removed: clean !== text };
 }

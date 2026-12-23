@@ -101,14 +101,22 @@ const PLACES = ["origin", "destination"] as const satisfies DetailField[];
  * repeats places in its replies. Names such as "Three Rivers" pass when the user
  * wrote them.
  */
-export function withoutInventedPrices(changes: DetailChanges, message: string): DetailChanges {
+export function withoutInventedPrices(
+  changes: DetailChanges,
+  message: string,
+): { changes: DetailChanges; problems: string[] } {
   const checked = { ...changes };
+  const rejected: string[] = [];
+  const typed = message.toLowerCase();
   for (const field of PLACES) {
     const place = checked[field];
     if (typeof place !== "string" || !mayStatePrice(place)) continue;
-    if (!message.toLowerCase().includes(place.trim().toLowerCase())) delete checked[field];
+    if (!typed.includes(place.trim().toLowerCase())) {
+      delete checked[field];
+      rejected.push(problems[field]);
+    }
   }
-  return checked;
+  return { changes: checked, problems: rejected };
 }
 
 /** The next detail to ask for, or null once the trip can be searched. */

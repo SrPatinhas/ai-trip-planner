@@ -58,10 +58,13 @@ describe("withoutInventedPrices", () => {
   it("drops a place that could state a price, unless the user wrote it", () => {
     const changes = { origin: "Three Rivers", destination: "Rome from €49", budget: 900 };
     expect(withoutInventedPrices(changes, "from three rivers to Rome, €900")).toEqual({
-      origin: "Three Rivers",
-      budget: 900,
+      changes: { origin: "Three Rivers", budget: 900 },
+      problems: ["I didn't recognise where you're going."],
     });
-    expect(withoutInventedPrices({ destination: "Lisbon" }, "Lisboa")).toEqual({ destination: "Lisbon" });
+    expect(withoutInventedPrices({ destination: "Lisbon" }, "Lisboa")).toEqual({
+      changes: { destination: "Lisbon" },
+      problems: [],
+    });
   });
 });
 

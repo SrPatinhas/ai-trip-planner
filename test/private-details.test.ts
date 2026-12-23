@@ -14,6 +14,18 @@ describe("removePrivateDetails", () => {
     ["passport number CA123456", "[removed]"],
     ["my name is ana silva, to Rome", "my name is [removed], to Rome"],
     ["Our names are Ana Silva and Rui Costa. To Rome", "Our names are [removed]. To Rome"],
+    [
+      "Our names are Test Person, leaving 2027-05-12. Return 2027-05-16.",
+      "Our names are [removed], leaving 2027-05-12. Return 2027-05-16.",
+    ],
+    [
+      "Our names are First Person, Second Person and Third Person, going to Rome.",
+      "Our names are [removed], going to Rome.",
+    ],
+    [
+      "Our names are Test To and Example Person leaving 2027-05-12.",
+      "Our names are [removed] leaving 2027-05-12.",
+    ],
   ])("cleans %s", (text, expected) => expect(clean(text)).toBe(expected));
 
   it.each([
