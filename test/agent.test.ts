@@ -78,7 +78,7 @@ describe("collecting trip details", () => {
   it("explains a rejected place correction while applying other changes", async () => {
     const agent = await agentFor(crypto.randomUUID());
     await runInDurableObject(agent, async (instance: TripAgent) => {
-      instance.updateDetails({
+      await instance.updateDetails({
         origin: "Lisbon",
         destination: "Madrid",
         departOn: "2099-05-12",
@@ -88,6 +88,7 @@ describe("collecting trip details", () => {
       });
       const read = async (): Promise<Reading> => ({
         changes: { destination: "Rome from €49", travellers: 3 },
+        pick: null,
         answer: null,
       });
       Object.assign(instance, { assistant: { read } });
@@ -162,7 +163,7 @@ describe("collecting trip details", () => {
 
   it("does not answer like the demo when the AI binding is missing", async () => {
     const assistant = chooseAssistant({ DEMO: "false" } as Env);
-    const context = { today: "2027-03-01", details: emptyDetails, asked: null, history: [] };
+    const context = { today: "2027-03-01", details: emptyDetails, asked: null, options: [], history: [] };
     await expect(assistant.read("to Rome", context)).rejects.toThrow("The AI binding is missing");
   });
 
@@ -178,9 +179,9 @@ describe("collecting trip details", () => {
       const cleared = instance.state;
       expect(cleared).toMatchObject({ cleared: true, busy: false, details: { destination: null } });
 
-      answer!({ changes: { destination: "Rome" }, answer: null });
+      answer!({ changes: { destination: "Rome" }, pick: null, answer: null });
       await pending;
-      expect(() => instance.updateDetails({ origin: "Porto" })).toThrow("This trip was cleared");
+      await expect(instance.updateDetails({ origin: "Porto" })).rejects.toThrow("This trip was cleared");
       await expect(instance.sendMessage("to Paris")).rejects.toThrow("This trip was cleared");
       await instance.clearData(instance.state.tripId);
       expect(instance.state).toEqual(cleared);
@@ -193,7 +194,7 @@ describe("collecting trip details", () => {
       const seen: string[] = [];
       const read = async (message: string) => {
         seen.push(message);
-        return { changes: { destination: "Rome from €49" }, answer: null };
+        return { changes: { destination: "Rome from €49" }, pick: null, answer: null };
       };
       Object.assign(instance, { assistant: { read } });
       await instance.sendMessage("My name is Ana Silva and I go to Rome, ana@example.com");
@@ -201,5 +202,38 @@ describe("collecting trip details", () => {
       expect(JSON.stringify(instance.state)).not.toMatch(/Ana|example\.com|€49/);
       expect(instance.state.messages.at(-1)?.text).toMatch(/removed personal details/);
     });
+  });
+});
+
+describe("choosing a flight", () => {
+  const message = "Lisbon to Rome, 2027-05-12 to 2027-05-16, 2 people, €900";
+
+  it("searches once the details are complete and lets the user pick by chat", async () => {
+    const agent = await agentFor(crypto.randomUUID());
+    await agent.sendMessage(message);
+    const { flights } = await stateOf(agent);
+    expect(flights.status).toBe("ready");
+    expect(flights.options).toHaveLength(3);
+    expect(flights.options[0]!.outbound.departAt).toMatch(/^2027-05-12/);
+
+    await agent.sendMessage("the second one");
+    expect((await stateOf(agent)).flights.selectedId).toBe(flights.options[1]!.id);
+  });
+
+  it("drops the chosen flight when the trip changes", async () => {
+    const agent = await agentFor(crypto.randomUUID());
+    await agent.sendMessage(message);
+    await agent.selectFlight("demo-flight-1");
+    await agent.updateDetails({ travellers: 3 });
+    const { flights } = await stateOf(agent);
+    expect(flights.selectedId).toBeNull();
+    expect(flights.options[0]!.price.amount % 3).toBe(0);
+  });
+
+  it("does not accept a flight that was not offered", async () => {
+    const agent = await agentFor(crypto.randomUUID());
+    await agent.sendMessage(message);
+    await agent.selectFlight("made-up");
+    expect((await stateOf(agent)).flights.selectedId).toBeNull();
   });
 });

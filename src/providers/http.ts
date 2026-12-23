@@ -1,0 +1,50 @@
+import type { z } from "zod";
+
+/** An HTTP error from a provider. It keeps the status and code, never the request, which has the key. */
+export class HttpError extends Error {
+  override name = "HttpError";
+
+  constructor(
+    readonly host: string,
+    readonly status: number,
+    readonly code: string | null,
+  ) {
+    super(`${host} answered ${status}${code ? ` (${code})` : ""}`);
+  }
+}
+
+interface JsonRequest {
+  method?: "GET" | "POST";
+  headers: Record<string, string>;
+  body?: unknown;
+  timeoutMs?: number;
+}
+
+/** Calls a provider and checks that the answer has the expected shape. */
+export async function requestJson<T>(url: URL, schema: z.ZodType<T>, request: JsonRequest): Promise<T> {
+  const response = await fetch(url, {
+    method: request.method ?? "GET",
+    headers: {
+      Accept: "application/json",
+      ...(request.body === undefined ? {} : { "Content-Type": "application/json" }),
+      ...request.headers,
+    },
+    body: request.body === undefined ? undefined : JSON.stringify(request.body),
+    signal: AbortSignal.timeout(request.timeoutMs ?? 30_000),
+  });
+  if (!response.ok) {
+    const error = await response.json().catch(() => null);
+    throw new HttpError(url.host, response.status, errorCode(error));
+  }
+  return schema.parse(await response.json());
+}
+
+/** Duffel sends { errors: [{ code }] } and LiteAPI sends { error: { code } }. */
+function errorCode(body: unknown): string | null {
+  const { errors, error } = (body ?? {}) as {
+    errors?: { code?: unknown }[];
+    error?: { code?: unknown };
+  };
+  const code = errors?.[0]?.code ?? error?.code;
+  return code === undefined ? null : String(code);
+}

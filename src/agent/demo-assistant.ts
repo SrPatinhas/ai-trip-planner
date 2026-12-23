@@ -54,8 +54,18 @@ export class DemoAssistant implements Assistant {
         changes[context.asked] = text;
       }
     }
-    return { changes, answer: null };
+    return { changes, pick: context.options.length > 0 ? readPick(text) : null, answer: null };
   }
+}
+
+const ORDINALS = ["first", "second", "third", "fourth", "fifth"];
+
+function readPick(text: string): number | null {
+  if (/\bcheapest\b/i.test(text)) return 1;
+  const ordinal = ORDINALS.findIndex((word) => new RegExp(`\\b${word}\\b`, "i").test(text));
+  if (ordinal >= 0) return ordinal + 1;
+  const number = /^(?:option|number|flight|stay)?\s*(\d)$/i.exec(text)?.[1];
+  return number ? Number(number) : null;
 }
 
 function toNumber(text: string): number | undefined {

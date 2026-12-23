@@ -8,6 +8,7 @@ const context: ReadingContext = {
   today: "2027-03-01",
   details: emptyDetails,
   asked: "destination",
+  options: [],
   history: [],
 };
 const nothing = {
@@ -36,10 +37,10 @@ function modelReturning(text: string) {
 describe("LlmAssistant", () => {
   it("returns the changes and tells the LLM what is known", async () => {
     const model = modelReturning(
-      JSON.stringify({ changes: { ...nothing, destination: "Rome" }, answer: null }),
+      JSON.stringify({ changes: { ...nothing, destination: "Rome" }, pick: null, answer: null }),
     );
     const reading = await new LlmAssistant(model).read("Rome please", context);
-    expect(reading).toEqual({ changes: { ...nothing, destination: "Rome" }, answer: null });
+    expect(reading).toEqual({ changes: { ...nothing, destination: "Rome" }, pick: null, answer: null });
 
     const prompt = JSON.stringify(model.doGenerateCalls[0]!.prompt);
     expect(prompt).toContain("Today is 2027-03-01");
@@ -48,6 +49,30 @@ describe("LlmAssistant", () => {
 
   it("fails when the LLM does not return the expected data", async () => {
     await expect(new LlmAssistant(modelReturning("Sure!")).read("hi", context)).rejects.toThrow();
+  });
+});
+
+describe("picking an option", () => {
+  const options = ["Demo Air, €90.00", "Sample Airways, €120.00"];
+  const pick = async (message: string, shown = options) =>
+    (await new DemoAssistant().read(message, { ...context, asked: null, options: shown })).pick;
+
+  it("understands a number, a position and the cheapest", async () => {
+    expect(await pick("option 2")).toBe(2);
+    expect(await pick("the second one")).toBe(2);
+    expect(await pick("The cheapest please")).toBe(1);
+    expect(await pick("what about trains?")).toBeNull();
+  });
+
+  it("ignores numbers when nothing is on screen", async () => {
+    expect(await pick("2", [])).toBeNull();
+  });
+
+  it("numbers the options in the LLM's instructions", async () => {
+    const model = modelReturning(JSON.stringify({ changes: nothing, pick: 2, answer: null }));
+    const reading = await new LlmAssistant(model).read("the second", { ...context, options });
+    expect(reading.pick).toBe(2);
+    expect(JSON.stringify(model.doGenerateCalls[0]!.prompt)).toContain("2. Sample Airways, €120.00");
   });
 });
 
