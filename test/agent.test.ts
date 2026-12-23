@@ -1,5 +1,10 @@
+import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
+import { getAgentByName } from "agents";
+import { describe, expect, it, vi } from "vitest";
+import type { Reading } from "../src/agent/assistant";
+import { chooseAssistant, type TripAgent } from "../src/agent/trip-agent";
+import { emptyDetails } from "../src/domain/trip";
 
 const browserId = "3f0c1b9e-7a52-4c7e-9d0a-1f2e3d4c5b6a";
 
@@ -19,6 +24,10 @@ function waitFor(socket: WebSocket, type: string): Promise<Record<string, unknow
   });
 }
 
+const agentFor = (name: string) => getAgentByName(exports.TripAgent, name);
+const stateOf = (agent: Awaited<ReturnType<typeof agentFor>>) =>
+  runInDurableObject(agent, (instance: TripAgent) => instance.state);
+
 describe("connecting to the trip agent", () => {
   it("sends the trip to a browser with a random ID", async () => {
     const response = await open(browserId, { Origin: "https://trip.test" });
@@ -26,7 +35,7 @@ describe("connecting to the trip agent", () => {
     const socket = response.webSocket!;
     const state = waitFor(socket, "cf_agent_state");
     socket.accept();
-    expect((await state).state).toMatchObject({ version: 1 });
+    expect((await state).state).toMatchObject({ version: 1, demo: true });
   });
 
   it("refuses a guessable name", async () => {
@@ -44,5 +53,153 @@ describe("connecting to the trip agent", () => {
     socket.accept();
     socket.send(JSON.stringify({ type: "cf_agent_state", state: { version: 99 } }));
     expect(await refused).toBeTruthy();
+  });
+});
+
+describe("collecting trip details", () => {
+  it("asks only for what is missing and remembers it after a restart", async () => {
+    const agent = await agentFor(crypto.randomUUID());
+    await agent.sendMessage("from Lisbon to Rome for 2 people");
+    expect((await stateOf(agent)).messages.at(-1)?.text).toBe("What day do you want to leave?");
+
+    await evictDurableObject(agent);
+    const { details, messages, busy } = await stateOf(agent);
+    expect(details).toMatchObject({ origin: "Lisbon", destination: "Rome", travellers: 2 });
+    expect(messages).toHaveLength(3);
+    expect(busy).toBe(false);
+  });
+
+  it("uses the form and the chat for the same trip", async () => {
+    const agent = await agentFor(crypto.randomUUID());
+    await agent.updateDetails({ origin: "Porto", destination: "Paris", travellers: 99 });
+    expect((await stateOf(agent)).messages.at(-1)?.text).toMatch(/1 to 9 travellers.*What day/);
+  });
+
+  it("explains a rejected place correction while applying other changes", async () => {
+    const agent = await agentFor(crypto.randomUUID());
+    await runInDurableObject(agent, async (instance: TripAgent) => {
+      instance.updateDetails({
+        origin: "Lisbon",
+        destination: "Madrid",
+        departOn: "2099-05-12",
+        returnOn: "2099-05-16",
+        travellers: 2,
+        budget: 900,
+      });
+      const read = async (): Promise<Reading> => ({
+        changes: { destination: "Rome from €49", travellers: 3 },
+        answer: null,
+      });
+      Object.assign(instance, { assistant: { read } });
+
+      await instance.sendMessage("Change the destination to Rome for 3 people.");
+
+      expect(instance.state.details).toMatchObject({ destination: "Madrid", travellers: 3 });
+      const reply = instance.state.messages.at(-1)?.text;
+      expect(reply).toContain("I didn't recognise where you're going.");
+      expect(reply).toContain("Lisbon to Madrid");
+      expect(reply).not.toContain("€49");
+    });
+  });
+
+  it("refuses empty and oversized messages", async () => {
+    const agent = await agentFor(crypto.randomUUID());
+    await runInDurableObject(agent, async (instance: TripAgent) => {
+      await expect(instance.sendMessage("   ")).rejects.toThrow("Invalid message");
+      await expect(instance.sendMessage("a".repeat(1001))).rejects.toThrow("Invalid message");
+    });
+  });
+
+  it("deletes the trip on request", async () => {
+    const agent = await agentFor(crypto.randomUUID());
+    await agent.updateDetails({ origin: "Porto" });
+    await agent.clearData((await stateOf(agent)).tripId);
+    expect((await stateOf(agent)).details.origin).toBeNull();
+    expect(await runDurableObjectAlarm(agent)).toBe(true);
+  });
+
+  it("confirms the deletion only once nothing is stored, and can repeat one that failed", async () => {
+    const name = crypto.randomUUID();
+    const agent = await agentFor(name);
+    await agent.updateDetails({ origin: "Porto" });
+    const socket = (await open(name)).webSocket!;
+    let confirmed = false;
+    const confirmation = waitFor(socket, "trip-deleted").then(() => (confirmed = true));
+    socket.accept();
+
+    await runInDurableObject(agent, async (instance: TripAgent, { storage }) => {
+      const failing = vi.spyOn(storage, "deleteAll").mockRejectedValue(new Error("storage failed"));
+      await expect(instance.deleteEverything()).rejects.toThrow("storage failed");
+      failing.mockRestore();
+    });
+    await agent.updateDetails({ origin: "Braga" });
+    expect(confirmed).toBe(false);
+
+    await agent.clearData((await stateOf(agent)).tripId);
+    await confirmation;
+    // The next agent under this name starts empty.
+    await vi.waitFor(async () => {
+      const { cleared, details } = await stateOf(await agentFor(name));
+      expect({ cleared, origin: details.origin }).toEqual({ cleared: false, origin: null });
+    });
+  });
+
+  it("does not delete the next trip when a repeated request arrives late", async () => {
+    const name = crypto.randomUUID();
+    const agent = await agentFor(name);
+    const { tripId } = await stateOf(agent);
+    await agent.clearData(tripId);
+    const next = await vi.waitFor(async () => {
+      const replacement = await agentFor(name);
+      expect((await stateOf(replacement)).cleared).toBe(false);
+      return replacement;
+    });
+    await next.updateDetails({ origin: "Porto" });
+
+    await next.clearData(tripId);
+    expect(await stateOf(next)).toMatchObject({ cleared: false, details: { origin: "Porto" } });
+  });
+
+  it("does not answer like the demo when the AI binding is missing", async () => {
+    const assistant = chooseAssistant({ DEMO: "false" } as Env);
+    const context = { today: "2027-03-01", details: emptyDetails, asked: null, history: [] };
+    await expect(assistant.read("to Rome", context)).rejects.toThrow("The AI binding is missing");
+  });
+
+  it("does not let a late reply or another tab change a cleared trip", async () => {
+    const agent = await agentFor(crypto.randomUUID());
+    await runInDurableObject(agent, async (instance: TripAgent) => {
+      let answer: ((reading: Reading) => void) | undefined;
+      const read = () => new Promise<Reading>((resolve) => (answer = resolve));
+      Object.assign(instance, { assistant: { read } });
+      const pending = instance.sendMessage("to Rome");
+      await vi.waitFor(() => expect(answer).toBeDefined());
+      await instance.clearData(instance.state.tripId);
+      const cleared = instance.state;
+      expect(cleared).toMatchObject({ cleared: true, busy: false, details: { destination: null } });
+
+      answer!({ changes: { destination: "Rome" }, answer: null });
+      await pending;
+      expect(() => instance.updateDetails({ origin: "Porto" })).toThrow("This trip was cleared");
+      await expect(instance.sendMessage("to Paris")).rejects.toThrow("This trip was cleared");
+      await instance.clearData(instance.state.tripId);
+      expect(instance.state).toEqual(cleared);
+    });
+  });
+
+  it("neither stores nor passes on private details", async () => {
+    const agent = await agentFor(crypto.randomUUID());
+    await runInDurableObject(agent, async (instance: TripAgent) => {
+      const seen: string[] = [];
+      const read = async (message: string) => {
+        seen.push(message);
+        return { changes: { destination: "Rome from €49" }, answer: null };
+      };
+      Object.assign(instance, { assistant: { read } });
+      await instance.sendMessage("My name is Ana Silva and I go to Rome, ana@example.com");
+      expect(seen).toEqual(["My name is [removed] and I go to Rome, [removed]"]);
+      expect(JSON.stringify(instance.state)).not.toMatch(/Ana|example\.com|€49/);
+      expect(instance.state.messages.at(-1)?.text).toMatch(/removed personal details/);
+    });
   });
 });

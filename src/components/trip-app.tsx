@@ -1,36 +1,142 @@
 import { useAgent } from "agents/react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { TRIP_DELETED, type TripState } from "../agent/state";
 import type { TripAgent } from "../agent/trip-agent";
-import type { TripState } from "../agent/state";
-import { getBrowserId } from "../lib/browser-id";
+import { type BrowserId, clearBrowserData, getBrowserId } from "../lib/browser-id";
+import { Chat } from "./chat";
+import { DeletedTrip } from "./deleted-trip";
+import { DetailsForm } from "./details-form";
 
 export function TripApp() {
-  const [browserId, setBrowserId] = useState<string>();
+  const [browserId, setBrowserId] = useState<BrowserId>();
   const [online, setOnline] = useState(false);
-  const [state, setState] = useState<TripState>();
-  useAgent<TripAgent, TripState>({
+  /** Whether this trip was cleared, here or in another tab. It never goes back to "none". */
+  const [deletion, setDeletion] = useState<"none" | "running" | "confirmed">("none");
+  const clearedHere = useRef(false);
+  const [leftover, setLeftover] = useState(false);
+  const [trip, setTrip] = useState<TripState>();
+  const [error, setError] = useState<string>();
+  const agent = useAgent<TripAgent, TripState>({
     agent: "TripAgent",
-    name: browserId,
+    name: browserId?.id,
     // Wait for the saved ID, so that every tab opens the same agent.
-    enabled: browserId !== undefined,
+    // After a deletion, reconnecting would create an empty agent that nobody can find again.
+    enabled: browserId !== undefined && deletion !== "confirmed",
     onOpen: () => setOnline(true),
     onClose: () => setOnline(false),
-    onStateUpdate: setState,
+    onMessage: ({ data }) => {
+      if (typeof data === "string" && JSON.parse(data).type === TRIP_DELETED) setDeletion("confirmed");
+    },
+    onStateUpdate: (next) => {
+      setTrip(next);
+      setDeletion((current) => {
+        if (next.cleared && current === "none") return "running";
+        // An open trip under the same ID is a new, empty one, so the old one is gone.
+        return !next.cleared && current === "running" ? "confirmed" : current;
+      });
+    },
   });
 
   useEffect(() => {
     void getBrowserId().then(setBrowserId);
   }, []);
 
+  /** Runs an action on the agent and shows a message if it fails. */
+  async function run(action: () => Promise<unknown>): Promise<boolean> {
+    setError(undefined);
+    try {
+      await action();
+      return true;
+    } catch (cause) {
+      console.error(cause);
+      setError("That didn't work. Check your connection and try again.");
+      return false;
+    }
+  }
+
+  /** Resolves to false when the agent did not take the message. */
+  async function send(text: string): Promise<boolean> {
+    let refusal: string | null = null;
+    const answered = await run(async () => {
+      refusal = await agent.stub.sendMessage(text);
+    });
+    if (refusal) setError(refusal);
+    return answered && !refusal;
+  }
+
+  async function clearData() {
+    clearedHere.current = true;
+    await run(() => agent.stub.clearData(trip!.tripId));
+  }
+
+  useEffect(() => {
+    if (deletion === "confirmed" && clearedHere.current) void startOver();
+  }, [deletion]);
+
+  /** Deletes this browser's copy, then opens a new trip. */
+  async function startOver() {
+    try {
+      await clearBrowserData(browserId!.id);
+      location.reload();
+    } catch (cause) {
+      console.error(cause);
+      setLeftover(true);
+    }
+  }
+
+  if (!browserId || !trip) return <p className="loading">Connecting to your trip…</p>;
+
+  if (deletion !== "none") {
+    return (
+      <DeletedTrip
+        confirmed={deletion === "confirmed"}
+        leftover={leftover}
+        onRetry={clearData}
+        onStartOver={startOver}
+      />
+    );
+  }
+
   return (
-    <main>
-      <p role="status">{connectionStatus(online, state !== undefined)}</p>
+    <main className="planner">
+      {!online && (
+        // The trip stays on screen while the connection is down.
+        <p className="error wide" role="status">
+          Connection lost. Reconnecting…
+        </p>
+      )}
+      {!browserId.saved && (
+        <p className="error wide" role="alert">
+          <strong>This browser isn't saving data.</strong> If you refresh or close this page, you
+          lose this trip for good and can no longer delete it. Use "Clear my data" before you leave.
+        </p>
+      )}
+      {trip.demo && (
+        <p className="notice wide">
+          <strong>Demo mode:</strong> everything here is invented, and the chat only understands
+          simple sentences.
+        </p>
+      )}
+      {error && (
+        <p className="error wide" role="alert">
+          {error}
+        </p>
+      )}
+      <Chat
+        messages={trip.messages}
+        busy={trip.busy}
+        onSend={send}
+      />
+      <div className="trip">
+        <DetailsForm
+          details={trip.details}
+          disabled={trip.busy}
+          onSave={(changes) => run(() => agent.stub.updateDetails(changes))}
+        />
+        <button type="button" className="quiet" onClick={clearData}>
+          Clear my data
+        </button>
+      </div>
     </main>
   );
-}
-
-/** The trip stays loaded while the connection is down, so having it does not mean being connected. */
-function connectionStatus(online: boolean, loaded: boolean): string {
-  if (!loaded) return "Connecting…";
-  return online ? "Connected to your trip agent." : "Connection lost. Reconnecting…";
 }

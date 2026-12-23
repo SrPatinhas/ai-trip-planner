@@ -36,3 +36,102 @@ h1 { font-size: 1.25rem; }
 }
 
 .loading, main { padding: 1.5rem; }
+
+h2 { font-size: 1.05rem; }
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+button, input, select { font: inherit; color: inherit; }
+input, select {
+  width: 100%;
+  min-width: 0;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+  background: var(--bg);
+}
+button {
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--accent);
+  border-radius: 0.4rem;
+  background: var(--accent);
+  color: var(--on-accent);
+  cursor: pointer;
+}
+button:disabled { opacity: 0.5; cursor: not-allowed; }
+button.quiet { border-color: var(--line); background: transparent; color: var(--text); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.planner {
+  display: grid;
+  grid-template-columns: minmax(18rem, 2fr) 3fr;
+  gap: 1.5rem;
+  align-items: start;
+  max-width: 80rem;
+  margin: 0 auto;
+}
+.wide { grid-column: 1 / -1; }
+.error { color: var(--danger); }
+
+.card, .chat {
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+  background: var(--surface);
+}
+.card { padding: 1rem; }
+
+.chat {
+  position: sticky;
+  top: 1rem;
+  display: flex;
+  flex-direction: column;
+  height: min(42rem, calc(100dvh - 11rem));
+}
+.messages {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 1rem;
+  overflow-y: auto;
+  list-style: none;
+}
+.messages li {
+  max-width: 88%;
+  padding: 0.55rem 0.8rem;
+  border-radius: 0.6rem;
+  overflow-wrap: anywhere;
+}
+.messages .assistant { align-self: flex-start; background: var(--bg); }
+.messages .user { align-self: flex-end; background: var(--accent); color: var(--on-accent); }
+.messages .pending { color: var(--muted); }
+.failed { display: flex; flex-wrap: wrap; gap: 0.5rem; padding: 0.75rem; }
+.failed p { flex: 1 1 100%; overflow-wrap: anywhere; }
+.cleared { display: grid; gap: 1rem; justify-items: start; }
+.hint { padding: 0 0.75rem 0.75rem; color: var(--muted); }
+.composer { display: flex; gap: 0.5rem; padding: 0.75rem; border-top: 1px solid var(--line); }
+
+.trip { display: grid; gap: 1rem; justify-items: start; }
+.trip > .card { width: 100%; }
+.details {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: 0.75rem;
+  align-items: end;
+}
+.details h2 { grid-column: 1 / -1; }
+label { display: grid; gap: 0.25rem; font-size: 0.9rem; color: var(--muted); }
+label > * { color: var(--text); }
+
+@media (max-width: 48rem) {
+  .planner { grid-template-columns: minmax(0, 1fr); }
+  .chat { position: static; height: 26rem; }
+}

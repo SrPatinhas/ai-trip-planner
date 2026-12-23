@@ -10,7 +10,10 @@ export const Route = createRootRoute({
       { title: "AI Trip Planner" },
       { name: "description", content: "Plan a trip by chat or voice. Test bookings only." },
     ],
-    links: [{ rel: "stylesheet", href: styles }],
+    links: [
+      { rel: "stylesheet", href: styles },
+      { rel: "icon", href: "/icon.svg", type: "image/svg+xml" },
+    ],
   }),
   notFoundComponent: () => <p>Page not found.</p>,
   shellComponent: RootDocument,

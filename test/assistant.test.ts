@@ -1,0 +1,122 @@
+import { MockLanguageModelV4 } from "ai/test";
+import { describe, expect, it } from "vitest";
+import { LlmAssistant, type ReadingContext, withoutPrices } from "../src/agent/assistant";
+import { DemoAssistant } from "../src/agent/demo-assistant";
+import { emptyDetails } from "../src/domain/trip";
+
+const context: ReadingContext = {
+  today: "2027-03-01",
+  details: emptyDetails,
+  asked: "destination",
+  history: [],
+};
+const nothing = {
+  origin: null,
+  destination: null,
+  departOn: null,
+  returnOn: null,
+  travellers: null,
+  budget: null,
+};
+
+function modelReturning(text: string) {
+  return new MockLanguageModelV4({
+    doGenerate: async () => ({
+      content: [{ type: "text", text }],
+      finishReason: { unified: "stop", raw: "stop" },
+      usage: {
+        inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
+        outputTokens: { total: 1, text: 1, reasoning: 0 },
+      },
+      warnings: [],
+    }),
+  });
+}
+
+describe("LlmAssistant", () => {
+  it("returns the changes and tells the LLM what is known", async () => {
+    const model = modelReturning(
+      JSON.stringify({ changes: { ...nothing, destination: "Rome" }, answer: null }),
+    );
+    const reading = await new LlmAssistant(model).read("Rome please", context);
+    expect(reading).toEqual({ changes: { ...nothing, destination: "Rome" }, answer: null });
+
+    const prompt = JSON.stringify(model.doGenerateCalls[0]!.prompt);
+    expect(prompt).toContain("Today is 2027-03-01");
+    expect(prompt).toContain("Rome please");
+  });
+
+  it("fails when the LLM does not return the expected data", async () => {
+    await expect(new LlmAssistant(modelReturning("Sure!")).read("hi", context)).rejects.toThrow();
+  });
+});
+
+describe("withoutPrices", () => {
+  it.each([
+    "Flights cost about €120.",
+    "Around 90 euros a night.",
+    "It is $80",
+    "From 100 EUR",
+    "EUR 100 is typical.",
+    "It costs one hundred euros.",
+    "About a hundred each way.",
+    "Expect a few CHF more.",
+    "Roughly fifty per night.",
+    "Around ٩٠ a night.",
+  ])(
+    "replaces an invented price: %s",
+    (answer) => expect(withoutPrices(answer)).toMatch(/only quote prices from a real search/),
+  );
+
+  it("keeps other answers", () => {
+    expect(withoutPrices("Rome is warm in May.")).toBe("Rome is warm in May.");
+    expect(withoutPrices("  ")).toBeNull();
+  });
+});
+
+describe("DemoAssistant", () => {
+  const read = async (message: string, asked = context.asked) =>
+    (await new DemoAssistant().read(message, { ...context, asked })).changes;
+
+  it("reads a whole trip from one message", async () => {
+    expect(await read("Lisbon trip: from Lisbon to Rome, 12 May to 16 May, 2 people, €1,200")).toEqual({
+      origin: "Lisbon",
+      destination: "Rome",
+      departOn: "2027-05-12",
+      returnOn: "2027-05-16",
+      travellers: 2,
+      budget: 1200,
+    });
+  });
+
+  it("reads the example shown in the message box", async () => {
+    expect(await read("Lisbon to Rome, 12 to 16 May, 2 people, €900")).toEqual({
+      origin: "Lisbon",
+      destination: "Rome",
+      departOn: "2027-05-12",
+      returnOn: "2027-05-16",
+      travellers: 2,
+      budget: 900,
+    });
+  });
+
+  it("does not take dates for a destination", async () => {
+    const dates = { departOn: "2027-05-12", returnOn: "2027-05-16" };
+    expect(await read("May 12 to May 16")).toEqual(dates);
+    expect(await read("from May 12 to May 16", "departOn")).toEqual(dates);
+    expect(await read("12 to 16 May")).toEqual(dates);
+    expect(await read("May 12 to May 16, Lisbon to Rome")).toMatchObject({ ...dates, destination: "Rome" });
+    expect(await read("Lisbon to Marseille 5 June")).toEqual({
+      origin: "Lisbon",
+      destination: "Marseille",
+      departOn: "2027-06-05",
+    });
+  });
+
+  it("reads short answers to the last question", async () => {
+    expect(await read("New York")).toEqual({ destination: "New York" });
+    expect(await read("three", "travellers")).toEqual({ travellers: 3 });
+    expect(await read("850,50", "budget")).toEqual({ budget: 850.5 });
+    expect(await read("January 5", "returnOn")).toEqual({ returnOn: "2028-01-05" });
+  });
+});

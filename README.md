@@ -17,11 +17,14 @@ npm install
 npm run dev
 ```
 
-Open the address that Vite prints.
+Open the address that Vite prints. `npm run dev` uses Workers AI, so it needs a Cloudflare account and `npx cf login` first.
+
+**No accounts yet?** `npm run dev:demo` runs the app without any. A pattern matcher replaces the LLM, so the chat only understands simple sentences, and the page says that it is a demo.
 
 | Command | What it does |
 |---|---|
 | `npm run dev` | Runs the app and the agent locally |
+| `npm run dev:demo` | The same, on invented data and without accounts |
 | `npm run typecheck` | Generates the Worker types, then checks all TypeScript |
 | `npm test` | Runs the tests inside the Workers runtime |
 | `npm run build` | Builds for production |

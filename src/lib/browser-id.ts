@@ -2,6 +2,12 @@ const DATABASE = "trip-planner";
 const STORE = "browser";
 const KEY = "id";
 
+export interface BrowserId {
+  id: string;
+  /** False when the browser refused to save the ID, so that a refresh loses the trip. */
+  saved: boolean;
+}
+
 /**
  * A random ID that names this browser's agent. Anyone who has it can open the trip.
  *
@@ -9,19 +15,51 @@ const KEY = "id";
  * transactions one at a time across tabs. Two tabs that open together
  * therefore always get the same ID.
  */
-export async function getBrowserId(): Promise<string> {
+export async function getBrowserId(): Promise<BrowserId> {
   try {
-    return await withStore(async (store) => {
+    const id = await withStore(async (store) => {
       const saved: unknown = await settled(store.get(KEY));
       if (typeof saved === "string") return saved;
       const id = crypto.randomUUID();
       store.add(id, KEY);
       return id;
     });
+    return { id, saved: true };
   } catch (error) {
-    console.warn("This browser does not store data, so the trip lasts until the page closes", error);
-    return crypto.randomUUID();
+    console.warn("This browser could not save its ID", error);
+    return { id: crypto.randomUUID(), saved: false };
   }
+}
+
+/**
+ * Deletes what this browser keeps about one trip. If another tab has already
+ * started a new trip, that one is left alone. Throws when something is left
+ * behind. It is safe to call again.
+ */
+export async function clearBrowserData(id: string): Promise<void> {
+  const failures: unknown[] = [];
+  const clearLocalStorage = () => {
+    try {
+      for (const key of Object.keys(localStorage)) {
+        if (key.startsWith("trip-planner:")) localStorage.removeItem(key);
+      }
+    } catch (error) {
+      failures.push(error);
+    }
+  };
+
+  try {
+    await withStore(async (store) => {
+      const current: unknown = await settled(store.get(KEY));
+      if (current !== undefined && current !== id) return;
+      clearLocalStorage();
+      store.delete(KEY);
+    });
+  } catch (error) {
+    failures.push(error);
+    clearLocalStorage();
+  }
+  if (failures.length > 0) throw new AggregateError(failures, "Could not clear this browser");
 }
 
 /** Runs an action in one write transaction and waits until its changes are saved. */
