@@ -111,6 +111,7 @@ export function mergeDetails(
   current: TripDetails,
   changes: DetailChanges,
   today: string,
+  keepSavedDeparture = false,
 ): { details: TripDetails; problems: string[] } {
   const details = { ...current };
   const found: string[] = [];
@@ -132,7 +133,8 @@ export function mergeDetails(
   }
 
   // A saved date is checked too, because days pass between visits.
-  if (details.departOn && details.departOn <= today) {
+  const kept = keepSavedDeparture && details.departOn === current.departOn;
+  if (details.departOn && details.departOn <= today && !kept) {
     found.push("The departure date has to be after today.");
     details.departOn = null;
   }

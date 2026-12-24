@@ -1,3 +1,4 @@
+import { type Booking, isHeld } from "../domain/booking";
 import type { FlightOffer } from "../domain/flights";
 import type { StayOffer } from "../domain/stays";
 import type { TransportLink } from "../domain/transport";
@@ -41,6 +42,8 @@ export interface TripState {
   /** Links only, so nothing is ever selected here. */
   transport: Choice<TransportLink>;
   stays: Choice<StayOffer>;
+  /** The latest booking run, or null before the first one. */
+  booking: Booking | null;
 }
 
 /** The type of the message that tells browsers that nothing of the trip is left on the server. */
@@ -66,6 +69,7 @@ export const initialTripState: TripState = {
   flights: noChoice,
   transport: noChoice,
   stays: noChoice,
+  booking: null,
 };
 
 export const selected = <Option extends { id: string }>(choice: Choice<Option>): Option | null =>
@@ -98,6 +102,9 @@ export function withoutOutdated(trip: TripState): TripState {
   const current = { ...trip };
   // Transport depends on the chosen flight, so the flights come first.
   for (const part of ["flights", "transport", "stays"] as const) {
+    // What is booked stays, whatever happened to the trip around it.
+    const kind = part === "stays" ? "stay" : "flight";
+    if (trip.booking?.running || isHeld(trip.booking, kind)) continue;
     if (current[part].status !== "idle" && current[part].inputs !== searchInputs(part, current)) {
       current[part] = noChoice;
     }

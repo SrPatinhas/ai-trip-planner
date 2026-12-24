@@ -1,0 +1,332 @@
+import { introspectWorkflow, runInDurableObject } from "cloudflare:test";
+import { env, exports } from "cloudflare:workers";
+import { getAgentByName } from "agents";
+import { describe, expect, it, vi } from "vitest";
+import type { TripAgent } from "../src/agent/trip-agent";
+import type { Party } from "../src/domain/travellers";
+import { DEPART, RETURN } from "./dates";
+
+const person = {
+  title: "ms" as const,
+  givenName: "Testa",
+  familyName: "Traveller",
+  gender: "f" as const,
+  bornOn: "1990-01-01",
+};
+const party: Party = {
+  travellers: [person, { ...person, givenName: "Second" }],
+  email: "test@example.com",
+  phone: "+351210000000",
+};
+
+type Agent = Awaited<ReturnType<typeof newAgent>>;
+const newAgent = () => getAgentByName(exports.TripAgent, crypto.randomUUID());
+const stateOf = (agent: Agent) =>
+  runInDurableObject(agent, (instance: TripAgent) => instance.state);
+/** Calls a method inside the agent, so that a refusal can be tested. */
+const inside = <Result>(agent: Agent, call: (instance: TripAgent) => Promise<Result>) =>
+  runInDurableObject(agent, call);
+
+const itemOf = async (agent: Agent, kind: "flight" | "stay") =>
+  (await stateOf(agent)).booking!.items.find((item) => item.kind === kind)!;
+
+const reaches = (agent: Agent, kind: "flight" | "stay", status: string) =>
+  vi.waitFor(async () => expect((await itemOf(agent, kind)).status).toBe(status), {
+    timeout: 10_000,
+    interval: 50,
+  });
+const stops = (agent: Agent) =>
+  vi.waitFor(async () => expect((await stateOf(agent)).booking!.running).toBe(false), {
+    timeout: 10_000,
+    interval: 50,
+  });
+
+async function tripReady(flight = "demo-flight-1", stay = "demo-stay-1"): Promise<Agent> {
+  const agent = await newAgent();
+  await agent.updateDetails({
+    origin: "Lisbon",
+    destination: "Rome",
+    departOn: DEPART,
+    returnOn: RETURN,
+    travellers: 2,
+    budget: 900,
+    needsTransport: false,
+    stayType: "hotel",
+    stayArea: "anywhere",
+    nightlyBudget: 300,
+  });
+  await agent.selectFlight(flight, (await stateOf(agent)).flights.searchId);
+  await agent.selectStay(stay, (await stateOf(agent)).stays.searchId);
+  return agent;
+}
+
+async function approve(agent: Agent, kind: "flight" | "stay") {
+  await reaches(agent, kind, "approval");
+  const { approvalId, price } = await itemOf(agent, kind);
+  await agent.approveItem(approvalId!, price, party);
+}
+
+describe("booking a trip", () => {
+  it("books each item after its own approval", async () => {
+    const agent = await tripReady();
+    await agent.startBooking();
+    await reaches(agent, "flight", "approval");
+    expect((await itemOf(agent, "stay")).status).toBe("waiting");
+
+    await approve(agent, "flight");
+    await reaches(agent, "flight", "booked");
+    await approve(agent, "stay");
+    await reaches(agent, "stay", "booked");
+    await stops(agent);
+    expect((await stateOf(agent)).messages.at(-1)!.text).toMatch(/Everything is booked/);
+  });
+
+  it("does not take a chat message as approval", async () => {
+    const agent = await tripReady();
+    await agent.startBooking();
+    await reaches(agent, "flight", "approval");
+    for (const message of ["yes", "I approve", "book it now"]) await agent.sendMessage(message);
+    expect((await itemOf(agent, "flight")).status).toBe("approval");
+  });
+
+  it("refuses an approval for another price, item or group", async () => {
+    const agent = await tripReady();
+    await agent.startBooking();
+    await reaches(agent, "flight", "approval");
+    const { approvalId, price } = await itemOf(agent, "flight");
+    const tries: [string, typeof price, unknown, RegExp][] = [
+      [approvalId!, { ...price, amount: price.amount - 1 }, party, /price has changed/],
+      ["stay-1", price, party, /nothing to approve/],
+      [approvalId!, price, { ...party, travellers: [person] }, /number of travellers/],
+      [approvalId!, price, { ...party, phone: "none" }, /missing or not valid/],
+    ];
+    for (const [id, amount, who, message] of tries) {
+      await inside(agent, async (instance) => {
+        await expect(instance.approveItem(id, amount, who)).rejects.toThrow(message);
+      });
+    }
+    expect((await itemOf(agent, "flight")).status).toBe("approval");
+  });
+
+  it("ignores a second tap", async () => {
+    const agent = await tripReady();
+    await agent.startBooking();
+    await reaches(agent, "flight", "approval");
+    const { approvalId, price } = await itemOf(agent, "flight");
+    await inside(agent, async (instance) => {
+      const taps = [1, 2].map(() => instance.approveItem(approvalId!, price, party));
+      const results = await Promise.allSettled(taps);
+      expect(results.map(({ status }) => status)).toEqual(["fulfilled", "rejected"]);
+    });
+    await reaches(agent, "flight", "booked");
+  });
+
+  it("asks again when the price changes after approval", async () => {
+    const agent = await tripReady("demo-flight-price-rise");
+    await agent.startBooking();
+    await reaches(agent, "flight", "approval");
+    const first = await itemOf(agent, "flight");
+    await agent.approveItem(first.approvalId!, first.price, party);
+
+    await vi.waitFor(async () => {
+      const item = await itemOf(agent, "flight");
+      expect(item.status).toBe("approval");
+      expect(item.price.amount).toBe(first.price.amount + 15);
+      expect(item.previousPrice).toEqual(first.price);
+      expect(item.approvalId).not.toBe(first.approvalId);
+    }, 10_000);
+    const { flights } = await stateOf(agent);
+    const chosen = flights.options.find(({ id }) => id === flights.selectedId)!;
+    expect(chosen.price.amount).toBe(first.price.amount + 15);
+    await approve(agent, "flight");
+    await reaches(agent, "flight", "booked");
+  });
+
+  it("stops at a failure, then books another option without repeating the flight", async () => {
+    const agent = await tripReady("demo-flight-1", "demo-stay-sold-out");
+    await agent.startBooking();
+    await approve(agent, "flight");
+    await approve(agent, "stay");
+    await stops(agent);
+    expect((await itemOf(agent, "stay")).problem).toMatch(/sold out/);
+    const flight = await itemOf(agent, "flight");
+
+    await agent.updateDetails({ travellers: 1 });
+    expect((await stateOf(agent)).details.travellers).toBe(2);
+
+    await agent.selectStay("demo-stay-3", (await stateOf(agent)).stays.searchId);
+    await agent.startBooking();
+    await approve(agent, "stay");
+    await reaches(agent, "stay", "booked");
+    expect(await itemOf(agent, "flight")).toEqual(flight);
+  });
+
+  it("books nothing when the user says no", async () => {
+    const agent = await tripReady();
+    await agent.startBooking();
+    await reaches(agent, "flight", "approval");
+    await agent.declineItem((await itemOf(agent, "flight")).approvalId!);
+    await stops(agent);
+    const { items } = (await stateOf(agent)).booking!;
+    expect(items.map(({ status }) => status)).toEqual(["failed", "failed"]);
+  });
+
+  it("cancels a booked item", async () => {
+    const agent = await tripReady("demo-flight-1", "demo-stay-sold-out");
+    await agent.startBooking();
+    await approve(agent, "flight");
+    await approve(agent, "stay");
+    await stops(agent);
+    await agent.cancelItem((await itemOf(agent, "flight")).approvalId!);
+    expect((await itemOf(agent, "flight")).status).toBe("cancelled");
+  });
+
+  it("does not let an answer to an old run reach the next one", async () => {
+    const agent = await tripReady();
+    await agent.startBooking();
+    await reaches(agent, "flight", "approval");
+    const old = await itemOf(agent, "flight");
+    await agent.declineItem(old.approvalId!);
+    await stops(agent);
+    await agent.startBooking();
+    await reaches(agent, "flight", "approval");
+
+    await inside(agent, async (instance) => {
+      await expect(instance.approveItem(old.approvalId!, old.price, party)).rejects.toThrow("nothing to approve");
+      await expect(instance.declineItem(old.approvalId!)).rejects.toThrow("nothing to approve");
+    });
+    expect((await itemOf(agent, "flight")).status).toBe("approval");
+  });
+
+  it("ignores a workflow that was replaced", async () => {
+    const agent = await tripReady();
+    await agent.startBooking();
+    await reaches(agent, "flight", "approval");
+    const before = await stateOf(agent);
+    await agent.askApproval("old-run", "flight", "old-run-flight-1", { amount: 1, currency: "EUR" });
+    await agent.recordResult("old-run", "flight", { status: "booked", id: "x", reference: "OLD" });
+    expect(await stateOf(agent)).toEqual(before);
+  });
+
+  it("does not cancel a later booking from an old screen", async () => {
+    const agent = await tripReady("demo-flight-1", "demo-stay-sold-out");
+    const bookFlight = async () => {
+      await agent.startBooking();
+      await approve(agent, "flight");
+      await approve(agent, "stay");
+      await stops(agent);
+      return (await itemOf(agent, "flight")).approvalId!;
+    };
+    const first = await bookFlight();
+    await agent.cancelItem(first);
+    const second = await bookFlight();
+    expect(second).not.toBe(first);
+    await agent.cancelItem(first);
+    expect((await itemOf(agent, "flight")).status).toBe("booked");
+  });
+
+  it("clears a trip with bookings only once the user has seen them", async () => {
+    const agent = await tripReady("demo-flight-1", "demo-stay-sold-out");
+    await agent.startBooking();
+    await approve(agent, "flight");
+    await approve(agent, "stay");
+    await stops(agent);
+    const { approvalId } = await itemOf(agent, "flight");
+    await inside(agent, async (instance) => {
+      const { tripId } = instance.state;
+      await expect(instance.clearData(tripId)).rejects.toThrow("haven't seen");
+      expect(instance.state.cleared).toBe(false);
+      await instance.clearData(tripId, [approvalId!]);
+      expect(instance.state.cleared).toBe(true);
+    });
+  });
+
+  it("deletes the workflows before it says that the trip is gone, and tries again if it can't", async () => {
+    const agent = await tripReady();
+    await agent.startBooking();
+    await reaches(agent, "flight", "approval");
+    const runId = (await stateOf(agent)).booking!.id;
+    await inside(agent, async (instance) => {
+      const said: string[] = [];
+      const { BOOKING } = env;
+      const broken = { deleteBatch: () => Promise.reject(new Error("unavailable")) };
+      Object.assign(instance, {
+        env: { ...env, BOOKING: broken },
+        broadcast: (message: string) => said.push(message),
+        destroy: async () => {},
+      });
+      // No alarm in this test, so that each attempt runs when it is called.
+      const retries: unknown[] = [];
+      Object.assign(instance, { schedule: async (...call: unknown[]) => retries.push(call) });
+      await instance.clearData(instance.state.tripId);
+      await expect(instance.deleteEverything()).rejects.toThrow("unavailable");
+      expect(said.join()).not.toContain("trip-deleted");
+      expect(retries.at(-1)).toEqual([60, "deleteEverything", 2, { idempotent: true }]);
+
+      Object.assign(instance, { env: { ...env, BOOKING } });
+      await instance.deleteEverything(2);
+      expect(said.join()).toContain("trip-deleted");
+    });
+    await expect(env.BOOKING.get(runId).then((run) => run.status())).rejects.toThrow(/not_found/);
+  });
+
+  it("keeps the flight's price in the total once it is booked", async () => {
+    const agent = await tripReady("demo-flight-1", "demo-stay-sold-out");
+    await agent.startBooking();
+    await approve(agent, "flight");
+    await approve(agent, "stay");
+    await stops(agent);
+    await inside(agent, async (instance) => {
+      const { flights } = instance.state;
+      const options = flights.options.map((option) => ({ ...option, expiresAt: "2020-01-01T00:00:00Z" }));
+      instance.setState({ ...instance.state, flights: { ...flights, options } });
+    });
+    await agent.selectStay("demo-stay-3", (await stateOf(agent)).stays.searchId);
+    expect((await stateOf(agent)).messages.at(-1)!.text).toMatch(/left/);
+  });
+
+  it("lets each attempt book only once", async () => {
+    const agent = await newAgent();
+    expect(await agent.claimAttempt("booking", "flight-1")).toBe(true);
+    expect(await agent.claimAttempt("booking", "flight-1")).toBe(false);
+    expect(await agent.claimAttempt("booking", "flight-2")).toBe(true);
+  });
+
+  it("cannot be approved once the trip is cleared", async () => {
+    const agent = await tripReady();
+    await agent.startBooking();
+    await reaches(agent, "flight", "approval");
+    const { approvalId, price } = await itemOf(agent, "flight");
+    await inside(agent, async (instance) => {
+      const clearing = instance.clearData(instance.state.tripId);
+      await expect(instance.approveItem(approvalId!, price, party)).rejects.toThrow("nothing to approve");
+      await clearing;
+      expect(instance.state).toMatchObject({ cleared: true, booking: null });
+    });
+  });
+
+  it("keeps traveller details out of the trip", async () => {
+    const agent = await tripReady();
+    await agent.startBooking();
+    await approve(agent, "flight");
+    await reaches(agent, "flight", "booked");
+    const saved = JSON.stringify(await stateOf(agent));
+    for (const secret of ["Testa", "Traveller\"", party.email, party.phone, person.bornOn]) {
+      expect(saved).not.toContain(secret);
+    }
+  });
+});
+
+describe("when the approval never comes", () => {
+  it("times out and books nothing", async () => {
+    await using workflows = await introspectWorkflow(env.BOOKING);
+    await workflows.modifyAll(async (modifier) => {
+      await modifier.forceEventTimeout({ name: "answer flight-1" });
+    });
+    const agent = await tripReady();
+    await agent.startBooking();
+    await stops(agent);
+    expect((await itemOf(agent, "flight")).problem).toMatch(/timed out/);
+  });
+});
+

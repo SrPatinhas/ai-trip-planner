@@ -65,6 +65,7 @@ describe("mergeDetails", () => {
       expect(problems).toEqual(["The departure date has to be after today."]);
     }
     expect(mergeDetails(trip, {}, "2027-05-11").details).toEqual(trip);
+    expect(mergeDetails(trip, {}, "2027-05-13", true)).toEqual({ details: trip, problems: [] });
   });
 
   it("clears the return date when the trip moves past it", () => {
