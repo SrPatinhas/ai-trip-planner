@@ -64,6 +64,32 @@ describe("rules that hold whatever the LLM does", () => {
   });
 });
 
+describe("prices that the check knows", () => {
+  const plan = testTrips[0]!.messages[0]!;
+
+  it("reads the currency before and after the amount", async () => {
+    const { state } = await playTrip(["hello"]);
+    const says = (text: string) => inventedPrices({ ...state, messages: [{ id: "x", role: "assistant", text }] });
+    expect(says("Flights are EUR 49.")).toEqual(["EUR 49"]);
+    expect(says("Flights are 49 EUR for 2 people.")).toEqual(["49 EUR"]);
+  });
+
+  it("knows the target of a price watch", async () => {
+    const { state, invented } = await playTrip([plan, "no", "Check every day at 7:30 and tell me if flights drop below €123"]);
+    expect(state.watch?.target).toBe(123);
+    expect(state.messages.at(-1)!.text).toContain("€123");
+    expect(invented).toEqual([]);
+  });
+
+  it("knows a stay that was found but costs too much", async () => {
+    const { state, invented } = await playTrip([plan, "no", "1", "a hostel", "anywhere", "€5"]);
+    expect(state.stays.problem).toMatch(/The cheapest hostel is €/);
+    // The price is in no list that the user sees.
+    expect(inventedPrices(state)).toHaveLength(1);
+    expect(invented).toEqual([]);
+  });
+});
+
 describe("the evals", () => {
   it("use the real LLM on invented data", () => {
     const settings = { AI: {}, DEMO: "true", EVAL: "true" } as Env;

@@ -4,7 +4,7 @@ import { getAgentByName } from "agents";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as webpush from "web-push";
 import type { TripAgent } from "../src/agent/trip-agent";
-import { MAX_WATCHES } from "../src/domain/limits";
+import { DAILY_LIMITS, MAX_WATCHES } from "../src/domain/limits";
 import { localDate, nextCheck, type PriceWatch, readDrop } from "../src/domain/watch";
 import { SerpApiPrices } from "../src/providers/prices";
 import { sendPush, subscriptionSchema } from "../src/providers/push";
@@ -59,14 +59,16 @@ describe("time of the next check when the clock changes", () => {
 });
 
 describe("price drops", () => {
-  const watch = (notifiedAt: number | null) => ({ target: 100, notifiedAt }) as PriceWatch;
+  const watch = (notifiedAt: number | null, dropId = notifiedAt && "first") =>
+    ({ target: 100, notifiedAt, dropId }) as PriceWatch;
+  const newDrop = expect.stringMatching(/^[0-9a-f-]{36}$/);
 
   it("reports a drop once, and again only when it falls further or returns", () => {
-    expect(readDrop(watch(null), 101)).toEqual({ notify: false, notifiedAt: null });
-    expect(readDrop(watch(null), 100)).toEqual({ notify: true, notifiedAt: 100 });
-    expect(readDrop(watch(100), 100)).toEqual({ notify: false, notifiedAt: 100 });
-    expect(readDrop(watch(100), 90)).toEqual({ notify: true, notifiedAt: 90 });
-    expect(readDrop(watch(90), 120)).toEqual({ notify: false, notifiedAt: null });
+    expect(readDrop(watch(null), 101)).toEqual({ notify: false, notifiedAt: null, dropId: null });
+    expect(readDrop(watch(null), 100)).toEqual({ notify: true, notifiedAt: 100, dropId: newDrop });
+    expect(readDrop(watch(100), 100)).toEqual({ notify: false, notifiedAt: 100, dropId: "first" });
+    expect(readDrop(watch(100), 90)).toEqual({ notify: true, notifiedAt: 90, dropId: newDrop });
+    expect(readDrop(watch(90), 120)).toEqual({ notify: false, notifiedAt: null, dropId: null });
   });
 });
 
@@ -147,7 +149,7 @@ describe("price watch in a trip", () => {
   const plan = async (test: (agent: TripAgent) => Promise<void>) => {
     const agent = await getAgentByName(exports.TripAgent, crypto.randomUUID());
     await runInDurableObject(agent, async (instance: TripAgent) => {
-      instance.setTimeZone("Europe/Lisbon");
+      await instance.setTimeZone("Europe/Lisbon", true);
       await instance.updateDetails({
         origin: "Lisbon",
         destination: "Rome",
@@ -197,10 +199,69 @@ describe("price watch in a trip", () => {
 
   it("is refused in a browser that forgets the trip", async () => {
     await plan(async (agent) => {
-      agent.setTimeZone("Europe/Lisbon", false);
+      await agent.setTimeZone("Europe/Lisbon", false);
       await agent.startWatch({ target: 100, every: "day", time: "08:00" });
       expect(agent.state.watch).toBeNull();
       expect(agent.state.messages.at(-1)!.text).toMatch(/isn't saving data/);
+    });
+  });
+
+  it("starts only after the browser says that it saves the trip", async () => {
+    await plan(async (agent) => {
+      const request = { target: 100, every: "day", time: "08:00" } as const;
+      agent.setState({ ...agent.state, temporary: null });
+      await agent.setTimeZone("Europe/Lisbon");
+      await agent.startWatch(request);
+      await agent.sendMessage("Check every day at 7:30 and tell me if flights drop below €120");
+      expect(agent.state.watch).toBeNull();
+      expect(agent.state.messages.at(-1)!.text).toMatch(/don't know whether this browser saves/);
+
+      await agent.setTimeZone("Europe/Lisbon", true);
+      await agent.startWatch(request);
+      expect(agent.state.watch).not.toBeNull();
+      await agent.setTimeZone("Europe/Lisbon", false);
+      expect(agent.state.watch).toBeNull();
+      expect(await agent.listSchedules()).toHaveLength(0);
+    });
+  });
+
+  it("is not kept when its first check can't be planned", async () => {
+    await plan(async (agent) => {
+      vi.spyOn(agent, "schedule").mockRejectedValueOnce(new Error("storage failed"));
+      const release = vi.spyOn(agent as unknown as { endWatch: () => Promise<void> }, "endWatch");
+      await agent.startWatch({ target: 100, every: "day", time: "08:00" });
+      expect(agent.state.watch).toBeNull();
+      expect(release).toHaveBeenLastCalledWith(expect.objectContaining({ target: 100 }));
+      expect(agent.state.messages.at(-1)!.text).toMatch(/couldn't set up the price checks/);
+    });
+  });
+
+  it("gets its next check back after a restart lost it, unless it has ended", async () => {
+    await plan(async (agent) => {
+      const callbacks = async () => (await agent.listSchedules()).map(({ callback }) => callback).sort();
+      await agent.startWatch({ target: 100, every: "day", time: "08:00" });
+      const watch = agent.state.watch!;
+      await agent.onStart();
+      expect(await callbacks()).toEqual(["checkPrice"]);
+
+      for (const scheduleId of [watch.scheduleId, null]) {
+        await agent.cancelSchedule(agent.state.watch!.scheduleId!);
+        agent.setState({ ...agent.state, watch: { ...watch, scheduleId } });
+        await agent.onStart();
+        await agent.onStart();
+        const [repair, ...others] = await agent.listSchedules();
+        expect(others).toEqual([]);
+        expect(repair).toMatchObject({ callback: "repairWatch", payload: watch.id });
+        await agent.cancelSchedule(repair!.id);
+        await agent.repairWatch(watch.id);
+        expect(await callbacks()).toEqual(["checkPrice"]);
+        expect(agent.state.watch!.scheduleId).not.toBe(watch.scheduleId);
+      }
+
+      await agent.cancelSchedule(agent.state.watch!.scheduleId!);
+      agent.setState({ ...agent.state, watch: { ...watch, scheduleId: null, nextCheckAt: null } });
+      await agent.onStart();
+      expect(await callbacks()).toEqual([]);
     });
   });
 
@@ -257,6 +318,8 @@ describe("price watch in a trip", () => {
         Object.assign(agent, { env: { ...env, ...settings } });
         await agent.savePushSubscription(address("a"));
         await agent.startWatch({ target: 500, every: "day", time: "08:00" });
+        // These tests are not about the daily limits, which all of them share.
+        vi.spyOn(agent as unknown as { mayUse: () => Promise<boolean> }, "mayUse").mockResolvedValue(true);
         await test(agent);
       });
 
@@ -274,6 +337,29 @@ describe("price watch in a trip", () => {
         expect(fetch).not.toHaveBeenCalled();
         await agent.sendNotice(drop);
         expect(fetch).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it("does not repeat a drop that a later check or a later drop replaced", async () => {
+      await withPush(async (agent) => {
+        vi.stubGlobal("fetch", json({}, 503));
+        await agent.checkPriceNow();
+        const [retry] = await retries(agent);
+        const drop = retry!.payload as Parameters<TripAgent["sendNotice"]>[0];
+        const watch = agent.state.watch!;
+        const quiet = json({}, 201);
+        vi.stubGlobal("fetch", quiet);
+
+        const higher = { at: "2027-01-01T08:00:00Z", price: { amount: 150, currency: "EUR" } };
+        agent.setState({ ...agent.state, watch: { ...watch, history: [...watch.history, higher] } });
+        await agent.sendNotice(drop);
+        agent.setState({ ...agent.state, watch: { ...watch, dropId: crypto.randomUUID() } });
+        await agent.sendNotice(drop);
+        expect(quiet).not.toHaveBeenCalled();
+
+        agent.setState({ ...agent.state, watch });
+        await agent.sendNotice(drop);
+        expect(quiet).toHaveBeenCalledTimes(1);
       });
     });
 
@@ -339,6 +425,30 @@ describe("price watch in a trip", () => {
     expect(await usage.reserveWatch("other", "2027-05-01", "2027-01-01")).toBe(false);
     await usage.releaseWatch("b0", "new");
     expect(await usage.reserveWatch("other", "2027-05-01", "2027-01-01")).toBe(true);
+  });
+
+  it("keeps a daily check for every watch, however often people check by hand", async () => {
+    const { prices, manualPrices } = DAILY_LIMITS;
+    expect(prices.total - manualPrices.total).toBeGreaterThanOrEqual(MAX_WATCHES);
+    expect(manualPrices.browser).toBeLessThan(prices.browser);
+
+    await plan(async (agent) => {
+      const taken: string[] = [];
+      let left = 1;
+      const usage = {
+        take: async (what: string) => (taken.push(what), what === "prices" || left-- > 0),
+        reserveWatch: async () => true,
+        releaseWatch: async () => {},
+      };
+      vi.spyOn(agent as unknown as { usage: unknown }, "usage", "get").mockReturnValue(usage);
+      await agent.startWatch({ target: 100, every: "day", time: "08:00" });
+      await agent.checkPriceNow();
+      await agent.checkPriceNow();
+      expect(agent.state.watch!.problem).toMatch(/daily limit for checks with "Check now"/);
+      await agent.checkPrice();
+      expect(taken).toEqual(["manualPrices", "prices", "manualPrices", "prices"]);
+      expect(agent.state.watch).toMatchObject({ problem: null, history: [{}, {}] });
+    });
   });
 
   it("limits how many watches run at once", async () => {

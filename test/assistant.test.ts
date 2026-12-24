@@ -207,6 +207,8 @@ describe("DemoAssistant", () => {
   it("reads an amount before or after the sign", async () => {
     expect(await read("900 € 2 people")).toEqual({ budget: 900, travellers: 2 });
     expect(await read("16 May 2027 €900", "returnOn")).toMatchObject({ budget: 900 });
+    expect(await read("16 May 2027 € 900", "returnOn")).toMatchObject({ budget: 900 });
+    expect(await read("900 € 2 people", "budget")).toMatchObject({ budget: 900 });
     expect(await read("16 May 2027, €900", "returnOn")).toMatchObject({ budget: 900 });
   });
 

@@ -21,7 +21,7 @@ export interface PriceWatch {
   time: string;
   timeZone: string;
   scheduleId: string | null;
-  /** Null once the watch has ended. */
+  /** Null once the watch has ended. It is set before `scheduleId`, so a watch that was never scheduled shows. */
   nextCheckAt: string | null;
   /** Latest last. */
   history: PriceCheck[];
@@ -29,6 +29,8 @@ export interface PriceWatch {
   typical: [low: number, high: number] | null;
   /** The price that the user was last told about, so that they hear about each drop once. */
   notifiedAt: number | null;
+  /** Names that drop, so that a late notification is not taken for a newer drop to the same price. */
+  dropId: string | null;
   /** Why the latest check failed. */
   problem: string | null;
 }
@@ -44,6 +46,9 @@ export type WatchRequest = z.infer<typeof watchRequestSchema>;
 export const NOT_SAVED =
   "I can't watch prices here, because this browser isn't saving data. After a refresh, you couldn't stop the watch.";
 
+export const NOT_REPORTED =
+  "I can't watch prices yet, because I don't know whether this browser saves the trip. Try again in a moment.";
+
 export const MAX_HISTORY = 60;
 
 export function isTimeZone(timeZone: unknown): timeZone is string {
@@ -55,10 +60,15 @@ export function isTimeZone(timeZone: unknown): timeZone is string {
 }
 
 /** Decides whether a price is news: at or below the target, and lower than the last one reported. */
-export function readDrop(watch: PriceWatch, price: number): { notify: boolean; notifiedAt: number | null } {
-  if (price > watch.target) return { notify: false, notifiedAt: null };
+export function readDrop(
+  watch: PriceWatch,
+  price: number,
+): Pick<PriceWatch, "notifiedAt" | "dropId"> & { notify: boolean } {
+  if (price > watch.target) return { notify: false, notifiedAt: null, dropId: null };
   const notify = watch.notifiedAt === null || price < watch.notifiedAt;
-  return { notify, notifiedAt: notify ? price : watch.notifiedAt };
+  return notify
+    ? { notify, notifiedAt: price, dropId: crypto.randomUUID() }
+    : { notify, notifiedAt: watch.notifiedAt, dropId: watch.dropId };
 }
 
 /** The date in a time zone, as YYYY-MM-DD. */

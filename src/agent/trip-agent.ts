@@ -41,6 +41,7 @@ import {
   MAX_HISTORY,
   nextCheck,
   localDate,
+  NOT_REPORTED,
   NOT_SAVED,
   type PriceWatch,
   readDrop,
@@ -95,6 +96,13 @@ const newItem = {
   problem: null,
 } as const;
 
+/**
+ * How long to wait before asking Cloudflare about a booking that a restart cut
+ * off, in seconds. A request that was on its way gets time to arrive.
+ */
+const BOOKING_CHECK_DELAY = 30;
+const BOOKING_CHECK_RETRY = 300;
+
 const PUSH_KEY = "push-subscription";
 /** How long to wait after each failed notification. */
 const PUSH_RETRY_MINUTES = [5, 30, 120, 360, 960];
@@ -102,6 +110,7 @@ const PUSH_RETRY_MINUTES = [5, 30, 120, 360, 960];
 /** A price drop that the user should be told about. */
 interface PriceDrop {
   watchId: string;
+  dropId: string;
   price: number;
   notice: Notice;
   attempt: number;
@@ -145,13 +154,20 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
   /** What stopped the last action, or null. The user only gets a general message, so the evals look here. */
   lastFailure: unknown = null;
 
+  /** Every price of the latest stay search, also of stays over the budget. Only the evals look here. */
+  foundStayPrices: Money[] = [];
+
   /** Browsers can read the state but not write it. Every change goes through a method. */
   override validateStateChange(_next: TripState, source: Connection | "server"): void {
     if (source !== "server") throw new Error("The trip can only be changed by the agent");
   }
 
-  /** Fills in fields that an older version did not have, and drops work that a restart cut off. */
-  override onStart(): void {
+  /**
+   * Fills in fields that an older version did not have, and drops work that a
+   * restart cut off. What needs another service is repaired from an alarm, so
+   * that the trip opens even when that service is down.
+   */
+  override async onStart(): Promise<void> {
     const saved: TripState = { ...this.initialState, ...this.state };
     const resume = <Option>(choice: Choice<Option>) =>
       choice.status === "searching" ? noChoice : choice;
@@ -166,6 +182,40 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
         stays: resume(saved.stays),
       }),
     );
+    const { booking, watch } = this.state;
+    if (booking?.running && !this.getWorkflow(booking.id)) {
+      await this.schedule(BOOKING_CHECK_DELAY, "repairBooking", booking.id, { idempotent: true });
+    }
+    if (watch && (await this.lostSchedule(watch))) {
+      await this.schedule(0, "repairWatch", watch.id, { idempotent: true });
+    }
+  }
+
+  /** Ends a booking that was saved but never reached Cloudflare, so that the user can start it again. */
+  async repairBooking(bookingId: string): Promise<void> {
+    const { booking } = this.state;
+    if (booking?.id !== bookingId || !booking.running) return;
+    try {
+      const { status } = await (await this.env.BOOKING.get(bookingId)).status();
+      // A run that goes on reports its own progress.
+      if (["complete", "errored", "terminated"].includes(status)) this.finishBooking(bookingId);
+    } catch (error) {
+      if (error instanceof Error && isMissing(error)) return this.finishBooking(bookingId);
+      console.error("Could not check whether the booking exists", error);
+      await this.schedule(BOOKING_CHECK_RETRY, "repairBooking", bookingId);
+    }
+  }
+
+  /** Plans the next check of a watch that a restart left without one. */
+  async repairWatch(watchId: string): Promise<void> {
+    const { watch } = this.state;
+    if (watch?.id === watchId && (await this.lostSchedule(watch))) await this.scheduleCheck(watch, 0);
+  }
+
+  /** Whether a watch still runs, but nothing will check it. */
+  private async lostSchedule({ nextCheckAt, scheduleId }: PriceWatch): Promise<boolean> {
+    if (!nextCheckAt) return false;
+    return !scheduleId || !(await this.getScheduleById(scheduleId));
   }
 
   /**
@@ -480,12 +530,18 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
 
   /**
    * Remembers the browser's time zone, so "8:00" means 8:00 for the user, and
-   * whether the browser saved its ID.
+   * whether the browser saved its ID. Without that ID nobody can stop a watch,
+   * so none starts before the browser says that it did.
    */
   @callable()
-  setTimeZone(timeZone: string, saved = true): void {
+  async setTimeZone(timeZone: string, saved?: boolean): Promise<void> {
     if (isTimeZone(timeZone) && timeZone !== this.state.timeZone) this.update({ timeZone });
-    if (this.state.temporary === saved) this.update({ temporary: !saved });
+    if (typeof saved !== "boolean") return;
+    if (this.state.temporary !== !saved) this.update({ temporary: !saved });
+    const { watch } = this.state;
+    if (saved || !watch) return;
+    await this.endWatch(watch);
+    if (this.state.watch?.id === watch.id) this.update({ watch: null });
   }
 
   /** Watches the price of the trip's flights. It replaces an earlier watch. */
@@ -496,7 +552,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
 
   @callable()
   async checkPriceNow(): Promise<void> {
-    await this.work(() => this.recordPrice(this.state.watch?.id));
+    await this.work(() => this.recordPrice(this.state.watch?.id, "manual"));
   }
 
   @callable()
@@ -583,6 +639,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     if (temporary) return NOT_SAVED;
     const flight = selected(flights) ?? flights.options[0];
     if (!flight || !hasBasics(details)) return "Tell me the trip first, so I know which flights to watch.";
+    if (temporary === null) return NOT_REPORTED;
 
     await this.endWatch();
     const id = crypto.randomUUID();
@@ -606,14 +663,22 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       returnOn,
       timeZone,
       scheduleId: null,
-      nextCheckAt: null,
+      nextCheckAt: nextCheck(new Date(), parsed.data.time, timeZone).toISOString(),
       history: [],
       typical: null,
       notifiedAt: null,
+      dropId: null,
       problem: null,
     };
     this.update({ watch });
-    await this.scheduleCheck(watch, 0);
+    try {
+      await this.scheduleCheck(watch, 0);
+    } catch (error) {
+      console.error("Could not plan the first price check", error);
+      await this.endWatch(watch);
+      if (this.state.watch?.id === id) this.update({ watch: null });
+      return "I couldn't set up the price checks, so I'm not watching the price. Try again in a moment.";
+    }
     return `I'll check flights from ${from} to ${to} every ${watch.every} at ${watch.time} and tell you when they cost ${formatEuros(watch.target)} or less for one traveller.`;
   }
 
@@ -640,12 +705,15 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     await this.usage.releaseWatch(this.name, watch.id);
   }
 
-  private async recordPrice(watchId: string | undefined): Promise<void> {
+  private async recordPrice(watchId: string | undefined, kind: "manual" | "scheduled" = "scheduled"): Promise<void> {
     /** The watch as it is now, unless it was stopped or replaced. */
     const current = () => (this.state.watch?.id === watchId ? this.state.watch : null);
     const asked = current();
     if (!asked) return;
     try {
+      if (kind === "manual" && !(await this.mayUse("manualPrices"))) {
+        throw new ProviderError(limitMessage("manualPrices"));
+      }
       if (!(await this.mayUse("prices"))) throw new ProviderError(limitMessage("prices"));
       const { price, typical } = await priceProvider(this.env).lowest({
         ...asked,
@@ -654,14 +722,14 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       // Another check of this watch can finish first, so decide on what is known now. Nothing waits from here on.
       const watch = current();
       if (!watch) return;
-      const { notify, notifiedAt } = readDrop(watch, price.amount);
+      const { notify, notifiedAt, dropId } = readDrop(watch, price.amount);
       const history = [...watch.history, { at: new Date().toISOString(), price }].slice(-MAX_HISTORY);
-      this.updateWatch(watch.id, { history, typical, notifiedAt, problem: null });
-      if (notify) {
+      this.updateWatch(watch.id, { history, typical, notifiedAt, dropId, problem: null });
+      if (notify && dropId) {
         const body = `${watch.from} to ${watch.to} now costs ${formatMoney(price)} for one traveller, ${formatDate(watch.departOn)} to ${formatDate(watch.returnOn)}.`;
         this.say("assistant", `Price drop: ${body}`);
         const notice = { title: "Flight price drop", body };
-        await this.sendNotice({ watchId: watch.id, price: price.amount, notice, attempt: 1 });
+        await this.sendNotice({ watchId: watch.id, dropId, price: price.amount, notice, attempt: 1 });
       }
     } catch (error) {
       if (!(error instanceof ProviderError)) console.error("Price check failed", error);
@@ -672,11 +740,13 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
 
   /**
    * Sends one notification, and plans another attempt when the push service
-   * fails. It stops when the price is no longer the latest news of the watch.
+   * fails. It stops when a later drop was reported, or when the latest check
+   * found another price.
    */
   async sendNotice(drop: PriceDrop): Promise<void> {
     const { watch } = this.state;
-    if (watch?.id !== drop.watchId || watch.notifiedAt !== drop.price) return;
+    if (watch?.id !== drop.watchId || watch.dropId !== drop.dropId) return;
+    if (watch.history.at(-1)?.price.amount !== drop.price) return;
     const subscription = subscriptionSchema.safeParse(await this.ctx.storage.get(PUSH_KEY));
     if (!subscription.success || !canPush(this.env)) return;
     try {
@@ -866,7 +936,9 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
 
   private findStays(query: StayQuery): Promise<void> {
     return this.search("stays", "The stay search didn't answer.", async () => {
-      const { options, cheapest } = bestStays(await stayProvider(this.env).search(query, this.searches.signal), query);
+      const offers = await stayProvider(this.env).search(query, this.searches.signal);
+      this.foundStayPrices = offers.flatMap(({ price, payAtStay }) => (payAtStay ? [price, payAtStay] : [price]));
+      const { options, cheapest } = bestStays(offers, query);
       if (options.length) return options;
       throw new ProviderError(
         cheapest

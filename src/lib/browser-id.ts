@@ -63,9 +63,18 @@ export async function clearBrowserData(id: string): Promise<void> {
   if (failures.length > 0) throw new AggregateError(failures, "Could not clear this browser");
 }
 
-/** Notes which trip gets this browser's notifications, or that none does. */
-export const setPushOwner = (id: string | null): Promise<void> =>
-  withStore(async (store) => void store.put(id, PUSH_OWNER));
+/**
+ * Notes that a trip gets this browser's notifications. Returns false, and
+ * changes nothing, when this browser has left that trip, so that a request
+ * that is still running can't take them from the next one.
+ */
+export const claimPush = (id: string): Promise<boolean> =>
+  withStore(async (store) => {
+    if ((await settled<unknown>(store.get(KEY))) !== id) return false;
+    store.put(id, PUSH_OWNER);
+    return true;
+  });
+export const releasePush = (): Promise<void> => withStore(async (store) => void store.delete(PUSH_OWNER));
 export const getPushOwner = (): Promise<unknown> => withStore((store) => settled(store.get(PUSH_OWNER)));
 
 /** Runs an action in one write transaction and waits until its changes are saved. */
