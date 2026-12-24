@@ -19,12 +19,12 @@ Fill "changes" with only what the latest message states or corrects. Use null fo
 - travellers: the number of people, including the user. "Me and my wife" is 2.
 - budget: the total in euros for the whole trip and everyone. If the message gives another currency, use null.
 - needsTransport: whether they need transport to the departure airport.
-- transportFrom: where they leave for the airport from, such as an address or area. Naming one means needsTransport is true.
+- transportFrom: where they leave for the airport from, as an area or station. Never include a street, a house number or a postcode. Naming one means needsTransport is true.
 - stayType: hotel, apartment or hostel.
 - stayArea: the area to stay in, or "anywhere" if they don't mind.
 - nightlyBudget: the most they'd pay per night in euros, for everyone.
 
-Fill "pick" with the number of an option on screen, only if the latest message clearly chooses one. "The cheapest" and "the second one" count. Otherwise use null.
+Fill "pick" with the number of an option on screen, only if the latest message clearly chooses one. "The cheapest" and "the second one" count. Otherwise use null. Fill "pickKind" with "flight" or "stay" if they name what they choose, such as "the first hotel".
 
 If the latest message asks a question or needs an answer, put one or two short sentences in "answer". Otherwise use null.
 - Do not use any numbers, in digits or in words.

@@ -8,6 +8,8 @@ export interface TransportProvider {
 
 const MAX_LINKS = 4;
 const MAX_DESCRIPTION = 200;
+/** The rest of the trip waits for the links, so do not wait long. */
+const TIMEOUT_MS = 15_000;
 
 export function transportProvider(env: Env): TransportProvider {
   if (env.DEMO === "true") return new DemoTransport();
@@ -21,11 +23,15 @@ export class WebTransport implements TransportProvider {
 
   async search({ from, airport, city }: TransportQuery, signal?: AbortSignal): Promise<TransportLink[]> {
     signal?.throwIfAborted();
+    const timeout = AbortSignal.timeout(TIMEOUT_MS);
     try {
-      const { items } = await this.source.search({
-        query: `How to get from ${from} to ${city} airport (${airport}): train, bus, taxi or transfer`,
-        limit: MAX_LINKS,
-      });
+      const { items } = await this.source.search(
+        {
+          query: `How to get from ${from} to ${city} airport (${airport}): train, bus, taxi or transfer`,
+          limit: MAX_LINKS,
+        },
+        { signal: signal ? AbortSignal.any([signal, timeout]) : timeout },
+      );
       return items.filter(({ url }) => URL.parse(url)?.protocol === "https:").map(toLink);
     } catch (error) {
       if (error instanceof WebSearchError && error.code === "web_search_payment_required") {

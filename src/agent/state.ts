@@ -1,4 +1,4 @@
-import type { Booking } from "../domain/booking";
+import { type Booking, isHeld } from "../domain/booking";
 import type { FlightOffer } from "../domain/flights";
 import type { StayOffer } from "../domain/stays";
 import type { TransportLink } from "../domain/transport";
@@ -17,11 +17,13 @@ export interface Choice<Option> {
   selectedId: string | null;
   /** Names the search that found the options, so that a choice from an older list is not mixed up. */
   searchId: string | null;
+  /** What was searched for. Another version of the app may have changed the trip since. */
+  inputs: string | null;
   /** Why the search failed, for the user. */
   problem: string | null;
 }
 
-export const noChoice = { status: "idle", options: [], selectedId: null, searchId: null, problem: null } satisfies Choice<never>;
+export const noChoice = { status: "idle", options: [], selectedId: null, searchId: null, inputs: null, problem: null } satisfies Choice<never>;
 
 /** Everything the browser sees. It is sent to the page, so it must never hold personal data. */
 export interface TripState {
@@ -79,4 +81,33 @@ export function openList(trip: Pick<TripState, "flights" | "stays">): "flights" 
     trip[part].status === "ready" && !selected<{ id: string }>(trip[part]);
   if (isOpen("flights")) return "flights";
   return isOpen("stays") ? "stays" : null;
+}
+
+/** The searchable parts of the trip and what each one finds. */
+export type Searches = Pick<TripState, "flights" | "transport" | "stays">;
+
+/** Everything that a search depends on, as text to compare. */
+export function searchInputs(part: keyof Searches, { details, flights }: TripState): string {
+  const { origin, destination, departOn, returnOn, travellers } = details;
+  const inputs = {
+    flights: [origin, destination, departOn, returnOn, travellers],
+    transport: [details.transportFrom, origin, selected(flights)?.outbound.from],
+    stays: [destination, departOn, returnOn, travellers, details.stayType, details.stayArea, details.nightlyBudget],
+  };
+  return JSON.stringify(inputs[part]);
+}
+
+/** Drops results that do not belong to the trip as it is now. */
+export function withoutOutdated(trip: TripState): TripState {
+  const current = { ...trip };
+  // Transport depends on the chosen flight, so the flights come first.
+  for (const part of ["flights", "transport", "stays"] as const) {
+    // What is booked stays, whatever happened to the trip around it.
+    const kind = part === "stays" ? "stay" : "flight";
+    if (trip.booking?.running || isHeld(trip.booking, kind)) continue;
+    if (current[part].status !== "idle" && current[part].inputs !== searchInputs(part, current)) {
+      current[part] = noChoice;
+    }
+  }
+  return current;
 }

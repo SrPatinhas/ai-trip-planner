@@ -177,8 +177,112 @@ describe("booking a trip", () => {
     await approve(agent, "flight");
     await approve(agent, "stay");
     await stops(agent);
-    await agent.cancelItem("flight");
+    await agent.cancelItem((await itemOf(agent, "flight")).approvalId!);
     expect((await itemOf(agent, "flight")).status).toBe("cancelled");
+  });
+
+  it("does not let an answer to an old run reach the next one", async () => {
+    const agent = await tripReady();
+    await agent.startBooking();
+    await reaches(agent, "flight", "approval");
+    const old = await itemOf(agent, "flight");
+    await agent.declineItem(old.approvalId!);
+    await stops(agent);
+    await agent.startBooking();
+    await reaches(agent, "flight", "approval");
+
+    await inside(agent, async (instance) => {
+      await expect(instance.approveItem(old.approvalId!, old.price, party)).rejects.toThrow("nothing to approve");
+      await expect(instance.declineItem(old.approvalId!)).rejects.toThrow("nothing to approve");
+    });
+    expect((await itemOf(agent, "flight")).status).toBe("approval");
+  });
+
+  it("ignores a workflow that was replaced", async () => {
+    const agent = await tripReady();
+    await agent.startBooking();
+    await reaches(agent, "flight", "approval");
+    const before = await stateOf(agent);
+    await agent.askApproval("old-run", "flight", "old-run-flight-1", { amount: 1, currency: "EUR" });
+    await agent.recordResult("old-run", "flight", { status: "booked", id: "x", reference: "OLD" });
+    expect(await stateOf(agent)).toEqual(before);
+  });
+
+  it("does not cancel a later booking from an old screen", async () => {
+    const agent = await tripReady("demo-flight-1", "demo-stay-sold-out");
+    const bookFlight = async () => {
+      await agent.startBooking();
+      await approve(agent, "flight");
+      await approve(agent, "stay");
+      await stops(agent);
+      return (await itemOf(agent, "flight")).approvalId!;
+    };
+    const first = await bookFlight();
+    await agent.cancelItem(first);
+    const second = await bookFlight();
+    expect(second).not.toBe(first);
+    await agent.cancelItem(first);
+    expect((await itemOf(agent, "flight")).status).toBe("booked");
+  });
+
+  it("clears a trip with bookings only once the user has seen them", async () => {
+    const agent = await tripReady("demo-flight-1", "demo-stay-sold-out");
+    await agent.startBooking();
+    await approve(agent, "flight");
+    await approve(agent, "stay");
+    await stops(agent);
+    const { approvalId } = await itemOf(agent, "flight");
+    await inside(agent, async (instance) => {
+      const { tripId } = instance.state;
+      await expect(instance.clearData(tripId)).rejects.toThrow("haven't seen");
+      expect(instance.state.cleared).toBe(false);
+      await instance.clearData(tripId, [approvalId!]);
+      expect(instance.state.cleared).toBe(true);
+    });
+  });
+
+  it("deletes the workflows before it says that the trip is gone, and tries again if it can't", async () => {
+    const agent = await tripReady();
+    await agent.startBooking();
+    await reaches(agent, "flight", "approval");
+    const runId = (await stateOf(agent)).booking!.id;
+    await inside(agent, async (instance) => {
+      const said: string[] = [];
+      const { BOOKING } = env;
+      const broken = { deleteBatch: () => Promise.reject(new Error("unavailable")) };
+      Object.assign(instance, {
+        env: { ...env, BOOKING: broken },
+        broadcast: (message: string) => said.push(message),
+        destroy: async () => {},
+      });
+      // No alarm in this test, so that each attempt runs when it is called.
+      const retries: unknown[] = [];
+      Object.assign(instance, { schedule: async (...call: unknown[]) => retries.push(call) });
+      await instance.clearData(instance.state.tripId);
+      await instance.deleteEverything();
+      expect(said.join()).not.toContain("trip-deleted");
+      expect(retries.at(-1)).toEqual([60, "deleteEverything", 2, { idempotent: true }]);
+
+      Object.assign(instance, { env: { ...env, BOOKING } });
+      await instance.deleteEverything(2);
+      expect(said.join()).toContain("trip-deleted");
+    });
+    await expect(env.BOOKING.get(runId).then((run) => run.status())).rejects.toThrow(/not_found/);
+  });
+
+  it("keeps the flight's price in the total once it is booked", async () => {
+    const agent = await tripReady("demo-flight-1", "demo-stay-sold-out");
+    await agent.startBooking();
+    await approve(agent, "flight");
+    await approve(agent, "stay");
+    await stops(agent);
+    await inside(agent, async (instance) => {
+      const { flights } = instance.state;
+      const options = flights.options.map((option) => ({ ...option, expiresAt: "2020-01-01T00:00:00Z" }));
+      instance.setState({ ...instance.state, flights: { ...flights, options } });
+    });
+    await agent.selectStay("demo-stay-3", (await stateOf(agent)).stays.searchId);
+    expect((await stateOf(agent)).messages.at(-1)!.text).toMatch(/left/);
   });
 
   it("lets each attempt book only once", async () => {

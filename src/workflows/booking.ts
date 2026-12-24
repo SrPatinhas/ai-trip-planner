@@ -16,7 +16,8 @@ const ONCE = { retries: { limit: 0, delay: 0 }, timeout: "5 minutes" } as const;
 const APPROVAL_TIMEOUT = "30 minutes";
 const MAX_PRICE_CHANGES = 3;
 
-export const approvalId = (kind: ItemKind, attempt: number): string => `${kind}-${attempt}`;
+/** Unique for each run and price, so that an old approval never counts for another offer. */
+const approvalId = (bookingId: string, attempt: string): string => `${bookingId}-${attempt}`;
 
 /** Books the items one by one, each after its own approval. Stops at the first one that fails. */
 export class BookingWorkflow extends AgentWorkflow<TripAgent, BookingParams> {
@@ -42,7 +43,9 @@ export class BookingWorkflow extends AgentWorkflow<TripAgent, BookingParams> {
   ): Promise<boolean> {
     let current = offer;
     for (let attempt = 1; attempt <= MAX_PRICE_CHANGES; attempt++) {
-      const id = approvalId(kind, attempt);
+      // Names the steps. The browser sees the approval ID.
+      const id = `${kind}-${attempt}`;
+      const approval = approvalId(bookingId, id);
       const checked = await step.do(`check ${id}`, CHECK, async () => {
         await this.agent.checkingItem(bookingId, kind);
         try {
@@ -54,8 +57,8 @@ export class BookingWorkflow extends AgentWorkflow<TripAgent, BookingParams> {
       if (!checked.quote) return this.fail(step, bookingId, id, kind, checked.problem);
       const { token, price } = checked.quote;
 
-      await step.do(`ask ${id}`, () => this.agent.askApproval(bookingId, kind, id, price));
-      const answer = await this.waitForAnswer(step, id);
+      await step.do(`ask ${id}`, () => this.agent.askApproval(bookingId, kind, approval, price));
+      const answer = await this.waitForAnswer(step, id, approval);
       if (!answer) return this.fail(step, bookingId, id, kind, "The approval timed out.");
       if (!answer.approved) return this.fail(step, bookingId, id, kind, "You chose not to book it.");
 
@@ -63,9 +66,8 @@ export class BookingWorkflow extends AgentWorkflow<TripAgent, BookingParams> {
         // The step can run again if the Worker stops before its result is saved.
         // By then the first run may have booked, so do not book a second time.
         if (!(await this.agent.claimAttempt(bookingId, id))) return { status: "unknown" };
-        const key = `${bookingId}-${id}`;
         return bookingProvider(this.env, kind).book(token, {
-          key,
+          key: approval,
           price: answer.price,
           party: answer.party,
         });
@@ -82,10 +84,11 @@ export class BookingWorkflow extends AgentWorkflow<TripAgent, BookingParams> {
   private async waitForAnswer(
     step: AgentWorkflowStep,
     id: string,
+    approval: string,
   ): Promise<Approval<Party> | null> {
     try {
       const { payload } = await step.waitForEvent<Approval<Party>>(`answer ${id}`, {
-        type: id,
+        type: approval,
         timeout: APPROVAL_TIMEOUT,
       });
       return payload as Approval<Party>;

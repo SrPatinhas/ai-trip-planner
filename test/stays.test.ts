@@ -1,7 +1,8 @@
 import { WebSearchError } from "agents/websearch";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { FlightOffer } from "../src/domain/flights";
 import { summarise } from "../src/domain/summary";
-import type { StayOffer, StayQuery } from "../src/domain/stays";
+import { bestStays, type StayOffer, type StayQuery } from "../src/domain/stays";
 import { LiteApiStays } from "../src/providers/liteapi";
 import { WebTransport } from "../src/providers/transport";
 
@@ -82,6 +83,22 @@ describe("LiteApiStays", () => {
     });
   });
 
+  it("leaves out a stay whose fees are in several currencies", async () => {
+    const mixed = rate(50);
+    mixed.retailRate.taxesAndFees.push({ included: false, amount: 5, currency: "USD" });
+    stubLiteApi(() =>
+      Response.json({
+        data: [
+          { hotelId: "h1", roomTypes: [{ offerId: "mixed", rates: [mixed] }] },
+          { hotelId: "h2", roomTypes: [{ offerId: "mixed-2", rates: [mixed] }, { offerId: "clear", rates: [rate(90)] }] },
+        ],
+        hotels: [{ id: "h1", name: "One" }, { id: "h2", name: "Two" }],
+        sandbox: true,
+      }),
+    );
+    expect((await new LiteApiStays("sand_example").search(query)).map(({ id }) => id)).toEqual(["clear"]);
+  });
+
   it("treats an empty answer as no stays", async () => {
     stubLiteApi(() => new Response(null, { status: 204 }));
     expect(await new LiteApiStays("sandbox_example").search(query)).toEqual([]);
@@ -112,6 +129,19 @@ describe("WebTransport", () => {
     expect(links[0]!.description.length).toBeLessThanOrEqual(201);
   });
 
+  it("passes a cancellation on to a running search", async () => {
+    const clear = new AbortController();
+    const provider = new WebTransport({
+      search: (_request, options) =>
+        new Promise((_resolve, reject) => {
+          options!.signal!.addEventListener("abort", () => reject(options!.signal!.reason));
+        }),
+    });
+    const running = provider.search(search, clear.signal);
+    clear.abort(new Error("cleared"));
+    await expect(running).rejects.toThrow("cleared");
+  });
+
   it("explains missing credits", async () => {
     const provider = new WebTransport({
       search: async () => {
@@ -121,6 +151,18 @@ describe("WebTransport", () => {
       },
     });
     await expect(provider.search(search)).rejects.toThrow(/AI Gateway credits/);
+  });
+});
+
+describe("bestStays", () => {
+  const offer = (id: string, amount: number, fees: number) =>
+    ({ id, price: { amount, currency: "EUR" }, payAtStay: { amount: fees, currency: "EUR" } }) as StayOffer;
+
+  it("counts the fees paid on arrival towards the nightly budget", () => {
+    // Four nights at €200 allow €800.
+    const { options, cheapest } = bestStays([offer("over", 790, 11), offer("fits", 780, 20)], query);
+    expect(options.map(({ id }) => id)).toEqual(["fits"]);
+    expect(cheapest?.id).toBe("fits");
   });
 });
 
@@ -140,5 +182,17 @@ describe("summarise", () => {
   it("does not compare the budget with another currency", () => {
     const inPounds = { ...stay, payAtStay: null, price: { amount: 10, currency: "GBP" } };
     expect(summarise({ flight: null, stay: inPounds, budget: 200 }).left).toBeNull();
+  });
+
+  it("does not count an expired flight price as current", () => {
+    const flight = {
+      airline: "Demo Air",
+      outbound: { from: "LIS", to: "FCO", departAt: "2027-05-12T08:00:00" },
+      price: { amount: 100, currency: "EUR" },
+      expiresAt: "2027-03-01T10:00:00Z",
+    } as FlightOffer;
+    const at = (time: string) => summarise({ flight, stay: null, budget: 200 }, Date.parse(time));
+    expect(at("2027-03-01T09:59:00Z")).toMatchObject({ expired: false, left: 100 });
+    expect(at("2027-03-01T10:00:00Z")).toMatchObject({ expired: true, left: null });
   });
 });

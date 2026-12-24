@@ -28,7 +28,7 @@ export function TravellersForm({ count, saved, onSave }: TravellersFormProps) {
     });
     if (!parsed.success) return setMessage("Check the details. The phone number starts with +.");
     onSave(parsed.data);
-    setMessage("Saved in this browser.");
+    setMessage("Saved.");
   }
 
   return (

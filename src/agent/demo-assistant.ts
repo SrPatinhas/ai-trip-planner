@@ -1,3 +1,4 @@
+import { namesOtherCurrency } from "../domain/amounts";
 import { ANYWHERE, type DetailChanges, STAY_TYPES } from "../domain/trip";
 import type { Assistant, Reading, ReadingContext } from "./assistant";
 
@@ -44,57 +45,97 @@ export class DemoAssistant implements Assistant {
 
     const people = /\b(\d+|one|two|three|four|five|six|seven|eight|nine) (?:people|persons?|adults?|travell?ers?|of us)\b/i.exec(text);
     if (people) changes.travellers = toNumber(people[1]!);
-    const budget = /€\s?(\d[\d.,]*)|(\d[\d.,]*)\s?(?:€|eur\b|euros?\b)/i.exec(text);
-    if (budget) {
-      const nightly = context.asked === "nightlyBudget" || /\b(?:per|a|each) night\b/i.test(text);
-      changes[nightly ? "nightlyBudget" : "budget"] = toNumber(budget[1] ?? budget[2]!);
-    }
+    Object.assign(changes, readBudgets(text, context.asked === "nightlyBudget" ? "nightlyBudget" : "budget"));
 
     const stay = STAY_TYPES.find((type) => new RegExp(`\\b${type}s?\\b`, "i").test(text));
     if (stay) changes.stayType = stay;
 
     if (context.asked === "needsTransport") {
-      if (/^(?:no|nope|not)\b/i.test(text)) return onlyChanges({ needsTransport: false });
+      const rest = withoutTransferRoute(changes, Boolean(from));
+      if (/^(?:no|nope|not)\b/i.test(text)) return onlyChanges({ ...rest, needsTransport: false });
       const place = from?.[1];
       if (/^(?:yes|yeah|sure)\b/i.test(text) || place) {
-        return onlyChanges({ needsTransport: true, transportFrom: place });
+        return onlyChanges({ ...rest, needsTransport: true, transportFrom: place });
       }
+    }
+    // An answer such as "from Rossio" names the start of the airport transfer, not a new trip.
+    if (context.asked === "transportFrom") {
+      const rest = withoutTransferRoute(changes, Boolean(from));
+      const alone = Object.keys(rest).length === 0 && !text.endsWith("?");
+      return onlyChanges({ ...rest, transportFrom: from?.[1] ?? (alone ? text : undefined) });
     }
     if (context.asked && Object.keys(changes).length === 0 && !text.endsWith("?")) {
       const asked = context.asked;
       if (asked === "travellers" || asked === "budget" || asked === "nightlyBudget") {
-        changes[asked] = toNumber(text);
+        if (asked === "travellers" || !namesOtherCurrency(text)) changes[asked] = toNumber(text);
       } else if (asked === "stayArea") {
         changes.stayArea = /\b(?:any|anywhere|don't mind)\b/i.test(text) ? ANYWHERE : text;
       } else if (asked === "origin" || asked === "destination") {
         changes[asked] = text;
       }
     }
-    // An answer such as "from Rossio" names the start of the airport transfer, not a new trip.
-    if (context.asked === "transportFrom") return onlyChanges({ transportFrom: from?.[1] ?? text });
-    return { changes, pick: context.options.length > 0 ? readPick(text) : null, answer: null };
+    const choice = context.options.length > 0 ? readPick(text) : null;
+    // "The second hotel" chooses from the list. It does not change the kind of stay.
+    if (choice) delete changes.stayType;
+    return { changes, pick: choice?.pick ?? null, pickKind: choice?.pickKind, answer: null };
   }
 }
 
 const onlyChanges = (changes: DetailChanges): Reading => ({ changes, pick: null, answer: null });
 
+/** Drops places that describe the way to the airport, and keeps a real change of route. */
+function withoutTransferRoute(changes: DetailChanges, startsTransfer: boolean): DetailChanges {
+  const { origin, destination, ...rest } = changes;
+  if (typeof destination !== "string" || /\bairport\b/i.test(destination)) return rest;
+  return startsTransfer || origin === undefined ? { ...rest, destination } : { ...rest, origin, destination };
+}
+
+const AMOUNT = /€\s?(\d[\d.,]*)|(\d[\d.,]*)\s?(?:€|eur\b|euros?\b)/gi;
+const QUALIFIER = /\b(?:(per night|\/ ?night|a night|each night|nightly)|in total|total|overall|altogether|in all|whole trip)\b/i;
+
+/** Reads each amount with the words next to it, such as "€900 in total and €120 per night". */
+function readBudgets(text: string, asked: "budget" | "nightlyBudget"): DetailChanges {
+  const found: DetailChanges = {};
+  const unqualified: (number | undefined)[] = [];
+  for (const clause of text.split(/[,;](?!\d)|\b(?:and|but|with)\b/i)) {
+    const amounts = [...clause.matchAll(AMOUNT)];
+    amounts.forEach((amount, index) => {
+      const value = toNumber(amount[1] ?? amount[2]!);
+      const qualifier = QUALIFIER.exec(clause.slice(index === 0 ? 0 : amount.index, amounts[index + 1]?.index));
+      if (qualifier) found[qualifier[1] ? "nightlyBudget" : "budget"] = value;
+      else unqualified.push(value);
+    });
+  }
+  // What was asked only decides about amounts that the message leaves open.
+  const [open] = unqualified;
+  if (open !== undefined) {
+    const other = asked === "budget" ? "nightlyBudget" : "budget";
+    if (found[asked] === undefined) found[asked] = open;
+    else found[other] ??= open;
+  }
+  return found;
+}
+
 const ORDINALS = ["first", "second", "third", "fourth", "fifth"];
+const KINDS = "(?:flight|stay|hotel|apartment|hostel)";
 /** The whole message must be a choice. A question or a refusal can mention an option too. */
 const PICK = new RegExp(
   "^(?:(?:ok|okay|yes|great|please)[,.!]? )*" +
     "(?:(?:i'll|i will|let's|i'd like to|i want to) )?(?:(?:take|have|choose|pick|select|go (?:with|for)|i'd like|i would like|i want|i prefer) )?" +
-    `(?:the )?(?:(cheapest|${ORDINALS.join("|")})(?: (?:one|option|flight|stay|hotel|apartment|hostel))?|(?:(?:option|number|flight|stay) ?)?(\\d))` +
+    `(?:the )?(?:(cheapest|${ORDINALS.join("|")})(?: (?:one|option|${KINDS}))?|(?:(?:option|number|${KINDS}) ?)?(\\d))` +
     "(?:,? (?:please|thanks|thank you))?[.!]?$",
   "i",
 );
 
-function readPick(text: string): number | null {
+function readPick(text: string): Pick<Reading, "pick" | "pickKind"> | null {
   const match = PICK.exec(text.replaceAll("’", "'").replace(/\s+/g, " "));
   if (!match) return null;
-  if (match[2]) return Number(match[2]);
+  const kind = new RegExp(`\\b${KINDS}`, "i").exec(text)?.[0].toLowerCase();
+  const pickKind = kind ? (kind === "flight" ? "flight" : "stay") : null;
+  if (match[2]) return { pick: Number(match[2]), pickKind };
   const word = match[1]!.toLowerCase();
   // Options are sorted by price.
-  return word === "cheapest" ? 1 : ORDINALS.indexOf(word) + 1;
+  return { pick: word === "cheapest" ? 1 : ORDINALS.indexOf(word) + 1, pickKind };
 }
 
 function toNumber(text: string): number | undefined {
