@@ -17,3 +17,12 @@ export function mayStatePrice(text: string): boolean {
     (text.match(/\b[A-Z]{3}\b/g) ?? []).some((code) => CURRENCY_CODES.has(code))
   );
 }
+
+/** Whether an amount is given in a currency other than the euro. Exchange rates are never guessed. */
+export function namesOtherCurrency(text: string): boolean {
+  return (
+    /[^\P{Sc}€]/u.test(text) ||
+    /\b(dollars?|bucks?|pounds?|quid|pence|francs?|yen|yuan|rupees?|reais|crowns?|zlotys?)\b/i.test(text) ||
+    (text.match(/\b[a-z]{3}\b/gi) ?? []).some((code) => code.toUpperCase() !== "EUR" && CURRENCY_CODES.has(code.toUpperCase()))
+  );
+}

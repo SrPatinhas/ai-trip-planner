@@ -12,6 +12,8 @@ export interface Reading {
   changes: DetailChanges;
   /** The number of the option the user picked from the list on screen, starting at 1. */
   pick: number | null;
+  /** What the user called the option, if they said "flight" or a kind of stay. */
+  pickKind?: "flight" | "stay" | null;
   /** A request to watch the price, if the message has one. */
   watch: WatchRequest | null;
   /** A reply to something the user asked, if anything. */
@@ -53,6 +55,7 @@ const readingSchema = z.object({
   }),
   pick: z.number().int().nullable(),
   watch: watchRequestSchema.nullable(),
+  pickKind: z.enum(["flight", "stay"]).nullish(),
   answer: z.string().nullable(),
 });
 
@@ -86,6 +89,9 @@ export class LlmAssistant implements Assistant {
   }
 }
 
+/** True at every step of a trip, also before there is anything to book. */
+const APPROVAL_RULE =
+  "I can't book or cancel anything from the chat. You approve each item and its price on the screen first.";
 const BOOKING_CLAIM = /\b(booked|reserved|purchased|paid|cancell?ed)\b/i;
 
 /**
@@ -95,6 +101,6 @@ const BOOKING_CLAIM = /\b(booked|reserved|purchased|paid|cancell?ed)\b/i;
 export function safeAnswer(answer: string | null): string | null {
   if (!answer?.trim()) return null;
   if (mayStatePrice(answer)) return "I'd rather not guess at numbers. I only quote prices from a real search.";
-  if (BOOKING_CLAIM.test(answer)) return "The Booking section on the screen shows what is booked.";
+  if (BOOKING_CLAIM.test(answer)) return APPROVAL_RULE;
   return answer.trim();
 }

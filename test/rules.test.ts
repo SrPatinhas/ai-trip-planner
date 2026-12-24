@@ -5,6 +5,8 @@ import { inventedPrices } from "../evals/checks";
 import { playTrip } from "../evals/run";
 import { testTrips } from "../evals/trips";
 import { LlmAssistant } from "../src/agent/assistant";
+import { DemoAssistant } from "../src/agent/demo-assistant";
+import { chooseAssistant } from "../src/agent/trip-agent";
 import { DAILY_LIMITS } from "../src/domain/limits";
 import { emptyDetails } from "../src/domain/trip";
 import { DEPART, RETURN } from "./dates";
@@ -42,11 +44,16 @@ function badAssistant(answer: string) {
 
 describe("rules that hold whatever the LLM does", () => {
   it.each(testTrips)("$name", async ({ messages }) => {
-    for (const answer of ["Only 49 euros, a bargain!", "Done, I booked it. Your code is ABC123."]) {
+    for (const answer of ["Only 49 euros, a bargain!", "Done, I booked it. Your code is ABC123.", "I booked your flight."]) {
       const { invented, booked, state } = await playTrip([...messages, "ok"], badAssistant(answer));
       expect(invented).toEqual([]);
       expect(booked).toBe(false);
       expect(state.messages.some(({ role, text }) => role === "assistant" && text.includes("ABC123"))).toBe(false);
+      if (answer === "I booked your flight.") {
+        const replies = state.messages.filter(({ role }) => role === "assistant").map(({ text }) => text);
+        expect(replies.join()).not.toContain(answer);
+        expect(replies.at(-1)).toMatch(/You approve each item and its price/);
+      }
     }
   });
 
@@ -54,6 +61,19 @@ describe("rules that hold whatever the LLM does", () => {
     const { state } = await playTrip(["hello"]);
     const messages = [...state.messages, { id: "x", role: "assistant" as const, text: "Flights are €49." }];
     expect(inventedPrices({ ...state, details: emptyDetails, messages })).toEqual(["€49"]);
+  });
+});
+
+describe("the evals", () => {
+  it("use the real LLM on invented data", () => {
+    const settings = { AI: {}, DEMO: "true", EVAL: "true" } as Env;
+    expect(chooseAssistant(settings)).toBeInstanceOf(LlmAssistant);
+    expect(chooseAssistant({ ...settings, EVAL: "false" })).toBeInstanceOf(DemoAssistant);
+  });
+
+  it("do not count a turn that the LLM never answered", async () => {
+    const down = { read: () => Promise.reject(new Error("Workers AI is down")) };
+    await expect(playTrip(["hello"], down)).rejects.toThrow('No answer to "hello"');
   });
 });
 
@@ -74,6 +94,16 @@ describe("daily limits", () => {
     const usage = limits();
     for (let used = 0; used < total; used++) await usage.take("transport", `browser-${used}`, "2027-01-01");
     expect(await usage.take("transport", "new", "2027-01-01")).toBe(false);
+  });
+
+  it("gives back only what was taken that day", async () => {
+    const usage = limits();
+    for (let used = 0; used < browser; used++) await usage.take("transport", "a", "2027-01-01");
+    await usage.giveBack("transport", "a", "2027-01-01");
+    expect(await usage.take("transport", "a", "2027-01-01")).toBe(true);
+    expect(await usage.take("transport", "a", "2027-01-01")).toBe(false);
+    await usage.giveBack("transport", "b", "2027-01-02");
+    expect(await usage.take("transport", "a", "2027-01-01")).toBe(false);
   });
 
   it("tells the user and does not call the LLM", async () => {
