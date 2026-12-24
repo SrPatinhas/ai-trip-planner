@@ -399,9 +399,8 @@ export class TripAgent extends Agent<Env, TripState> {
       await this.deleteBookingRuns();
       await this.usage.forget(this.name);
     } catch (error) {
-      console.error("Could not delete the whole trip yet", error);
       await this.schedule(Math.min(60 * attempt, 3600), "deleteEverything", attempt + 1, { idempotent: true });
-      return;
+      throw error;
     }
     await this.ctx.storage.deleteAll();
     await this.ctx.storage.sync();
