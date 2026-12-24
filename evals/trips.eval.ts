@@ -1,4 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { env } from "cloudflare:workers";
+import { beforeAll, describe, expect, it } from "vitest";
+import { LlmAssistant } from "../src/agent/assistant";
+import { chooseAssistant } from "../src/agent/trip-agent";
 import { playTrip } from "./run";
 import { testTrips } from "./trips";
 
@@ -9,6 +12,9 @@ const matches = (actual: unknown, expected: unknown): boolean =>
     : actual === expected;
 
 describe("test trips with the real LLM", () => {
+  // Without this, a wrong setting would measure the demo's pattern matcher.
+  beforeAll(() => expect(chooseAssistant(env)).toBeInstanceOf(LlmAssistant));
+
   it.each(testTrips)("$name", async ({ messages, expected }) => {
     const { state, invented, booked } = await playTrip(messages);
     expect(invented, "prices that no search returned").toEqual([]);

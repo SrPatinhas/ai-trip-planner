@@ -18,6 +18,8 @@ export default defineConfig((ctx) => ({
     env: {
       AI: !withoutAccounts(ctx.mode) && bindings.ai(),
       DEMO: bindings.text(usesFakes(ctx.mode) ? "true" : "false"),
+      // Invented data, but the real LLM.
+      EVAL: bindings.text(ctx.mode === "eval" ? "true" : "false"),
       DUFFEL_ACCESS_TOKEN: !usesFakes(ctx.mode) && bindings.secret(),
       LITEAPI_KEY: !usesFakes(ctx.mode) && bindings.secret(),
       SERPAPI_API_KEY: !usesFakes(ctx.mode) && bindings.secret(),

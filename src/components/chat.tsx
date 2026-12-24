@@ -4,16 +4,25 @@ import { type ChatMessage, MAX_MESSAGE_LENGTH } from "../agent/state";
 interface ChatProps {
   messages: ChatMessage[];
   busy: boolean;
+  /** Names the list that the user is choosing from. A choice only counts for that list. */
+  listId: string | null;
   /** Resolves to false when the message could not be sent. */
-  onSend: (text: string) => Promise<boolean>;
+  onSend: (text: string, listId: string | null) => Promise<boolean>;
   /** The voice controls, shown above the message box. */
   children?: ReactNode;
 }
 
-export function Chat({ messages, busy, onSend, children }: ChatProps) {
+interface Message {
+  text: string;
+  listId: string | null;
+}
+
+export function Chat({ messages, busy, listId, onSend, children }: ChatProps) {
   const [draft, setDraft] = useState("");
   /** Messages that failed while the user was already typing the next one. */
-  const [failed, setFailed] = useState<string[]>([]);
+  const [failed, setFailed] = useState<Message[]>([]);
+  /** A failed message that went back to the message box. */
+  const returned = useRef<Message>(undefined);
   const latestDraft = useRef(draft);
   latestDraft.current = draft;
   const list = useRef<HTMLOListElement>(null);
@@ -28,16 +37,18 @@ export function Chat({ messages, busy, onSend, children }: ChatProps) {
     const text = draft.trim();
     if (!text || busy) return;
     setDraft("");
-    await send(text);
+    await send(returned.current?.text === text ? returned.current : { text, listId });
   }
 
-  async function send(text: string) {
-    if (await onSend(text)) return;
-    if (latestDraft.current) setFailed((others) => [...others, text]);
-    else setDraft(text);
+  async function send(message: Message) {
+    returned.current = undefined;
+    if (await onSend(message.text, message.listId)) return;
+    if (latestDraft.current) return setFailed((others) => [...others, message]);
+    returned.current = message;
+    setDraft(message.text);
   }
 
-  const dismiss = (index: number) => setFailed((all) => all.filter((_text, at) => at !== index));
+  const dismiss = (index: number) => setFailed((all) => all.filter((_message, at) => at !== index));
 
   return (
     <section className="chat" aria-label="Chat">
@@ -52,10 +63,10 @@ export function Chat({ messages, busy, onSend, children }: ChatProps) {
         ))}
         {busy && <li className="assistant pending">Working on it…</li>}
       </ol>
-      {failed.map((text, index) => (
+      {failed.map((message, index) => (
         <div key={index} className="failed" role="group" aria-label="Message not sent">
           <p>
-            <strong>Not sent:</strong> {text}
+            <strong>Not sent:</strong> {message.text}
           </p>
           <button
             type="button"
@@ -63,7 +74,7 @@ export function Chat({ messages, busy, onSend, children }: ChatProps) {
             disabled={busy}
             onClick={() => {
               dismiss(index);
-              void send(text);
+              void send(message);
             }}
           >
             Try again

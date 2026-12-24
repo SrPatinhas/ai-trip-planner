@@ -49,6 +49,17 @@ export class UsageLimits extends DurableObject<Env> {
     return true;
   }
 
+  /** Returns one unit that was taken on that day for something that never happened. */
+  giveBack(what: Limited, browserId: string, day: string): void {
+    this.ctx.storage.sql.exec(
+      "UPDATE usage SET count = count - 1 WHERE day = ? AND what = ? AND who IN (?, ?) AND count > 0",
+      day,
+      what,
+      browserId,
+      EVERYONE,
+    );
+  }
+
   /** Deletes what is kept for one browser. The totals for everyone stay. */
   forget(browserId: string): void {
     this.ctx.storage.sql.exec("DELETE FROM usage WHERE who = ?", browserId);

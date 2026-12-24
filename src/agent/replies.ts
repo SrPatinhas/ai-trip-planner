@@ -18,8 +18,11 @@ export function describeStay({ name, price, rating, room, refundable }: StayOffe
   return [...parts, refundable ? "refundable" : "not refundable"].filter(Boolean).join(", ");
 }
 
-export function describeSummary({ totals, left }: TripSummary): string {
+export const SEARCH_AGAIN = "Search for flights again to get a current one.";
+
+export function describeSummary({ totals, left, expired }: TripSummary): string {
   const total = totals.map(formatMoney).join(" plus ");
+  if (expired) return `Your trip came to ${total}, but the flight's price has expired. ${SEARCH_AGAIN}`;
   if (left === null) return `Your trip comes to ${total}.`;
   if (left < 0) return `Your trip comes to ${total}, which is ${formatEuros(-left)} over your budget.`;
   return `Your trip comes to ${total}, with ${formatEuros(left)} left from your budget.`;

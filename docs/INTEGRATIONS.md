@@ -73,7 +73,7 @@ Finds airport transport options. It uses the same `AI` binding, so it needs no v
 4. Add a payment method if asked, then select **Top-up credits**. Cloudflare adds a 5% fee.
 5. Leave automatic top-up off, so spending cannot go past what you loaded.
 
-The search text includes where the user leaves for the airport from. The form asks for an area, not a full address.
+The search text includes where the user leaves for the airport from. The app asks for an area or station, and refuses text that looks like a street address with a number or a postcode. A search stops after 15 seconds, or when the user clears the trip.
 
 The default search provider, Ceramic, costs $0.25 per 1,000 searches. Local development uses the same credits.
 

@@ -29,7 +29,8 @@ export function DeletedTrip({ confirmed, leftover, onRetry, onStartOver }: Delet
         {late && (
           <>
             <p className="error" role="alert">
-              The server hasn't confirmed that this trip is deleted.
+              The server hasn't confirmed that this trip is deleted. It keeps trying, also when you
+              close this page.
             </p>
             <button
               type="button"

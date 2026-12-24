@@ -18,7 +18,7 @@ npx cf login
 npm run eval
 ```
 
-This plays the same trips with the real LLM, against invented flights and stays. It checks the same rules, and that each trip's details were read correctly. A failure names the fields that were misread. Run it after changing `src/agent/prompts.ts` or the model.
+This plays the same trips with the real LLM, against invented flights and stays. It checks the same rules, and that each trip's details were read correctly. A failure names the fields that were misread. Before the first trip, it checks that the real LLM is in use and not the demo's pattern matcher. A message that the LLM never answered fails the trip, even if nothing else went wrong. Run it after changing `src/agent/prompts.ts` or the model.
 
 It uses your Workers AI allowance: about 25 short LLM calls.
 
@@ -42,5 +42,7 @@ Set in `src/domain/limits.ts`. They reset at 00:00 UTC.
 | Voice calls, five minutes each | 3 | 10 |
 
 At most five price watches run at once.
+
+A booking run that surely never started is not counted. If that is not certain, it is.
 
 A new browser ID gets new limits, so the totals for everyone are what protects the accounts. Each IP address can also open at most 30 connections a minute.
