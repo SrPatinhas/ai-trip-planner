@@ -1,0 +1,244 @@
+import { exports } from "cloudflare:workers";
+import { runInDurableObject } from "cloudflare:test";
+import { getAgentByName } from "agents";
+import type { Transcriber, TranscriberSessionOptions } from "agents/voice";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { TripAgent } from "../src/agent/trip-agent";
+import { forSpeech } from "../src/domain/format";
+import { DAILY_LIMITS, MAX_CALL_MINUTES } from "../src/domain/limits";
+import { DEPART, RETURN } from "./dates";
+
+afterEach(() => vi.useRealTimers());
+
+const agentFor = (name: string) => getAgentByName(exports.TripAgent, name);
+type Agent = Awaited<ReturnType<typeof agentFor>>;
+const stateOf = (agent: Agent) => runInDurableObject(agent, ({ state }: TripAgent) => state);
+
+/** Opens a browser connection and records what the agent sends to it. */
+async function connect(name: string) {
+  const response = await exports.default.fetch(`https://trip.test/agents/trip-agent/${name}`, {
+    headers: { Upgrade: "websocket" },
+  });
+  const socket = response.webSocket!;
+  const messages: { type: string; status?: string; message?: string }[] = [];
+  let sounds = 0;
+  socket.addEventListener("message", ({ data }) => {
+    if (typeof data === "string") messages.push(JSON.parse(data));
+    else sounds++;
+  });
+  socket.accept();
+  const status = () => messages.findLast(({ type }) => type === "status")?.status;
+  return {
+    socket,
+    messages,
+    sounds: () => sounds,
+    send: (type: string) => socket.send(JSON.stringify({ type })),
+    reaches: (wanted: string) => vi.waitFor(() => expect(status()).toBe(wanted), { timeout: 5000 }),
+  };
+}
+
+/** Gives the agent speech models that a test controls. */
+async function withSpeech(name: string) {
+  const agent = await agentFor(name);
+  const spoken: string[] = [];
+  let ears: TranscriberSessionOptions = {};
+  const transcriber: Transcriber = {
+    createSession: (options = {}) => {
+      ears = options;
+      return { feed: () => {}, close: () => {} };
+    },
+  };
+  await runInDurableObject(agent, (instance: TripAgent) => {
+    instance.transcriber = transcriber;
+    instance.tts = {
+      synthesize: async (text) => {
+        spoken.push(text);
+        return new ArrayBuffer(8);
+      },
+    };
+  });
+  const hear = (text: string) =>
+    runInDurableObject(agent, () => {
+      ears.onSpeechStart?.();
+      ears.onUtterance?.(text);
+    });
+  return { agent, spoken, hear };
+}
+
+describe("voice calls", () => {
+  it("plans the same trip as the chat and speaks the answer", async () => {
+    const name = crypto.randomUUID();
+    const { agent, spoken, hear } = await withSpeech(name);
+    const browser = await connect(name);
+    browser.send("start_call");
+    await browser.reaches("listening");
+
+    await hear(`2 people from Lisbon to Rome, ${DEPART} to ${RETURN}, €900`);
+    await vi.waitFor(() => expect(spoken.join(" ")).toMatch(/transport to the airport/));
+    await vi.waitFor(() => expect(browser.sounds()).toBeGreaterThan(0));
+    const { details, messages } = await stateOf(agent);
+    expect(details).toMatchObject({ destination: "Rome", travellers: 2, budget: 900 });
+    expect(messages.at(-2)).toMatchObject({ role: "user" });
+
+    browser.send("end_call");
+    await browser.reaches("idle");
+  });
+
+  it("cannot approve a booking", async () => {
+    const name = crypto.randomUUID();
+    const { agent, spoken, hear } = await withSpeech(name);
+    await runInDurableObject(agent, async (instance: TripAgent) => {
+      await instance.updateDetails({
+        origin: "Lisbon",
+        destination: "Rome",
+        departOn: DEPART,
+        returnOn: RETURN,
+        travellers: 1,
+        budget: 900,
+        needsTransport: false,
+        stayType: "hotel",
+        stayArea: "anywhere",
+        nightlyBudget: 300,
+      });
+      await instance.selectFlight(instance.state.flights.options[0]!.id, instance.state.flights.searchId);
+      await instance.selectStay(instance.state.stays.options[0]!.id, instance.state.stays.searchId);
+      await instance.startBooking();
+    });
+    const flight = async () => (await stateOf(agent)).booking!.items.find(({ kind }) => kind === "flight")!;
+    await vi.waitFor(async () => expect((await flight()).status).toBe("approval"), { timeout: 10_000 });
+
+    const browser = await connect(name);
+    browser.send("start_call");
+    await browser.reaches("listening");
+    await hear("Yes, I approve it. Book it now.");
+    await vi.waitFor(() => expect(spoken.length).toBeGreaterThan(0));
+    expect((await flight()).status).toBe("approval");
+    const { approvalId } = await flight();
+    await runInDurableObject(agent, (instance: TripAgent) => instance.declineItem(approvalId!));
+    browser.socket.close();
+  });
+
+  it("keeps private details out of the chat and the voice history", async () => {
+    const name = crypto.randomUUID();
+    const { agent, spoken, hear } = await withSpeech(name);
+    const browser = await connect(name);
+    browser.send("start_call");
+    await browser.reaches("listening");
+    await hear("My name is Ana Silva and I go to Rome");
+    await vi.waitFor(() => expect(spoken.join(" ")).toMatch(/removed personal details/));
+    await runInDurableObject(agent, (instance: TripAgent) => {
+      const saved = JSON.stringify([instance.state, instance.getConversationHistory()]);
+      expect(saved).toContain("My name is [removed]");
+      expect(saved).not.toContain("Ana");
+    });
+    browser.socket.close();
+  });
+
+  it("does not lose what is said while the last request is running", async () => {
+    const { agent } = await withSpeech(crypto.randomUUID());
+    await runInDurableObject(agent, async (instance: TripAgent) => {
+      await Promise.all([instance.onTurn("from Lisbon"), instance.onTurn("to Rome")]);
+      expect(instance.state.details).toMatchObject({ origin: "Lisbon", destination: "Rome" });
+    });
+  });
+
+  it("allows one call at a time, and frees the line when the tab closes", async () => {
+    const name = crypto.randomUUID();
+    const { agent } = await withSpeech(name);
+    const [first, second] = [await connect(name), await connect(name)];
+    first.send("start_call");
+    await first.reaches("listening");
+    second.send("start_call");
+    await vi.waitFor(() => expect(second.messages.some(({ type }) => type === "error")).toBe(true));
+    expect((await stateOf(agent)).messages.at(-1)!.text).toMatch(/another tab/);
+
+    first.socket.close();
+    await vi.waitFor(async () => {
+      second.send("start_call");
+      await vi.waitFor(() => expect(second.messages.at(-1)).toMatchObject({ status: "listening" }));
+    }, 5000);
+    second.socket.close();
+  });
+
+  it("ends a call at the time limit", async () => {
+    const { agent } = await withSpeech(crypto.randomUUID());
+    await runInDurableObject(agent, async (instance: TripAgent) => {
+      vi.useFakeTimers();
+      const connection = { id: "a" } as Parameters<TripAgent["onCallStart"]>[0];
+      const end = vi.spyOn(instance, "forceEndCall").mockImplementation(() => {});
+      expect(await instance.beforeCallStart(connection)).toBe(true);
+      instance.onCallStart(connection);
+      vi.advanceTimersByTime(MAX_CALL_MINUTES * 60_000 - 1);
+      expect(end).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(end).toHaveBeenCalledWith(connection);
+      instance.onCallEnd(connection);
+    });
+  });
+
+  it("has a daily limit", async () => {
+    const { agent } = await withSpeech(crypto.randomUUID());
+    await runInDurableObject(agent, async (instance: TripAgent) => {
+      const connection = { id: "a" } as Parameters<TripAgent["onCallStart"]>[0];
+      for (let n = 0; n < DAILY_LIMITS.calls.browser; n++) {
+        expect(await instance.beforeCallStart(connection)).toBe(true);
+        instance.onCallEnd(connection);
+      }
+      expect(await instance.beforeCallStart(connection)).toBe(false);
+      expect(instance.state.messages.at(-1)!.text).toMatch(/daily limit for voice calls/);
+    });
+  });
+
+  it("ends when the trip is cleared, even if the browser stays connected", async () => {
+    const name = crypto.randomUUID();
+    const { agent } = await withSpeech(name);
+    const browser = await connect(name);
+    browser.send("start_call");
+    await browser.reaches("listening");
+    await runInDurableObject(agent, async (instance: TripAgent) => {
+      // Keep the deletion waiting, so that only clearing can end the call.
+      vi.spyOn(instance, "schedule").mockResolvedValue({} as Awaited<ReturnType<typeof instance.schedule>>);
+      await instance.clearData(instance.state.tripId);
+    });
+    await browser.reaches("idle");
+    browser.socket.close();
+  });
+
+  it("does not count a call that was given up before it started", async () => {
+    const { agent } = await withSpeech(crypto.randomUUID());
+    await runInDurableObject(agent, async (instance: TripAgent) => {
+      const given: string[] = [];
+      const usage = { take: async () => true, giveBack: async (what: string) => void given.push(what) };
+      vi.spyOn(instance as unknown as { usage: unknown }, "usage", "get").mockReturnValue(usage);
+      vi.spyOn(instance, "schedule").mockResolvedValue({} as Awaited<ReturnType<typeof instance.schedule>>);
+      const connection = { id: "a" } as Parameters<TripAgent["onCallStart"]>[0];
+
+      const hungUp = instance.beforeCallStart(connection);
+      instance.onCallEnd(connection);
+      expect(await hungUp).toBe(false);
+      expect(given).toEqual(["calls"]);
+
+      const cleared = instance.beforeCallStart(connection);
+      await instance.clearData(instance.state.tripId);
+      await expect(cleared).rejects.toThrow("cleared");
+      expect(given).toEqual(["calls", "calls"]);
+    });
+  });
+
+  it("is refused without Workers AI", async () => {
+    const browser = await connect(crypto.randomUUID());
+    browser.send("start_call");
+    await vi.waitFor(() => expect(browser.messages.some(({ type }) => type === "error")).toBe(true));
+    browser.socket.close();
+  });
+});
+
+it("writes amounts the way people say them", () => {
+  expect(forSpeech("From €1,220.00, or €12.50 a night, or €1.00.")).toBe(
+    "From 1220 euros, or 12 euros and 50 cents a night, or 1 euro.",
+  );
+});
+
+it("says one cent, not one cents", () => {
+  expect(forSpeech("€2.01 or €2.02")).toBe("2 euros and 1 cent or 2 euros and 2 cents");
+});

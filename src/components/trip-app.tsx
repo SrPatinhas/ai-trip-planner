@@ -6,15 +6,18 @@ import { CLEAR_PROBLEMS, unresolved } from "../domain/booking";
 import { PARTY_PROBLEMS } from "../domain/travellers";
 import { hasStayWishes, missingForFlights } from "../domain/trip";
 import { type BrowserId, clearBrowserData, getBrowserId } from "../lib/browser-id";
+import { subscribeToPush, unsubscribeFromPush } from "../lib/notifications";
 import { BookingPanel } from "./booking-panel";
 import { Chat } from "./chat";
 import { ClearData } from "./clear-data";
 import { DeletedTrip } from "./deleted-trip";
 import { DetailsForm } from "./details-form";
 import { FlightOptions } from "./flight-options";
+import { PriceWatchCard } from "./price-watch";
 import { StayOptions } from "./stay-options";
 import { Summary } from "./summary";
 import { TransportLinks } from "./transport-links";
+import { VoiceCall } from "./voice-call";
 
 /** Messages from the agent that help the user. Anything else is shown as a connection problem. */
 const REFUSALS = new Set<string>([...Object.values(PARTY_PROBLEMS), ...Object.values(CLEAR_PROBLEMS)]);
@@ -53,6 +56,22 @@ export function TripApp() {
     void getBrowserId().then(setBrowserId);
   }, []);
 
+  useEffect(() => {
+    if (!online || !browserId) return;
+    const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
+    agent.stub.setTimeZone(timeZone, browserId.saved).catch(console.error);
+  }, [agent, online, browserId]);
+
+  /** Turns notifications on and returns what to tell the user. */
+  async function enableNotifications(): Promise<string> {
+    const key = await agent.stub.getPushKey();
+    if (!key) return "Notifications aren't set up here. Price drops still appear in the chat.";
+    const subscription = await subscribeToPush(key, browserId!.id);
+    if (!subscription) return "Your browser is blocking notifications for this site.";
+    await agent.stub.savePushSubscription(subscription);
+    return "Notifications are on for this browser.";
+  }
+
   /** Runs an action on the agent and shows a message if it fails. */
   async function run(action: () => Promise<unknown>): Promise<boolean> {
     setError(undefined);
@@ -89,13 +108,13 @@ export function TripApp() {
 
   /** Deletes this browser's copy, then opens a new trip. */
   async function startOver() {
-    try {
-      await clearBrowserData(browserId!.id);
-      location.reload();
-    } catch (cause) {
-      console.error(cause);
-      setLeftover(true);
-    }
+    const { id } = browserId!;
+    // One that fails must not keep the other from being cleaned up.
+    const results = await Promise.allSettled([unsubscribeFromPush(id), clearBrowserData(id)]);
+    const failures = results.filter(({ status }) => status === "rejected");
+    if (failures.length === 0) return location.reload();
+    console.error("Could not clean up this browser", failures);
+    setLeftover(true);
   }
 
   if (!browserId || !trip) return <p className="loading">Connecting to your trip…</p>;
@@ -142,7 +161,15 @@ export function TripApp() {
         busy={trip.busy}
         listId={list && trip[list].searchId}
         onSend={send}
-      />
+      >
+        {trip.demo ? (
+          <p className="voice">
+            <small>Voice calls need Workers AI, so they are off in demo mode.</small>
+          </p>
+        ) : (
+          <VoiceCall browserId={browserId.id} />
+        )}
+      </Chat>
       <div className="trip">
         <DetailsForm
           details={trip.details}
@@ -157,6 +184,14 @@ export function TripApp() {
           waiting={missingForFlights(trip.details) === null}
           onSelect={(id) => run(() => agent.stub.selectFlight(id, trip.flights.searchId))}
           onSearch={() => run(() => agent.stub.searchAgain("flights"))}
+        />
+        <PriceWatchCard
+          trip={trip}
+          saved={browserId.saved}
+          onStart={(request) => run(() => agent.stub.startWatch(request))}
+          onCheck={() => run(() => agent.stub.checkPriceNow())}
+          onStop={() => run(() => agent.stub.stopWatch())}
+          onNotify={enableNotifications}
         />
         <TransportLinks transport={trip.transport} />
         <StayOptions

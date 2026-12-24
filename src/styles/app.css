@@ -117,6 +117,9 @@ button.quiet { border-color: var(--line); background: transparent; color: var(--
 .failed p { flex: 1 1 100%; overflow-wrap: anywhere; }
 .cleared { display: grid; gap: 1rem; justify-items: start; }
 .hint { padding: 0 0.75rem 0.75rem; color: var(--muted); }
+.voice { display: grid; gap: 0.5rem; padding: 0.75rem; }
+.voice .actions { align-items: center; }
+.interim { color: var(--muted); font-style: italic; }
 .composer { display: flex; gap: 0.5rem; padding: 0.75rem; border-top: 1px solid var(--line); }
 
 .trip { display: grid; gap: 1rem; justify-items: start; }

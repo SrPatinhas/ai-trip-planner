@@ -1,5 +1,12 @@
 import { Agent, callable, type Connection } from "agents";
 import {
+  type Transcriber,
+  type TTSProvider,
+  withVoice,
+  WorkersAIFluxSTT,
+  WorkersAITTS,
+} from "agents/voice";
+import {
   type Approval,
   type BookingItem,
   type BookResult,
@@ -9,8 +16,8 @@ import {
   unresolved,
 } from "../domain/booking";
 import { bestFlights } from "../domain/flights";
-import { formatDate, formatEuros, formatMoney, plural } from "../domain/format";
-import { type Limited, limitMessage } from "../domain/limits";
+import { formatDate, formatEuros, formatMoney, forSpeech, plural } from "../domain/format";
+import { type Limited, limitMessage, MAX_CALL_MINUTES, MAX_WATCHES } from "../domain/limits";
 import { removePrivateDetails } from "../domain/private-details";
 import { type Money, samePrice } from "../domain/money";
 import { bestStays, type StayQuery } from "../domain/stays";
@@ -29,9 +36,23 @@ import {
   withoutInventedPrices,
 } from "../domain/trip";
 import { type Party, readParty } from "../domain/travellers";
+import {
+  isTimeZone,
+  MAX_HISTORY,
+  nextCheck,
+  localDate,
+  NOT_REPORTED,
+  NOT_SAVED,
+  type PriceWatch,
+  readDrop,
+  type WatchRequest,
+  watchRequestSchema,
+} from "../domain/watch";
 import { bookingProvider } from "../providers/booking";
 import { messageFor, ProviderError } from "../providers/errors";
 import { flightProvider } from "../providers/flights";
+import { priceProvider } from "../providers/prices";
+import { canPush, type Notice, sendPush, subscriptionSchema } from "../providers/push";
 import { stayProvider } from "../providers/stays";
 import { transportProvider } from "../providers/transport";
 import type { BookingParams } from "../workflows/booking";
@@ -75,6 +96,26 @@ const newItem = {
   problem: null,
 } as const;
 
+/**
+ * How long to wait before asking Cloudflare about a booking that a restart cut
+ * off, in seconds. A request that was on its way gets time to arrive.
+ */
+const BOOKING_CHECK_DELAY = 30;
+const BOOKING_CHECK_RETRY = 300;
+
+const PUSH_KEY = "push-subscription";
+/** How long to wait after each failed notification. */
+const PUSH_RETRY_MINUTES = [5, 30, 120, 360, 960];
+
+/** A price drop that the user should be told about. */
+interface PriceDrop {
+  watchId: string;
+  dropId: string;
+  price: number;
+  notice: Notice;
+  attempt: number;
+}
+
 const UNKNOWN_RESULT =
   "It may have been booked, so I won't try again. Check it in the provider's dashboard.";
 
@@ -88,8 +129,10 @@ export function chooseAssistant({ AI, DEMO, EVAL }: Env): Assistant {
   return { read: () => Promise.reject(new Error("The AI binding is missing")) };
 }
 
+const VoiceAgent = withVoice(Agent, { maxMessageCount: MAX_MESSAGES });
+
 /** One agent per browser. It owns the trip and is the only writer of its state. */
-export class TripAgent extends Agent<Env, TripState> {
+export class TripAgent extends VoiceAgent<Env, TripState> {
   override initialState: TripState = {
     ...initialTripState,
     tripId: crypto.randomUUID(),
@@ -100,16 +143,31 @@ export class TripAgent extends Agent<Env, TripState> {
   /** Stops searches that are still running when the trip is cleared. */
   private readonly searches = new AbortController();
 
+  override transcriber: Transcriber | undefined = this.env.AI && new WorkersAIFluxSTT(this.env.AI);
+  override tts: TTSProvider | undefined = this.env.AI && new WorkersAITTS(this.env.AI);
+
+  /** The connection that is on a call, and the timer that ends it. */
+  private call: { connection: Connection; timer?: ReturnType<typeof setTimeout> } | null = null;
+  /** The action in progress. It never rejects. */
+  private current: Promise<void> = Promise.resolve();
+
   /** What stopped the last action, or null. The user only gets a general message, so the evals look here. */
   lastFailure: unknown = null;
+
+  /** Every price of the latest stay search, also of stays over the budget. Only the evals look here. */
+  foundStayPrices: Money[] = [];
 
   /** Browsers can read the state but not write it. Every change goes through a method. */
   override validateStateChange(_next: TripState, source: Connection | "server"): void {
     if (source !== "server") throw new Error("The trip can only be changed by the agent");
   }
 
-  /** Fills in fields that an older version did not have, and drops work that a restart cut off. */
-  override onStart(): void {
+  /**
+   * Fills in fields that an older version did not have, and drops work that a
+   * restart cut off. What needs another service is repaired from an alarm, so
+   * that the trip opens even when that service is down.
+   */
+  override async onStart(): Promise<void> {
     const saved: TripState = { ...this.initialState, ...this.state };
     const resume = <Option>(choice: Choice<Option>) =>
       choice.status === "searching" ? noChoice : choice;
@@ -124,6 +182,40 @@ export class TripAgent extends Agent<Env, TripState> {
         stays: resume(saved.stays),
       }),
     );
+    const { booking, watch } = this.state;
+    if (booking?.running && !this.getWorkflow(booking.id)) {
+      await this.schedule(BOOKING_CHECK_DELAY, "repairBooking", booking.id, { idempotent: true });
+    }
+    if (watch && (await this.lostSchedule(watch))) {
+      await this.schedule(0, "repairWatch", watch.id, { idempotent: true });
+    }
+  }
+
+  /** Ends a booking that was saved but never reached Cloudflare, so that the user can start it again. */
+  async repairBooking(bookingId: string): Promise<void> {
+    const { booking } = this.state;
+    if (booking?.id !== bookingId || !booking.running) return;
+    try {
+      const { status } = await (await this.env.BOOKING.get(bookingId)).status();
+      // A run that goes on reports its own progress.
+      if (["complete", "errored", "terminated"].includes(status)) this.finishBooking(bookingId);
+    } catch (error) {
+      if (error instanceof Error && isMissing(error)) return this.finishBooking(bookingId);
+      console.error("Could not check whether the booking exists", error);
+      await this.schedule(BOOKING_CHECK_RETRY, "repairBooking", bookingId);
+    }
+  }
+
+  /** Plans the next check of a watch that a restart left without one. */
+  async repairWatch(watchId: string): Promise<void> {
+    const { watch } = this.state;
+    if (watch?.id === watchId && (await this.lostSchedule(watch))) await this.scheduleCheck(watch, 0);
+  }
+
+  /** Whether a watch still runs, but nothing will check it. */
+  private async lostSchedule({ nextCheckAt, scheduleId }: PriceWatch): Promise<boolean> {
+    if (!nextCheckAt) return false;
+    return !scheduleId || !(await this.getScheduleById(scheduleId));
   }
 
   /**
@@ -137,13 +229,15 @@ export class TripAgent extends Agent<Env, TripState> {
     if (!typed || typed.length > MAX_MESSAGE_LENGTH) throw new Error("Invalid message");
     this.assertReady();
     if (!(await this.mayUse("messages"))) return limitMessage("messages");
+    // Another message can start during that check, because speech does not wait for the chat.
+    while (this.state.busy) await this.current;
 
     await this.work(async () => {
       // From here on, only the cleaned message is stored and sent to the LLM.
       const { text: message, removed } = removePrivateDetails(typed, this.today());
       const history = this.state.messages;
       this.say("user", message);
-      const { changes, pick, pickKind, answer } = await this.assistant.read(message, {
+      const { changes, pick, pickKind, watch, answer } = await this.assistant.read(message, {
         today: this.today(),
         details: this.state.details,
         asked: this.asked(),
@@ -152,10 +246,77 @@ export class TripAgent extends Agent<Env, TripState> {
       });
       const checked = withoutInventedPrices(changes, message);
       const problems = [...checked.problems, ...this.applyDetails(checked.changes)];
+      if (watch) {
+        const reply = await this.setWatch(watch);
+        return this.say("assistant", removed ? `${PRIVATE} ${reply}` : reply);
+      }
       const picked = pick === null ? null : this.pickOption(pick, pickKind, seen);
       await this.continueTrip([removed ? PRIVATE : null, answer, ...problems, picked]);
     });
     return null;
+  }
+
+  /** Allows one call at a time, within the daily limits. */
+  override async beforeCallStart(connection: Connection): Promise<boolean> {
+    if (this.state.cleared || !this.transcriber || !this.tts) return false;
+    if (this.call) {
+      this.say("assistant", "A call is already open in another tab.");
+      return false;
+    }
+    const call = { connection };
+    this.call = call;
+    const day = this.today();
+    const allowed = await this.mayUse("calls");
+    if (this.call !== call) {
+      // The user hung up before the speech models were used, so this was no call.
+      if (allowed) await this.usage.giveBack("calls", this.name, day);
+      return false;
+    }
+    if (allowed) return true;
+    this.say("assistant", limitMessage("calls"));
+    return false;
+  }
+
+  /** The voice library keeps its own copy of what is said, so clean that one too. */
+  override saveMessage(role: "user" | "assistant", text: string): void {
+    if (this.state.cleared) return;
+    super.saveMessage(role, removePrivateDetails(text, this.today()).text);
+  }
+
+  override onCallStart(connection: Connection): void {
+    if (this.call?.connection.id !== connection.id) return;
+    this.call.timer = setTimeout(() => {
+      this.say("assistant", `Calls end after ${MAX_CALL_MINUTES} minutes. You can go on in the chat.`);
+      this.forceEndCall(connection);
+    }, MAX_CALL_MINUTES * 60_000);
+  }
+
+  override onCallEnd(connection: Connection): void {
+    if (this.call?.connection.id !== connection.id) return;
+    clearTimeout(this.call.timer);
+    this.call = null;
+  }
+
+  /** A closed tab does not trigger `onCallEnd`. */
+  override onClose(connection: Connection, code: number, reason: string, wasClean: boolean) {
+    this.onCallEnd(connection);
+    return super.onClose(connection, code, reason, wasClean);
+  }
+
+  /**
+   * Treats speech exactly like a typed message, so a call can do no more than
+   * the chat: approvals still need a tap on the screen.
+   */
+  override async onTurn(transcript: string): Promise<string> {
+    const list = openList(this.state);
+    const seen = list && this.state[list].searchId;
+    // Someone who interrupts speaks while the last request may still be running.
+    while (this.state.busy) await this.current;
+    const refusal = await this.sendMessage(transcript.slice(0, MAX_MESSAGE_LENGTH), seen);
+    if (refusal) return forSpeech(refusal);
+    const { messages } = this.state;
+    const replies = messages.slice(messages.findLastIndex(({ role }) => role === "user") + 1);
+    return forSpeech(replies.map(({ text }) => text).join(" "));
   }
 
   /** Saves changes made in the trip details form. */
@@ -368,6 +529,66 @@ export class TripAgent extends Agent<Env, TripState> {
   }
 
   /**
+   * Remembers the browser's time zone, so "8:00" means 8:00 for the user, and
+   * whether the browser saved its ID. Without that ID nobody can stop a watch,
+   * so none starts before the browser says that it did.
+   */
+  @callable()
+  async setTimeZone(timeZone: string, saved?: boolean): Promise<void> {
+    if (isTimeZone(timeZone) && timeZone !== this.state.timeZone) this.update({ timeZone });
+    if (typeof saved !== "boolean") return;
+    if (this.state.temporary !== !saved) this.update({ temporary: !saved });
+    const { watch } = this.state;
+    if (saved || !watch) return;
+    await this.endWatch(watch);
+    if (this.state.watch?.id === watch.id) this.update({ watch: null });
+  }
+
+  /** Watches the price of the trip's flights. It replaces an earlier watch. */
+  @callable()
+  async startWatch(request: WatchRequest): Promise<void> {
+    await this.work(async () => this.say("assistant", await this.setWatch(request)));
+  }
+
+  @callable()
+  async checkPriceNow(): Promise<void> {
+    await this.work(() => this.recordPrice(this.state.watch?.id, "manual"));
+  }
+
+  @callable()
+  async stopWatch(): Promise<void> {
+    await this.work(async () => {
+      await this.endWatch();
+      this.update({ watch: null });
+      this.say("assistant", "I stopped watching the price.");
+    });
+  }
+
+  /** The key that a browser needs to accept notifications, or null when they are not set up. */
+  @callable()
+  getPushKey(): string | null {
+    return canPush(this.env) ? this.env.VAPID_PUBLIC_KEY! : null;
+  }
+
+  /** Stored apart from the trip, because anyone who has it can send notifications to this browser. */
+  @callable()
+  async savePushSubscription(input: unknown): Promise<void> {
+    const parsed = subscriptionSchema.safeParse(input);
+    if (!parsed.success) throw new Error("Invalid push subscription");
+    if (this.state.cleared) throw new Error("This trip was cleared");
+    await this.ctx.storage.put(PUSH_KEY, parsed.data);
+  }
+
+  /** Runs on schedule, also when no browser is open. `watchId` names the watch that it was planned for. */
+  async checkPrice(watchId = this.state.watch?.id): Promise<void> {
+    const { watch } = this.state;
+    if (!watch || watch.id !== watchId) return;
+    // Set up the next check first, so that a failed one does not end the watch.
+    await this.scheduleCheck(watch, watch.every === "week" ? 7 : 1);
+    await this.recordPrice(watchId);
+  }
+
+  /**
    * Closes the trip for good and starts deleting it. The browser waits for
    * TRIP_DELETED before it says that the trip is gone. Calling this again
    * repeats a deletion that failed. A repeat that arrives after the deletion
@@ -387,6 +608,8 @@ export class TripAgent extends Agent<Env, TripState> {
     // Close the trip before anything else, so that no approval can slip in while the rest stops.
     this.setState({ ...this.initialState, tripId, cleared: true });
     this.searches.abort();
+    // Nobody listens to a trip that is closed, also when a browser keeps its connection open.
+    if (this.call) this.forceEndCall(this.call.connection);
     await this.schedule(0, "deleteEverything", undefined, { idempotent: true });
   }
 
@@ -407,6 +630,144 @@ export class TripAgent extends Agent<Env, TripState> {
     this.broadcast(JSON.stringify({ type: TRIP_DELETED }));
     // Nothing is stored now. This closes the connections and stops the empty agent.
     await this.destroy();
+  }
+
+  private async setWatch(input: WatchRequest): Promise<string> {
+    const parsed = watchRequestSchema.safeParse(input);
+    if (!parsed.success) return "I need a price above zero and a time, such as 08:00.";
+    const { details, flights, timeZone, temporary } = this.state;
+    if (temporary) return NOT_SAVED;
+    const flight = selected(flights) ?? flights.options[0];
+    if (!flight || !hasBasics(details)) return "Tell me the trip first, so I know which flights to watch.";
+    if (temporary === null) return NOT_REPORTED;
+
+    await this.endWatch();
+    const id = crypto.randomUUID();
+    if (!(await this.usage.reserveWatch(this.name, details.departOn, undefined, id))) {
+      this.update({ watch: null });
+      return `This demo watches at most ${MAX_WATCHES} trips at a time, and all places are taken.`;
+    }
+    if (this.state.cleared) {
+      // Clearing the trip could not free a place that was taken a moment later.
+      await this.usage.releaseWatch(this.name);
+      throw new Error("This trip was cleared");
+    }
+    const { from, to } = flight.outbound;
+    const { departOn, returnOn } = details;
+    const watch: PriceWatch = {
+      ...parsed.data,
+      id,
+      from,
+      to,
+      departOn,
+      returnOn,
+      timeZone,
+      scheduleId: null,
+      nextCheckAt: nextCheck(new Date(), parsed.data.time, timeZone).toISOString(),
+      history: [],
+      typical: null,
+      notifiedAt: null,
+      dropId: null,
+      problem: null,
+    };
+    this.update({ watch });
+    try {
+      await this.scheduleCheck(watch, 0);
+    } catch (error) {
+      console.error("Could not plan the first price check", error);
+      await this.endWatch(watch);
+      if (this.state.watch?.id === id) this.update({ watch: null });
+      return "I couldn't set up the price checks, so I'm not watching the price. Try again in a moment.";
+    }
+    return `I'll check flights from ${from} to ${to} every ${watch.every} at ${watch.time} and tell you when they cost ${formatEuros(watch.target)} or less for one traveller.`;
+  }
+
+  /** Plans the check that comes at least `days` after today, or ends the watch when the trip has started by then. */
+  private async scheduleCheck(watch: PriceWatch, days: number): Promise<void> {
+    const next = nextCheck(new Date(), watch.time, watch.timeZone, days);
+    if (watch.scheduleId) await this.cancelSchedule(watch.scheduleId);
+    if (localDate(next, watch.timeZone) >= watch.departOn) {
+      await this.usage.releaseWatch(this.name, watch.id);
+      return this.updateWatch(watch.id, { scheduleId: null, nextCheckAt: null });
+    }
+    const { id } = await this.schedule(next, "checkPrice", watch.id);
+    if (this.state.watch?.id === watch.id) {
+      this.updateWatch(watch.id, { scheduleId: id, nextCheckAt: next.toISOString() });
+    } else {
+      // The watch was stopped or replaced in the meantime, and nothing else knows this schedule.
+      await this.cancelSchedule(id);
+    }
+  }
+
+  private async endWatch(watch = this.state.watch): Promise<void> {
+    if (!watch) return;
+    if (watch.scheduleId) await this.cancelSchedule(watch.scheduleId);
+    await this.usage.releaseWatch(this.name, watch.id);
+  }
+
+  private async recordPrice(watchId: string | undefined, kind: "manual" | "scheduled" = "scheduled"): Promise<void> {
+    /** The watch as it is now, unless it was stopped or replaced. */
+    const current = () => (this.state.watch?.id === watchId ? this.state.watch : null);
+    const asked = current();
+    if (!asked) return;
+    try {
+      if (kind === "manual" && !(await this.mayUse("manualPrices"))) {
+        throw new ProviderError(limitMessage("manualPrices"));
+      }
+      if (!(await this.mayUse("prices"))) throw new ProviderError(limitMessage("prices"));
+      const { price, typical } = await priceProvider(this.env).lowest({
+        ...asked,
+        checks: asked.history.length,
+      });
+      // Another check of this watch can finish first, so decide on what is known now. Nothing waits from here on.
+      const watch = current();
+      if (!watch) return;
+      const { notify, notifiedAt, dropId } = readDrop(watch, price.amount);
+      const history = [...watch.history, { at: new Date().toISOString(), price }].slice(-MAX_HISTORY);
+      this.updateWatch(watch.id, { history, typical, notifiedAt, dropId, problem: null });
+      if (notify && dropId) {
+        const body = `${watch.from} to ${watch.to} now costs ${formatMoney(price)} for one traveller, ${formatDate(watch.departOn)} to ${formatDate(watch.returnOn)}.`;
+        this.say("assistant", `Price drop: ${body}`);
+        const notice = { title: "Flight price drop", body };
+        await this.sendNotice({ watchId: watch.id, dropId, price: price.amount, notice, attempt: 1 });
+      }
+    } catch (error) {
+      if (!(error instanceof ProviderError)) console.error("Price check failed", error);
+      const problem = messageFor(error, "The last price check didn't work. I'll try again next time.");
+      this.updateWatch(asked.id, { problem });
+    }
+  }
+
+  /**
+   * Sends one notification, and plans another attempt when the push service
+   * fails. It stops when a later drop was reported, or when the latest check
+   * found another price.
+   */
+  async sendNotice(drop: PriceDrop): Promise<void> {
+    const { watch } = this.state;
+    if (watch?.id !== drop.watchId || watch.dropId !== drop.dropId) return;
+    if (watch.history.at(-1)?.price.amount !== drop.price) return;
+    const subscription = subscriptionSchema.safeParse(await this.ctx.storage.get(PUSH_KEY));
+    if (!subscription.success || !canPush(this.env)) return;
+    try {
+      const { endpoint } = subscription.data;
+      if ((await sendPush(subscription.data, drop.notice, this.env)) === "sent") return;
+      // The browser can have a new address by now, which must stay.
+      const latest = subscriptionSchema.safeParse(await this.ctx.storage.get(PUSH_KEY));
+      if (!latest.success) return;
+      if (latest.data.endpoint === endpoint) await this.ctx.storage.delete(PUSH_KEY);
+      else await this.schedule(0, "sendNotice", drop);
+    } catch (error) {
+      // The price is already saved and shown in the chat, so the check itself worked.
+      console.error("Could not send a notification", error);
+      const wait = PUSH_RETRY_MINUTES[drop.attempt - 1];
+      if (wait) await this.schedule(wait * 60, "sendNotice", { ...drop, attempt: drop.attempt + 1 });
+    }
+  }
+
+  private updateWatch(id: string, changes: Partial<PriceWatch>): void {
+    const { watch } = this.state;
+    if (watch?.id === id) this.update({ watch: { ...watch, ...changes } });
   }
 
   /** Stops the booking workflows of this trip and deletes the traveller details that they keep. */
@@ -474,6 +835,11 @@ export class TripAgent extends Agent<Env, TripState> {
     this.assertReady();
     this.update({ busy: true });
     this.lastFailure = null;
+    this.current = this.finish(action);
+    await this.current;
+  }
+
+  private async finish(action: () => Promise<void>): Promise<void> {
     try {
       await action();
     } catch (error) {
@@ -570,7 +936,9 @@ export class TripAgent extends Agent<Env, TripState> {
 
   private findStays(query: StayQuery): Promise<void> {
     return this.search("stays", "The stay search didn't answer.", async () => {
-      const { options, cheapest } = bestStays(await stayProvider(this.env).search(query, this.searches.signal), query);
+      const offers = await stayProvider(this.env).search(query, this.searches.signal);
+      this.foundStayPrices = offers.flatMap(({ price, payAtStay }) => (payAtStay ? [price, payAtStay] : [price]));
+      const { options, cheapest } = bestStays(offers, query);
       if (options.length) return options;
       throw new ProviderError(
         cheapest
@@ -663,15 +1031,19 @@ export class TripAgent extends Agent<Env, TripState> {
     return `${"airline" in option ? option.airline : option.name} is in your trip.`;
   }
 
-  private get usage() {
-    return this.ctx.exports.UsageLimits.getByName("all-visitors");
+  private async mayUse(what: Limited): Promise<boolean> {
+    const day = this.today();
+    const allowed = await this.usage.take(what, this.name);
+    if (this.state.cleared) {
+      // Nothing more leaves the agent, so what was just taken is free for others.
+      if (allowed) await this.usage.giveBack(what, this.name, day);
+      throw new Error("This trip was cleared");
+    }
+    return allowed;
   }
 
-  private async mayUse(what: Limited): Promise<boolean> {
-    const allowed = await this.usage.take(what, this.name);
-    // Nothing more leaves the agent once the trip is cleared.
-    if (this.state.cleared) throw new Error("This trip was cleared");
-    return allowed;
+  private get usage() {
+    return this.ctx.exports.UsageLimits.getByName("all-visitors");
   }
 
   private today(): string {

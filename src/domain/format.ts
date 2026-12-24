@@ -18,3 +18,10 @@ export const formatDuration = (minutes: number): string =>
   `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
 export const plural = (count: number, one: string, many = `${one}s`): string =>
   `${count} ${count === 1 ? one : many}`;
+
+/** Writes amounts the way people say them, because speech models stumble over "€220.00". */
+export const forSpeech = (text: string): string =>
+  text.replace(/€(\d[\d,]*)(?:\.(\d{2}))?/g, (_match, euros: string, cents?: string) => {
+    const whole = `${euros.replaceAll(",", "")} ${euros === "1" ? "euro" : "euros"}`;
+    return cents && cents !== "00" ? `${whole} and ${Number(cents)} ${Number(cents) === 1 ? "cent" : "cents"}` : whole;
+  });

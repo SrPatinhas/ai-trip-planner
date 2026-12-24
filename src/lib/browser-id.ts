@@ -1,6 +1,7 @@
 const DATABASE = "trip-planner";
 const STORE = "browser";
 const KEY = "id";
+const PUSH_OWNER = "push-owner";
 
 export interface BrowserId {
   id: string;
@@ -61,6 +62,20 @@ export async function clearBrowserData(id: string): Promise<void> {
   }
   if (failures.length > 0) throw new AggregateError(failures, "Could not clear this browser");
 }
+
+/**
+ * Notes that a trip gets this browser's notifications. Returns false, and
+ * changes nothing, when this browser has left that trip, so that a request
+ * that is still running can't take them from the next one.
+ */
+export const claimPush = (id: string): Promise<boolean> =>
+  withStore(async (store) => {
+    if ((await settled<unknown>(store.get(KEY))) !== id) return false;
+    store.put(id, PUSH_OWNER);
+    return true;
+  });
+export const releasePush = (): Promise<void> => withStore(async (store) => void store.delete(PUSH_OWNER));
+export const getPushOwner = (): Promise<unknown> => withStore((store) => settled(store.get(PUSH_OWNER)));
 
 /** Runs an action in one write transaction and waits until its changes are saved. */
 async function withStore<Result>(
