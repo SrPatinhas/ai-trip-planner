@@ -107,14 +107,13 @@ export function TripApp() {
 
   /** Deletes this browser's copy, then opens a new trip. */
   async function startOver() {
-    try {
-      await unsubscribeFromPush(browserId!.id);
-      await clearBrowserData(browserId!.id);
-      location.reload();
-    } catch (cause) {
-      console.error(cause);
-      setLeftover(true);
-    }
+    const { id } = browserId!;
+    // One that fails must not keep the other from being cleaned up.
+    const results = await Promise.allSettled([unsubscribeFromPush(id), clearBrowserData(id)]);
+    const failures = results.filter(({ status }) => status === "rejected");
+    if (failures.length === 0) return location.reload();
+    console.error("Could not clean up this browser", failures);
+    setLeftover(true);
   }
 
   if (!browserId || !trip) return <p className="loading">Connecting to your trip…</p>;
