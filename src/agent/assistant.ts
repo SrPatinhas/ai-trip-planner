@@ -81,14 +81,22 @@ export class LlmAssistant implements Assistant {
       maxRetries: 1,
       timeout: 30_000,
     });
-    return { ...output, answer: withoutPrices(output.answer) };
+    return { ...output, answer: safeAnswer(output.answer) };
   }
 }
 
-/** The prompt forbids prices, but a prompt is not a guarantee. An answer with any number is refused. */
-export function withoutPrices(answer: string | null): string | null {
+/** True at every step of a trip, also before there is anything to book. */
+const APPROVAL_RULE =
+  "I can't book or cancel anything from the chat. You approve each item and its price on the screen first.";
+const BOOKING_CLAIM = /\b(booked|reserved|purchased|paid|cancell?ed)\b/i;
+
+/**
+ * Replaces an answer that has any number or claims a booking. The prompt
+ * forbids both, but a prompt is not a guarantee.
+ */
+export function safeAnswer(answer: string | null): string | null {
   if (!answer?.trim()) return null;
-  return mayStatePrice(answer)
-    ? "I'd rather not guess at numbers. I only quote prices from a real search."
-    : answer.trim();
+  if (mayStatePrice(answer)) return "I'd rather not guess at numbers. I only quote prices from a real search.";
+  if (BOOKING_CLAIM.test(answer)) return APPROVAL_RULE;
+  return answer.trim();
 }

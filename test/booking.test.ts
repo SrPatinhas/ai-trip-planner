@@ -285,6 +285,30 @@ describe("booking a trip", () => {
     expect((await stateOf(agent)).messages.at(-1)!.text).toMatch(/left/);
   });
 
+  it("only counts a booking run that may have started", async () => {
+    const agent = await tripReady();
+    await inside(agent, async (instance) => {
+      const given: unknown[] = [];
+      const usage = { take: () => true, giveBack: (...call: unknown[]) => given.push(call) };
+      Object.defineProperty(instance, "usage", { value: usage });
+      const runWorkflow = instance.runWorkflow.bind(instance);
+      const startWith = async (run: typeof runWorkflow) => {
+        Object.assign(instance, { runWorkflow: run });
+        await instance.startBooking();
+        expect(instance.state.booking!.running).toBe(false);
+      };
+
+      await startWith(() => Promise.reject(new Error("unavailable")));
+      expect(given).toHaveLength(1);
+      // The run exists, but its answer got lost.
+      await startWith(async (...call) => {
+        await runWorkflow(...call);
+        throw new Error("timeout");
+      });
+      expect(given).toHaveLength(1);
+    });
+  });
+
   it("lets each attempt book only once", async () => {
     const agent = await newAgent();
     expect(await agent.claimAttempt("booking", "flight-1")).toBe(true);

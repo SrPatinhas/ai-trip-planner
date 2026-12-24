@@ -78,8 +78,11 @@ const newItem = {
 const UNKNOWN_RESULT =
   "It may have been booked, so I won't try again. Check it in the provider's dashboard.";
 
-export function chooseAssistant({ AI, DEMO }: Env): Assistant {
-  if (DEMO === "true") return new DemoAssistant();
+/** Whether Cloudflare says that a workflow run does not exist. */
+const isMissing = ({ message }: { message: string }): boolean => /not.?found|not exist/i.test(message);
+
+export function chooseAssistant({ AI, DEMO, EVAL }: Env): Assistant {
+  if (DEMO === "true" && EVAL !== "true") return new DemoAssistant();
   if (AI) return LlmAssistant.onWorkersAI(AI);
   // Never answer with the demo's stand-in without saying so. The form still works.
   return { read: () => Promise.reject(new Error("The AI binding is missing")) };
@@ -96,6 +99,9 @@ export class TripAgent extends Agent<Env, TripState> {
   private readonly assistant: Assistant = chooseAssistant(this.env);
   /** Stops searches that are still running when the trip is cleared. */
   private readonly searches = new AbortController();
+
+  /** What stopped the last action, or null. The user only gets a general message, so the evals look here. */
+  lastFailure: unknown = null;
 
   /** Browsers can read the state but not write it. Every change goes through a method. */
   override validateStateChange(_next: TripState, source: Connection | "server"): void {
@@ -194,6 +200,8 @@ export class TripAgent extends Agent<Env, TripState> {
         { kind: "stay" as const, offer: stay },
       ].filter(({ kind }) => !isHeld(booking, kind));
       if (chosen.length === 0) throw new Error("Everything is booked");
+      const day = this.today();
+      if (!(await this.mayUse("bookings"))) return this.say("assistant", limitMessage("bookings"));
 
       const bookingId = crypto.randomUUID();
       const { items } = summarise({ flight, stay, budget: details.budget });
@@ -217,9 +225,25 @@ export class TripAgent extends Agent<Env, TripState> {
         });
       } catch (error) {
         this.finishBooking(bookingId);
+        if (await this.neverStarted(bookingId)) await this.usage.giveBack("bookings", this.name, day);
         throw error;
       }
     });
+  }
+
+  /**
+   * Whether a run that failed to start surely does not exist. Cloudflare can
+   * create it and still lose the answer, so this also stops it. Only a clear
+   * "not found" counts, because anything else may have used the service.
+   */
+  private async neverStarted(bookingId: string): Promise<boolean> {
+    try {
+      const { errors } = await this.env.BOOKING.deleteBatch([bookingId]);
+      return errors.length > 0 && errors.every(isMissing);
+    } catch (error) {
+      console.error("Could not check whether the booking started", error);
+      return false;
+    }
   }
 
   /**
@@ -394,7 +418,7 @@ export class TripAgent extends Agent<Env, TripState> {
       if (ids.length > 0) {
         const { errors } = await this.env.BOOKING.deleteBatch(ids);
         // Cloudflare may have deleted an old run already.
-        const failed = errors.filter(({ message }) => !/not.?found|not exist/i.test(message));
+        const failed = errors.filter((error) => !isMissing(error));
         if (failed.length > 0) throw new Error(`Could not delete ${failed.length} booking workflows`);
       }
       cursor = page.nextCursor ?? undefined;
@@ -449,9 +473,11 @@ export class TripAgent extends Agent<Env, TripState> {
   private async work(action: () => Promise<void>): Promise<void> {
     this.assertReady();
     this.update({ busy: true });
+    this.lastFailure = null;
     try {
       await action();
     } catch (error) {
+      this.lastFailure = error;
       if (this.state.cleared) return;
       console.error("An action failed", error);
       this.say("assistant", "Sorry, something went wrong just now. Please try that again.");
