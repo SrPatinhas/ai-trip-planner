@@ -40,6 +40,10 @@ export const watchRequestSchema = z.object({
 });
 export type WatchRequest = z.infer<typeof watchRequestSchema>;
 
+/** Why a browser that forgets its trip gets no watch: nobody could stop it. */
+export const NOT_SAVED =
+  "I can't watch prices here, because this browser isn't saving data. After a refresh, you couldn't stop the watch.";
+
 export const MAX_HISTORY = 60;
 
 export function isTimeZone(timeZone: unknown): timeZone is string {
@@ -57,23 +61,38 @@ export function readDrop(watch: PriceWatch, price: number): { notify: boolean; n
   return { notify, notifiedAt: notify ? price : watch.notifiedAt };
 }
 
+/** The date in a time zone, as YYYY-MM-DD. */
+export const localDate = (moment: Date, timeZone: string): string =>
+  new Date(moment.getTime() + offsetAt(moment.getTime(), timeZone)).toISOString().slice(0, 10);
+
 /** The first moment after `after` when it is `time` in `timeZone`, starting `days` after the local date. */
 export function nextCheck(after: Date, time: string, timeZone: string, days = 0): Date {
-  const localDate = new Date(after.getTime() + offsetAt(after.getTime(), timeZone));
-  localDate.setUTCHours(0, 0, 0, 0);
-  localDate.setUTCDate(localDate.getUTCDate() + days);
+  const date = new Date(`${localDate(after, timeZone)}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
   for (;;) {
-    const moment = toMoment(localDate.toISOString().slice(0, 10), time, timeZone);
-    if (moment > after) return moment;
-    localDate.setUTCDate(localDate.getUTCDate() + 1);
+    const moment = toMoments(date.toISOString().slice(0, 10), time, timeZone).find((found) => found > after);
+    if (moment) return moment;
+    date.setUTCDate(date.getUTCDate() + 1);
   }
 }
 
-/** Turns a local date and time into a moment. The offset is read twice because it can change with summer time. */
-function toMoment(date: string, time: string, timeZone: string): Date {
+const ONE_DAY = 24 * 3_600_000;
+
+/**
+ * Turns a local date and time into moments, earliest first. There are two when
+ * the clock goes back and shows the same time twice. When it goes forward and
+ * skips the time, the moment is as far after the change as the time was.
+ */
+function toMoments(date: string, time: string, timeZone: string): Date[] {
   const asUtc = Date.parse(`${date}T${time}:00Z`);
-  const guess = asUtc - offsetAt(asUtc, timeZone);
-  return new Date(asUtc - offsetAt(guess, timeZone));
+  // The offsets on both sides of a change, if there is one near this time.
+  const [before, after] = [offsetAt(asUtc - ONE_DAY, timeZone), offsetAt(asUtc + ONE_DAY, timeZone)];
+  const found = [...new Set([before, after])]
+    .map((offset) => ({ moment: asUtc - offset, offset }))
+    .filter(({ moment, offset }) => offsetAt(moment, timeZone) === offset)
+    .map(({ moment }) => moment)
+    .sort((a, b) => a - b);
+  return (found.length > 0 ? found : [asUtc - before]).map((moment) => new Date(moment));
 }
 
 /** How far the time zone is ahead of UTC at a moment, in milliseconds. */

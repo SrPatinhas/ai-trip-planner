@@ -11,7 +11,7 @@ What each service does, how to set it up and which variables it needs. Checked o
 | [Duffel](#3-duffel-flights) | Flight search and test bookings | `DUFFEL_ACCESS_TOKEN` | PR 3 | Free in test mode |
 | [LiteAPI](#4-liteapi-stays) | Stay search and test bookings | `LITEAPI_KEY` | PR 4 | Free in sandbox |
 | [SerpApi](#5-serpapi-live-flight-prices) | Live prices for price watches | `SERPAPI_API_KEY` | PR 7 | Free for 250 searches a month |
-| [Web Push](#6-browser-notifications) | Price drop notifications | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | PR 7 | Free, no account |
+| [Web Push](#6-browser-notifications) | Price drop notifications | `PUSH_NOTIFICATIONS`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | PR 7 | Free, no account |
 
 ## Without any account
 
@@ -177,14 +177,16 @@ Tells the user about a price drop when the tab is closed. There is no account to
 2. Copy them to `.env`, with a contact address for the push services:
 
    ```bash
+   PUSH_NOTIFICATIONS="true"
    VAPID_PUBLIC_KEY="..."
    VAPID_PRIVATE_KEY="..."
    VAPID_SUBJECT="mailto:you@example.com"
    ```
 
 3. Use the same keys on Cloudflare. If they change, everyone has to turn notifications on again.
+4. Deploy with `PUSH_NOTIFICATIONS` set to `true`, in `.env` or in the shell. It is a build setting, not a secret.
 
-Without these keys, price drops still appear in the chat. Demo mode can use the keys too, because they need no account.
+This step is optional. Without `PUSH_NOTIFICATIONS`, a deployment does not ask for the `VAPID_` secrets, and price drops still appear in the chat. If a notification cannot be sent, the app tries again for about a day, as long as the price is still news. Demo mode can use the keys too, because they need no account.
 
 Notifications need HTTPS or `localhost`. On iPhone and iPad, the site must first be added to the Home Screen.
 
@@ -195,5 +197,5 @@ Notifications need HTTPS or `localhost`. On iPhone and iPad, the site must first
 - [ ] `DUFFEL_ACCESS_TOKEN` set and checked
 - [ ] `LITEAPI_KEY` set and checked
 - [ ] `SERPAPI_API_KEY` set and checked
-- [ ] Three `VAPID_` variables set
+- [ ] Optional: `PUSH_NOTIFICATIONS` set to `true`, with the three `VAPID_` variables
 - [ ] The same variables added as secrets on Cloudflare

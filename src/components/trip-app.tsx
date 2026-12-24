@@ -56,16 +56,16 @@ export function TripApp() {
   }, []);
 
   useEffect(() => {
-    if (!online) return;
+    if (!online || !browserId) return;
     const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
-    agent.stub.setTimeZone(timeZone).catch(console.error);
-  }, [agent, online]);
+    agent.stub.setTimeZone(timeZone, browserId.saved).catch(console.error);
+  }, [agent, online, browserId]);
 
   /** Turns notifications on and returns what to tell the user. */
   async function enableNotifications(): Promise<string> {
     const key = await agent.stub.getPushKey();
     if (!key) return "Notifications aren't set up here. Price drops still appear in the chat.";
-    const subscription = await subscribeToPush(key);
+    const subscription = await subscribeToPush(key, browserId!.id);
     if (!subscription) return "Your browser is blocking notifications for this site.";
     await agent.stub.savePushSubscription(subscription);
     return "Notifications are on for this browser.";
@@ -102,13 +102,13 @@ export function TripApp() {
   }
 
   useEffect(() => {
-    if (deletion !== "confirmed" || !clearedHere.current) return;
-    void unsubscribeFromPush().catch(console.error).then(startOver);
+    if (deletion === "confirmed" && clearedHere.current) void startOver();
   }, [deletion]);
 
   /** Deletes this browser's copy, then opens a new trip. */
   async function startOver() {
     try {
+      await unsubscribeFromPush(browserId!.id);
       await clearBrowserData(browserId!.id);
       location.reload();
     } catch (cause) {
@@ -179,6 +179,7 @@ export function TripApp() {
         />
         <PriceWatchCard
           trip={trip}
+          saved={browserId.saved}
           onStart={(request) => run(() => agent.stub.startWatch(request))}
           onCheck={() => run(() => agent.stub.checkPriceNow())}
           onStop={() => run(() => agent.stub.stopWatch())}

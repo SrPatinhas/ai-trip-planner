@@ -10,7 +10,7 @@ self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   event.waitUntil(
     self.clients
-      .matchAll({ type: "window" })
+      .matchAll({ type: "window", includeUncontrolled: true })
       .then(([tab]) => (tab ? tab.focus() : self.clients.openWindow("/"))),
   );
 });

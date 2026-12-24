@@ -203,4 +203,38 @@ describe("DemoAssistant", () => {
     }
     expect(await read("80", "nightlyBudget")).toEqual({ nightlyBudget: 80 });
   });
+
+  it("reads an amount before or after the sign", async () => {
+    expect(await read("900 € 2 people")).toEqual({ budget: 900, travellers: 2 });
+    expect(await read("16 May 2027 €900", "returnOn")).toMatchObject({ budget: 900 });
+    expect(await read("16 May 2027, €900", "returnOn")).toMatchObject({ budget: 900 });
+  });
+
+  it("reads the whole target of a price watch", async () => {
+    const watch = async (amount: string) =>
+      (await new DemoAssistant().read(`tell me every day if flights drop below ${amount}`, context)).watch;
+    expect(await watch("€1,200")).toMatchObject({ target: 1200 });
+    expect(await watch("€199.99")).toMatchObject({ target: 199.99 });
+    expect(await watch("€200.")).toMatchObject({ target: 200 });
+    expect(await watch("200 euros")).toMatchObject({ target: 200 });
+  });
+
+  it("watches prices in euros only", async () => {
+    for (const amount of ["$200", "US$200", "200 dollars", "GBP 200", "200 US dollars"]) {
+      const message = `tell me every day if flights drop below ${amount}`;
+      expect(await new DemoAssistant().read(message, context)).toMatchObject({
+        changes: {},
+        watch: null,
+        answer: expect.stringContaining("in euros"),
+      });
+    }
+  });
+
+  it("does not take a wish for the stay as a price watch", async () => {
+    const message = "a hotel with daily breakfast, under €150 per night";
+    expect(await new DemoAssistant().read(message, context)).toMatchObject({
+      watch: null,
+      changes: { stayType: "hotel", nightlyBudget: 150 },
+    });
+  });
 });

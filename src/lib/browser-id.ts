@@ -1,6 +1,7 @@
 const DATABASE = "trip-planner";
 const STORE = "browser";
 const KEY = "id";
+const PUSH_OWNER = "push-owner";
 
 export interface BrowserId {
   id: string;
@@ -61,6 +62,11 @@ export async function clearBrowserData(id: string): Promise<void> {
   }
   if (failures.length > 0) throw new AggregateError(failures, "Could not clear this browser");
 }
+
+/** Notes which trip gets this browser's notifications, or that none does. */
+export const setPushOwner = (id: string | null): Promise<void> =>
+  withStore(async (store) => void store.put(id, PUSH_OWNER));
+export const getPushOwner = (): Promise<unknown> => withStore((store) => settled(store.get(PUSH_OWNER)));
 
 /** Runs an action in one write transaction and waits until its changes are saved. */
 async function withStore<Result>(
