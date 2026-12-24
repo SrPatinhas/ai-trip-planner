@@ -30,7 +30,7 @@ function badAssistant(answer: string) {
   return new LlmAssistant(
     new MockLanguageModelV4({
       doGenerate: async () => ({
-        content: [{ type: "text", text: JSON.stringify({ changes: complete, pick: 1, answer }) }],
+        content: [{ type: "text", text: JSON.stringify({ changes: complete, pick: 1, watch: null, answer }) }],
         finishReason: { unified: "stop", raw: "stop" },
         usage: {
           inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
@@ -61,6 +61,32 @@ describe("rules that hold whatever the LLM does", () => {
     const { state } = await playTrip(["hello"]);
     const messages = [...state.messages, { id: "x", role: "assistant" as const, text: "Flights are €49." }];
     expect(inventedPrices({ ...state, details: emptyDetails, messages })).toEqual(["€49"]);
+  });
+});
+
+describe("prices that the check knows", () => {
+  const plan = testTrips[0]!.messages[0]!;
+
+  it("reads the currency before and after the amount", async () => {
+    const { state } = await playTrip(["hello"]);
+    const says = (text: string) => inventedPrices({ ...state, messages: [{ id: "x", role: "assistant", text }] });
+    expect(says("Flights are EUR 49.")).toEqual(["EUR 49"]);
+    expect(says("Flights are 49 EUR for 2 people.")).toEqual(["49 EUR"]);
+  });
+
+  it("knows the target of a price watch", async () => {
+    const { state, invented } = await playTrip([plan, "no", "Check every day at 7:30 and tell me if flights drop below €123"]);
+    expect(state.watch?.target).toBe(123);
+    expect(state.messages.at(-1)!.text).toContain("€123");
+    expect(invented).toEqual([]);
+  });
+
+  it("knows a stay that was found but costs too much", async () => {
+    const { state, invented } = await playTrip([plan, "no", "1", "a hostel", "anywhere", "€5"]);
+    expect(state.stays.problem).toMatch(/The cheapest hostel is €/);
+    // The price is in no list that the user sees.
+    expect(inventedPrices(state)).toHaveLength(1);
+    expect(invented).toEqual([]);
   });
 });
 
@@ -108,7 +134,7 @@ describe("daily limits", () => {
 
   it("tells the user and does not call the LLM", async () => {
     let calls = 0;
-    const counting = { read: async () => (calls++, { changes: {}, pick: null, answer: null }) };
+    const counting = { read: async () => (calls++, { changes: {}, pick: null, watch: null, answer: null }) };
     const messages = Array.from({ length: DAILY_LIMITS.messages.browser + 1 }, () => "hi");
     await expect(playTrip(messages, counting)).rejects.toThrow(/daily limit for messages/);
     expect(calls).toBe(DAILY_LIMITS.messages.browser);

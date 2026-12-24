@@ -90,6 +90,7 @@ describe("collecting trip details", () => {
       const read = async (): Promise<Reading> => ({
         changes: { destination: "Rome from €49", travellers: 3 },
         pick: null,
+        watch: null,
         answer: null,
       });
       Object.assign(instance, { assistant: { read } });
@@ -180,7 +181,7 @@ describe("collecting trip details", () => {
       const cleared = instance.state;
       expect(cleared).toMatchObject({ cleared: true, busy: false, details: { destination: null } });
 
-      answer!({ changes: { destination: "Rome" }, pick: null, answer: null });
+      answer!({ changes: { destination: "Rome" }, pick: null, watch: null, answer: null });
       await pending;
       await expect(instance.updateDetails({ origin: "Porto" })).rejects.toThrow("This trip was cleared");
       await expect(instance.sendMessage("to Paris")).rejects.toThrow("This trip was cleared");
@@ -195,7 +196,7 @@ describe("collecting trip details", () => {
       const seen: string[] = [];
       const read = async (message: string) => {
         seen.push(message);
-        return { changes: { destination: "Rome from €49" }, pick: null, answer: null };
+        return { changes: { destination: "Rome from €49" }, pick: null, watch: null, answer: null };
       };
       Object.assign(instance, { assistant: { read } });
       await instance.sendMessage("My name is Ana Silva and I go to Rome, ana@example.com");

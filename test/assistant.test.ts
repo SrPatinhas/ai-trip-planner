@@ -30,10 +30,10 @@ function modelReturning(text: string) {
 describe("LlmAssistant", () => {
   it("returns the changes and tells the LLM what is known", async () => {
     const model = modelReturning(
-      JSON.stringify({ changes: { ...nothing, destination: "Rome" }, pick: null, answer: null }),
+      JSON.stringify({ changes: { ...nothing, destination: "Rome" }, pick: null, watch: null, answer: null }),
     );
     const reading = await new LlmAssistant(model).read("Rome please", context);
-    expect(reading).toEqual({ changes: { ...nothing, destination: "Rome" }, pick: null, answer: null });
+    expect(reading).toEqual({ changes: { ...nothing, destination: "Rome" }, pick: null, watch: null, answer: null });
 
     const prompt = JSON.stringify(model.doGenerateCalls[0]!.prompt);
     expect(prompt).toContain("Today is 2027-03-01");
@@ -82,7 +82,7 @@ describe("picking an option", () => {
   });
 
   it("numbers the options in the LLM's instructions", async () => {
-    const model = modelReturning(JSON.stringify({ changes: nothing, pick: 2, answer: null }));
+    const model = modelReturning(JSON.stringify({ changes: nothing, pick: 2, watch: null, answer: null }));
     const reading = await new LlmAssistant(model).read("the second", { ...context, options });
     expect(reading.pick).toBe(2);
     expect(JSON.stringify(model.doGenerateCalls[0]!.prompt)).toContain("2. Sample Airways, €120.00");
@@ -143,6 +143,11 @@ describe("DemoAssistant", () => {
     });
   });
 
+  it("does not read a year as the budget", async () => {
+    expect(await read("Lisbon to Rome, 12 to 16 May 2027, €900")).toMatchObject({ budget: 900 });
+    expect(await read("Lisbon to Rome, 12 to 16 May 2027, 900 €")).toMatchObject({ budget: 900 });
+  });
+
   it("does not take dates for a destination", async () => {
     const dates = { departOn: "2027-05-12", returnOn: "2027-05-16" };
     expect(await read("May 12 to May 16")).toEqual(dates);
@@ -197,5 +202,41 @@ describe("DemoAssistant", () => {
       expect((await read(answer, "nightlyBudget")).nightlyBudget).toBeUndefined();
     }
     expect(await read("80", "nightlyBudget")).toEqual({ nightlyBudget: 80 });
+  });
+
+  it("reads an amount before or after the sign", async () => {
+    expect(await read("900 € 2 people")).toEqual({ budget: 900, travellers: 2 });
+    expect(await read("16 May 2027 €900", "returnOn")).toMatchObject({ budget: 900 });
+    expect(await read("16 May 2027 € 900", "returnOn")).toMatchObject({ budget: 900 });
+    expect(await read("900 € 2 people", "budget")).toMatchObject({ budget: 900 });
+    expect(await read("16 May 2027, €900", "returnOn")).toMatchObject({ budget: 900 });
+  });
+
+  it("reads the whole target of a price watch", async () => {
+    const watch = async (amount: string) =>
+      (await new DemoAssistant().read(`tell me every day if flights drop below ${amount}`, context)).watch;
+    expect(await watch("€1,200")).toMatchObject({ target: 1200 });
+    expect(await watch("€199.99")).toMatchObject({ target: 199.99 });
+    expect(await watch("€200.")).toMatchObject({ target: 200 });
+    expect(await watch("200 euros")).toMatchObject({ target: 200 });
+  });
+
+  it("watches prices in euros only", async () => {
+    for (const amount of ["$200", "US$200", "200 dollars", "GBP 200", "200 US dollars"]) {
+      const message = `tell me every day if flights drop below ${amount}`;
+      expect(await new DemoAssistant().read(message, context)).toMatchObject({
+        changes: {},
+        watch: null,
+        answer: expect.stringContaining("in euros"),
+      });
+    }
+  });
+
+  it("does not take a wish for the stay as a price watch", async () => {
+    const message = "a hotel with daily breakfast, under €150 per night";
+    expect(await new DemoAssistant().read(message, context)).toMatchObject({
+      watch: null,
+      changes: { stayType: "hotel", nightlyBudget: 150 },
+    });
   });
 });

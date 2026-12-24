@@ -26,6 +26,12 @@ Fill "changes" with only what the latest message states or corrects. Use null fo
 
 Fill "pick" with the number of an option on screen, only if the latest message clearly chooses one. "The cheapest" and "the second one" count. Otherwise use null. Fill "pickKind" with "flight" or "stay" if they name what they choose, such as "the first hotel".
 
+Fill "watch" only if the latest message asks to check flight prices on a schedule. Otherwise use null.
+- target: the price in euros for one traveller to be told about.
+- every: "day" or "week". Use "day" if they don't say.
+- time: HH:MM in 24-hour time. Use "08:00" if they don't say.
+The target of a watch is not a budget. If it is in another currency than euros, use null and say that you only watch prices in euros.
+
 If the latest message asks a question or needs an answer, put one or two short sentences in "answer". Otherwise use null.
 - Do not use any numbers, in digits or in words.
 - Never state a price, a timetable or whether something is available. The screen shows those.

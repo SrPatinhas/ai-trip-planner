@@ -2,6 +2,7 @@ import { type Booking, isHeld } from "../domain/booking";
 import type { FlightOffer } from "../domain/flights";
 import type { StayOffer } from "../domain/stays";
 import type { TransportLink } from "../domain/transport";
+import type { PriceWatch } from "../domain/watch";
 import { emptyDetails, type TripDetails } from "../domain/trip";
 
 export interface ChatMessage {
@@ -44,6 +45,11 @@ export interface TripState {
   stays: Choice<StayOffer>;
   /** The latest booking run, or null before the first one. */
   booking: Booking | null;
+  watch: PriceWatch | null;
+  /** The browser's time zone, such as "Europe/Lisbon". */
+  timeZone: string;
+  /** True when the browser could not save its ID, so that a refresh loses this trip. Null until it says so. */
+  temporary: boolean | null;
 }
 
 /** The type of the message that tells browsers that nothing of the trip is left on the server. */
@@ -70,6 +76,9 @@ export const initialTripState: TripState = {
   transport: noChoice,
   stays: noChoice,
   booking: null,
+  watch: null,
+  timeZone: "UTC",
+  temporary: null,
 };
 
 export const selected = <Option extends { id: string }>(choice: Choice<Option>): Option | null =>

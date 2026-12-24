@@ -1,3 +1,5 @@
+import { existsSync, readFileSync } from "node:fs";
+import { parseEnv } from "node:util";
 import { bindings, defineConfig, exports } from "cf/config";
 import * as entrypoint from "./src/server.ts" with { type: "cf-worker" };
 
@@ -8,6 +10,13 @@ import * as entrypoint from "./src/server.ts" with { type: "cf-worker" };
  */
 const withoutAccounts = (mode: string | undefined) => mode === "demo" || mode === "test";
 const usesFakes = (mode: string | undefined) => withoutAccounts(mode) || mode === "eval";
+/**
+ * A declared secret is required to deploy, so the ones for notifications are
+ * only declared when `PUSH_NOTIFICATIONS` is "true", in the shell or in `.env`.
+ */
+const localEnv = existsSync(".env") ? parseEnv(readFileSync(".env", "utf8")) : {};
+const pushSetting = process.env.PUSH_NOTIFICATIONS ?? localEnv.PUSH_NOTIFICATIONS;
+const sendsPush = (mode: string | undefined) => mode !== "test" && pushSetting === "true";
 
 export default defineConfig((ctx) => ({
   worker: {
@@ -22,6 +31,11 @@ export default defineConfig((ctx) => ({
       EVAL: bindings.text(ctx.mode === "eval" ? "true" : "false"),
       DUFFEL_ACCESS_TOKEN: !usesFakes(ctx.mode) && bindings.secret(),
       LITEAPI_KEY: !usesFakes(ctx.mode) && bindings.secret(),
+      SERPAPI_API_KEY: !usesFakes(ctx.mode) && bindings.secret(),
+      // These need no account, so demo mode can send real notifications too.
+      VAPID_PUBLIC_KEY: sendsPush(ctx.mode) && bindings.secret(),
+      VAPID_PRIVATE_KEY: sendsPush(ctx.mode) && bindings.secret(),
+      VAPID_SUBJECT: sendsPush(ctx.mode) && bindings.secret(),
       BOOKING: bindings.workflow({
         name: "trip-booking",
         worker: "ai-trip-planner",
