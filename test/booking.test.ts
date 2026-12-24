@@ -259,7 +259,7 @@ describe("booking a trip", () => {
       const retries: unknown[] = [];
       Object.assign(instance, { schedule: async (...call: unknown[]) => retries.push(call) });
       await instance.clearData(instance.state.tripId);
-      await instance.deleteEverything();
+      await expect(instance.deleteEverything()).rejects.toThrow("unavailable");
       expect(said.join()).not.toContain("trip-deleted");
       expect(retries.at(-1)).toEqual([60, "deleteEverything", 2, { idempotent: true }]);
 
