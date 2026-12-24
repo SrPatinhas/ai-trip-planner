@@ -23,5 +23,5 @@ export const plural = (count: number, one: string, many = `${one}s`): string =>
 export const forSpeech = (text: string): string =>
   text.replace(/€(\d[\d,]*)(?:\.(\d{2}))?/g, (_match, euros: string, cents?: string) => {
     const whole = `${euros.replaceAll(",", "")} ${euros === "1" ? "euro" : "euros"}`;
-    return cents && cents !== "00" ? `${whole} and ${Number(cents)} cents` : whole;
+    return cents && cents !== "00" ? `${whole} and ${Number(cents)} ${Number(cents) === 1 ? "cent" : "cents"}` : whole;
   });

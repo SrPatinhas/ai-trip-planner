@@ -1,6 +1,5 @@
 import { namesOtherCurrency } from "../domain/amounts";
 import { ANYWHERE, type DetailChanges, STAY_TYPES } from "../domain/trip";
-import type { WatchRequest } from "../domain/watch";
 import type { Assistant, Reading, ReadingContext } from "./assistant";
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
@@ -21,7 +20,7 @@ const PLACE = "([\\p{L}][\\p{L}'. -]*?)(?=\\s+(?:to|from|on|in|for|with|leaving|
 export class DemoAssistant implements Assistant {
   async read(message: string, context: ReadingContext): Promise<Reading> {
     const watch = readWatch(message);
-    if (watch) return { changes: {}, pick: null, watch, answer: null };
+    if (watch) return { changes: {}, pick: null, ...watch };
 
     const changes: DetailChanges = {};
     // "12 to 16 May" becomes "12 May to 16 May".
@@ -92,16 +91,28 @@ const onlyChanges = (changes: DetailChanges): Reading => ({
   answer: null,
 });
 
+const ASKS_TO_WATCH = /\b(?:check|watch|monitor|track|tell|let me know|notify|alert|warn|drops?|falls?)\b/i;
+const FLIGHT_PRICE = /\b(?:flights?|fares?|tickets?|prices?|it)\b/i;
+const STAY = /\b(?:hotels?|apartments?|hostels?|stays?|rooms?|nights?|nightly)\b/i;
+/** The amount with the words around it, which can name a currency. */
+const TARGET = /\b(?:below|under)\s+\p{L}{0,3}\p{Sc}?\s?(\d[\d.,]*)(?:\s?\p{Sc}|(?:\s\p{L}+){1,2})?/iu;
+
 /** Understands "check every day at 8:00 and tell me if flights drop below €200". */
-function readWatch(text: string): WatchRequest | null {
+function readWatch(text: string): Pick<Reading, "watch" | "answer"> | null {
   const every = /\b(?:every|each) (day|week)\b|\b(daily|weekly)\b/i.exec(text);
-  const target = /\b(?:below|under) €?\s?(\d+)/i.exec(text);
-  if (!every || !target) return null;
+  const target = TARGET.exec(text);
+  if (!every || !target || !ASKS_TO_WATCH.test(text) || !FLIGHT_PRICE.test(text)) return null;
+  // "A hotel with weekly cleaning, tell me if it is under €150" is about the stay.
+  if (STAY.test(text) && !/\b(?:flights?|fares?)\b/i.test(text)) return null;
+  if (namesOtherCurrency(target[0])) return { watch: null, answer: "I can only watch prices in euros." };
   const time = /\bat (\d{1,2})(?::(\d{2}))?\b/i.exec(text);
   return {
-    target: Number(target[1]),
-    every: /week/i.test(every[0]) ? "week" : "day",
-    time: time ? `${time[1]!.padStart(2, "0")}:${time[2] ?? "00"}` : "08:00",
+    watch: {
+      target: toNumber(target[1]!)!,
+      every: /week/i.test(every[0]) ? "week" : "day",
+      time: time ? `${time[1]!.padStart(2, "0")}:${time[2] ?? "00"}` : "08:00",
+    },
+    answer: null,
   };
 }
 
@@ -112,7 +123,11 @@ function withoutTransferRoute(changes: DetailChanges, startsTransfer: boolean): 
   return startsTransfer || origin === undefined ? { ...rest, destination } : { ...rest, origin, destination };
 }
 
-const AMOUNT = /€\s?(\d[\d.,]*)|(\d+(?:[.,]\d+)*)\s?(?:€(?!\s?\d)|eur\b|euros?\b)/gi;
+/**
+ * An amount before or after the sign. In "2027 €900" the sign belongs to the
+ * number after it, and in "900 € 2 people" to the one before it.
+ */
+const AMOUNT = /€\s?(\d[\d.,]*)|(?!20[2-4]\d\s?€\s?\d)(\d+(?:[.,]\d+)*)\s?(?:€(?!\d)|eur\b|euros?\b)/gi;
 const QUALIFIER = /\b(?:(per night|\/ ?night|a night|each night|nightly)|in total|total|overall|altogether|in all|whole trip)\b/i;
 
 /** Reads each amount with the words next to it, such as "€900 in total and €120 per night". */

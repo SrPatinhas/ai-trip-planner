@@ -189,6 +189,42 @@ describe("voice calls", () => {
     });
   });
 
+  it("ends when the trip is cleared, even if the browser stays connected", async () => {
+    const name = crypto.randomUUID();
+    const { agent } = await withSpeech(name);
+    const browser = await connect(name);
+    browser.send("start_call");
+    await browser.reaches("listening");
+    await runInDurableObject(agent, async (instance: TripAgent) => {
+      // Keep the deletion waiting, so that only clearing can end the call.
+      vi.spyOn(instance, "schedule").mockResolvedValue({} as Awaited<ReturnType<typeof instance.schedule>>);
+      await instance.clearData(instance.state.tripId);
+    });
+    await browser.reaches("idle");
+    browser.socket.close();
+  });
+
+  it("does not count a call that was given up before it started", async () => {
+    const { agent } = await withSpeech(crypto.randomUUID());
+    await runInDurableObject(agent, async (instance: TripAgent) => {
+      const given: string[] = [];
+      const usage = { take: async () => true, giveBack: async (what: string) => void given.push(what) };
+      vi.spyOn(instance as unknown as { usage: unknown }, "usage", "get").mockReturnValue(usage);
+      vi.spyOn(instance, "schedule").mockResolvedValue({} as Awaited<ReturnType<typeof instance.schedule>>);
+      const connection = { id: "a" } as Parameters<TripAgent["onCallStart"]>[0];
+
+      const hungUp = instance.beforeCallStart(connection);
+      instance.onCallEnd(connection);
+      expect(await hungUp).toBe(false);
+      expect(given).toEqual(["calls"]);
+
+      const cleared = instance.beforeCallStart(connection);
+      await instance.clearData(instance.state.tripId);
+      await expect(cleared).rejects.toThrow("cleared");
+      expect(given).toEqual(["calls", "calls"]);
+    });
+  });
+
   it("is refused without Workers AI", async () => {
     const browser = await connect(crypto.randomUUID());
     browser.send("start_call");
@@ -201,4 +237,8 @@ it("writes amounts the way people say them", () => {
   expect(forSpeech("From €1,220.00, or €12.50 a night, or €1.00.")).toBe(
     "From 1220 euros, or 12 euros and 50 cents a night, or 1 euro.",
   );
+});
+
+it("says one cent, not one cents", () => {
+  expect(forSpeech("€2.01 or €2.02")).toBe("2 euros and 1 cent or 2 euros and 2 cents");
 });

@@ -40,6 +40,8 @@ import {
   isTimeZone,
   MAX_HISTORY,
   nextCheck,
+  localDate,
+  NOT_SAVED,
   type PriceWatch,
   readDrop,
   type WatchRequest,
@@ -94,6 +96,16 @@ const newItem = {
 } as const;
 
 const PUSH_KEY = "push-subscription";
+/** How long to wait after each failed notification. */
+const PUSH_RETRY_MINUTES = [5, 30, 120, 360, 960];
+
+/** A price drop that the user should be told about. */
+interface PriceDrop {
+  watchId: string;
+  price: number;
+  notice: Notice;
+  attempt: number;
+}
 
 const UNKNOWN_RESULT =
   "It may have been booked, so I won't try again. Check it in the provider's dashboard.";
@@ -126,7 +138,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
   override tts: TTSProvider | undefined = this.env.AI && new WorkersAITTS(this.env.AI);
 
   /** The connection that is on a call, and the timer that ends it. */
-  private call: { connectionId: string; timer?: ReturnType<typeof setTimeout> } | null = null;
+  private call: { connection: Connection; timer?: ReturnType<typeof setTimeout> } | null = null;
   /** The action in progress. It never rejects. */
   private current: Promise<void> = Promise.resolve();
 
@@ -201,8 +213,16 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       this.say("assistant", "A call is already open in another tab.");
       return false;
     }
-    this.call = { connectionId: connection.id };
-    if (await this.mayUse("calls")) return true;
+    const call = { connection };
+    this.call = call;
+    const day = this.today();
+    const allowed = await this.mayUse("calls");
+    if (this.call !== call) {
+      // The user hung up before the speech models were used, so this was no call.
+      if (allowed) await this.usage.giveBack("calls", this.name, day);
+      return false;
+    }
+    if (allowed) return true;
     this.say("assistant", limitMessage("calls"));
     return false;
   }
@@ -214,7 +234,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
   }
 
   override onCallStart(connection: Connection): void {
-    if (this.call?.connectionId !== connection.id) return;
+    if (this.call?.connection.id !== connection.id) return;
     this.call.timer = setTimeout(() => {
       this.say("assistant", `Calls end after ${MAX_CALL_MINUTES} minutes. You can go on in the chat.`);
       this.forceEndCall(connection);
@@ -222,7 +242,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
   }
 
   override onCallEnd(connection: Connection): void {
-    if (this.call?.connectionId !== connection.id) return;
+    if (this.call?.connection.id !== connection.id) return;
     clearTimeout(this.call.timer);
     this.call = null;
   }
@@ -458,10 +478,14 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     this.finishBooking(bookingId);
   }
 
-  /** Remembers the browser's time zone, so "8:00" means 8:00 for the user. */
+  /**
+   * Remembers the browser's time zone, so "8:00" means 8:00 for the user, and
+   * whether the browser saved its ID.
+   */
   @callable()
-  setTimeZone(timeZone: string): void {
+  setTimeZone(timeZone: string, saved = true): void {
     if (isTimeZone(timeZone) && timeZone !== this.state.timeZone) this.update({ timeZone });
+    if (this.state.temporary === saved) this.update({ temporary: !saved });
   }
 
   /** Watches the price of the trip's flights. It replaces an earlier watch. */
@@ -472,7 +496,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
 
   @callable()
   async checkPriceNow(): Promise<void> {
-    await this.work(() => this.recordPrice());
+    await this.work(() => this.recordPrice(this.state.watch?.id));
   }
 
   @callable()
@@ -499,13 +523,13 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     await this.ctx.storage.put(PUSH_KEY, parsed.data);
   }
 
-  /** Runs on schedule, also when no browser is open. */
-  async checkPrice(): Promise<void> {
+  /** Runs on schedule, also when no browser is open. `watchId` names the watch that it was planned for. */
+  async checkPrice(watchId = this.state.watch?.id): Promise<void> {
     const { watch } = this.state;
-    if (!watch) return;
+    if (!watch || watch.id !== watchId) return;
     // Set up the next check first, so that a failed one does not end the watch.
     await this.scheduleCheck(watch, watch.every === "week" ? 7 : 1);
-    await this.recordPrice();
+    await this.recordPrice(watchId);
   }
 
   /**
@@ -528,6 +552,8 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     // Close the trip before anything else, so that no approval can slip in while the rest stops.
     this.setState({ ...this.initialState, tripId, cleared: true });
     this.searches.abort();
+    // Nobody listens to a trip that is closed, also when a browser keeps its connection open.
+    if (this.call) this.forceEndCall(this.call.connection);
     await this.schedule(0, "deleteEverything", undefined, { idempotent: true });
   }
 
@@ -553,12 +579,14 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
   private async setWatch(input: WatchRequest): Promise<string> {
     const parsed = watchRequestSchema.safeParse(input);
     if (!parsed.success) return "I need a price above zero and a time, such as 08:00.";
-    const { details, flights, timeZone } = this.state;
+    const { details, flights, timeZone, temporary } = this.state;
+    if (temporary) return NOT_SAVED;
     const flight = selected(flights) ?? flights.options[0];
     if (!flight || !hasBasics(details)) return "Tell me the trip first, so I know which flights to watch.";
 
     await this.endWatch();
-    if (!(await this.usage.reserveWatch(this.name, details.departOn))) {
+    const id = crypto.randomUUID();
+    if (!(await this.usage.reserveWatch(this.name, details.departOn, undefined, id))) {
       this.update({ watch: null });
       return `This demo watches at most ${MAX_WATCHES} trips at a time, and all places are taken.`;
     }
@@ -571,7 +599,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     const { departOn, returnOn } = details;
     const watch: PriceWatch = {
       ...parsed.data,
-      id: crypto.randomUUID(),
+      id,
       from,
       to,
       departOn,
@@ -593,54 +621,77 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
   private async scheduleCheck(watch: PriceWatch, days: number): Promise<void> {
     const next = nextCheck(new Date(), watch.time, watch.timeZone, days);
     if (watch.scheduleId) await this.cancelSchedule(watch.scheduleId);
-    if (next.toISOString().slice(0, 10) >= watch.departOn) {
-      await this.usage.releaseWatch(this.name);
+    if (localDate(next, watch.timeZone) >= watch.departOn) {
+      await this.usage.releaseWatch(this.name, watch.id);
       return this.updateWatch(watch.id, { scheduleId: null, nextCheckAt: null });
     }
-    const { id } = await this.schedule(next, "checkPrice");
-    this.updateWatch(watch.id, { scheduleId: id, nextCheckAt: next.toISOString() });
+    const { id } = await this.schedule(next, "checkPrice", watch.id);
+    if (this.state.watch?.id === watch.id) {
+      this.updateWatch(watch.id, { scheduleId: id, nextCheckAt: next.toISOString() });
+    } else {
+      // The watch was stopped or replaced in the meantime, and nothing else knows this schedule.
+      await this.cancelSchedule(id);
+    }
   }
 
   private async endWatch(watch = this.state.watch): Promise<void> {
     if (!watch) return;
     if (watch.scheduleId) await this.cancelSchedule(watch.scheduleId);
-    await this.usage.releaseWatch(this.name);
+    await this.usage.releaseWatch(this.name, watch.id);
   }
 
-  private async recordPrice(): Promise<void> {
-    const { watch } = this.state;
-    if (!watch) return;
+  private async recordPrice(watchId: string | undefined): Promise<void> {
+    /** The watch as it is now, unless it was stopped or replaced. */
+    const current = () => (this.state.watch?.id === watchId ? this.state.watch : null);
+    const asked = current();
+    if (!asked) return;
     try {
       if (!(await this.mayUse("prices"))) throw new ProviderError(limitMessage("prices"));
       const { price, typical } = await priceProvider(this.env).lowest({
-        ...watch,
-        checks: watch.history.length,
+        ...asked,
+        checks: asked.history.length,
       });
+      // Another check of this watch can finish first, so decide on what is known now. Nothing waits from here on.
+      const watch = current();
+      if (!watch) return;
       const { notify, notifiedAt } = readDrop(watch, price.amount);
       const history = [...watch.history, { at: new Date().toISOString(), price }].slice(-MAX_HISTORY);
       this.updateWatch(watch.id, { history, typical, notifiedAt, problem: null });
-      // The user may have stopped the watch in the meantime.
-      if (notify && this.state.watch?.id === watch.id) {
+      if (notify) {
         const body = `${watch.from} to ${watch.to} now costs ${formatMoney(price)} for one traveller, ${formatDate(watch.departOn)} to ${formatDate(watch.returnOn)}.`;
         this.say("assistant", `Price drop: ${body}`);
-        await this.notify({ title: "Flight price drop", body });
+        const notice = { title: "Flight price drop", body };
+        await this.sendNotice({ watchId: watch.id, price: price.amount, notice, attempt: 1 });
       }
     } catch (error) {
       if (!(error instanceof ProviderError)) console.error("Price check failed", error);
       const problem = messageFor(error, "The last price check didn't work. I'll try again next time.");
-      this.updateWatch(watch.id, { problem });
+      this.updateWatch(asked.id, { problem });
     }
   }
 
-  private async notify(notice: Notice): Promise<void> {
+  /**
+   * Sends one notification, and plans another attempt when the push service
+   * fails. It stops when the price is no longer the latest news of the watch.
+   */
+  async sendNotice(drop: PriceDrop): Promise<void> {
+    const { watch } = this.state;
+    if (watch?.id !== drop.watchId || watch.notifiedAt !== drop.price) return;
     const subscription = subscriptionSchema.safeParse(await this.ctx.storage.get(PUSH_KEY));
     if (!subscription.success || !canPush(this.env)) return;
     try {
-      const result = await sendPush(subscription.data, notice, this.env);
-      if (result === "gone") await this.ctx.storage.delete(PUSH_KEY);
+      const { endpoint } = subscription.data;
+      if ((await sendPush(subscription.data, drop.notice, this.env)) === "sent") return;
+      // The browser can have a new address by now, which must stay.
+      const latest = subscriptionSchema.safeParse(await this.ctx.storage.get(PUSH_KEY));
+      if (!latest.success) return;
+      if (latest.data.endpoint === endpoint) await this.ctx.storage.delete(PUSH_KEY);
+      else await this.schedule(0, "sendNotice", drop);
     } catch (error) {
       // The price is already saved and shown in the chat, so the check itself worked.
       console.error("Could not send a notification", error);
+      const wait = PUSH_RETRY_MINUTES[drop.attempt - 1];
+      if (wait) await this.schedule(wait * 60, "sendNotice", { ...drop, attempt: drop.attempt + 1 });
     }
   }
 
@@ -909,9 +960,13 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
   }
 
   private async mayUse(what: Limited): Promise<boolean> {
+    const day = this.today();
     const allowed = await this.usage.take(what, this.name);
-    // Nothing more leaves the agent once the trip is cleared.
-    if (this.state.cleared) throw new Error("This trip was cleared");
+    if (this.state.cleared) {
+      // Nothing more leaves the agent, so what was just taken is free for others.
+      if (allowed) await this.usage.giveBack(what, this.name, day);
+      throw new Error("This trip was cleared");
+    }
     return allowed;
   }
 

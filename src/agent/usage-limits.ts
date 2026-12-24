@@ -11,20 +11,33 @@ export class UsageLimits extends DurableObject<Env> {
       "CREATE TABLE IF NOT EXISTS usage (day TEXT, what TEXT, who TEXT, count INTEGER, PRIMARY KEY (day, what, who))",
     );
     ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS watches (who TEXT PRIMARY KEY, until TEXT)");
+    // Added later, to tell a watch from the one that replaced it.
+    const columns = ctx.storage.sql.exec<{ name: string }>("SELECT name FROM pragma_table_info('watches')").toArray();
+    if (!columns.some(({ name }) => name === "watch")) {
+      ctx.storage.sql.exec("ALTER TABLE watches ADD COLUMN watch TEXT NOT NULL DEFAULT ''");
+    }
   }
 
   /** Reserves one of the places for price watches until a date. A browser has one place at most. */
-  reserveWatch(browserId: string, until: string, today = new Date().toISOString().slice(0, 10)): boolean {
+  reserveWatch(
+    browserId: string,
+    until: string,
+    today = new Date().toISOString().slice(0, 10),
+    watchId = "",
+  ): boolean {
     const { sql } = this.ctx.storage;
     sql.exec("DELETE FROM watches WHERE until < ? OR who = ?", today, browserId);
     const { count } = sql.exec<{ count: number }>("SELECT count(*) AS count FROM watches").one();
     if (count >= MAX_WATCHES) return false;
-    sql.exec("INSERT INTO watches VALUES (?, ?)", browserId, until);
+    sql.exec("INSERT INTO watches (who, until, watch) VALUES (?, ?, ?)", browserId, until, watchId);
     return true;
   }
 
-  releaseWatch(browserId: string): void {
-    this.ctx.storage.sql.exec("DELETE FROM watches WHERE who = ?", browserId);
+  /** Frees the place of one watch, or of any watch when none is named. A later watch keeps its place. */
+  releaseWatch(browserId: string, watchId?: string): void {
+    const { sql } = this.ctx.storage;
+    if (watchId === undefined) sql.exec("DELETE FROM watches WHERE who = ?", browserId);
+    else sql.exec("DELETE FROM watches WHERE who = ? AND watch IN (?, '')", browserId, watchId);
   }
 
   /** Uses one unit and returns true, or returns false when a limit is reached. */

@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import * as webpush from "web-push";
 import type { TripAgent } from "../src/agent/trip-agent";
 import { MAX_WATCHES } from "../src/domain/limits";
-import { nextCheck, type PriceWatch, readDrop } from "../src/domain/watch";
+import { localDate, nextCheck, type PriceWatch, readDrop } from "../src/domain/watch";
 import { SerpApiPrices } from "../src/providers/prices";
 import { sendPush, subscriptionSchema } from "../src/providers/push";
 import { DEPART, RETURN } from "./dates";
@@ -34,6 +34,27 @@ describe("time of the next check", () => {
     expect(nextCheck(new Date("2027-01-10T23:30:00Z"), "08:00", "Asia/Tokyo").toISOString()).toBe(
       "2027-01-11T23:00:00.000Z",
     );
+  });
+});
+
+describe("time of the next check when the clock changes", () => {
+  const next = (after: string, time: string) =>
+    nextCheck(new Date(after), time, "Europe/Lisbon").toISOString();
+
+  it("finds both moments of an hour that comes twice", () => {
+    // On 31 October 2027, 01:30 comes at 00:30 and at 01:30 UTC.
+    expect(next("2027-10-31T00:00:00Z", "01:30")).toBe("2027-10-31T00:30:00.000Z");
+    expect(next("2027-10-31T00:45:00Z", "01:30")).toBe("2027-10-31T01:30:00.000Z");
+    expect(next("2027-10-31T01:45:00Z", "01:30")).toBe("2027-11-01T01:30:00.000Z");
+  });
+
+  it("goes on after an hour that is skipped", () => {
+    expect(next("2027-03-28T00:00:00Z", "01:30")).toBe("2027-03-28T01:30:00.000Z");
+  });
+
+  it("reads the date where the user is", () => {
+    expect(localDate(new Date("2027-01-10T23:30:00Z"), "Asia/Tokyo")).toBe("2027-01-11");
+    expect(localDate(new Date("2027-01-10T03:00:00Z"), "America/New_York")).toBe("2027-01-09");
   });
 });
 
@@ -174,6 +195,112 @@ describe("price watch in a trip", () => {
     });
   });
 
+  it("is refused in a browser that forgets the trip", async () => {
+    await plan(async (agent) => {
+      agent.setTimeZone("Europe/Lisbon", false);
+      await agent.startWatch({ target: 100, every: "day", time: "08:00" });
+      expect(agent.state.watch).toBeNull();
+      expect(agent.state.messages.at(-1)!.text).toMatch(/isn't saving data/);
+    });
+  });
+
+  it("does not let an old check touch the watch that replaced it", async () => {
+    await plan(async (agent) => {
+      const request = { target: 100, every: "day", time: "08:00" } as const;
+      await agent.startWatch(request);
+      const old = agent.state.watch!;
+      // The old check plans its next one while the user replaces the watch.
+      const schedule = agent.schedule.bind(agent) as (...call: unknown[]) => Promise<{ id: string }>;
+      let resume = () => {};
+      const held = new Promise<void>((resolve) => (resume = resolve));
+      const spy = vi.spyOn(agent, "schedule").mockImplementationOnce((async (...call: unknown[]) => {
+        await held;
+        return schedule(...call);
+      }) as unknown as typeof agent.schedule);
+      const checking = agent.checkPrice(old.id);
+      await vi.waitFor(() => expect(spy).toHaveBeenCalled());
+      await agent.startWatch({ ...request, target: 90 });
+      resume();
+      await checking;
+
+      expect(agent.state.watch).toMatchObject({ target: 90, history: [] });
+      const planned = await agent.listSchedules();
+      expect(planned.map(({ id }) => id)).toEqual([agent.state.watch!.scheduleId]);
+      await agent.checkPrice(old.id);
+      expect(agent.state.watch!.history).toEqual([]);
+    });
+  });
+
+  it("reports a drop once when two checks run together, and keeps both prices", async () => {
+    await plan(async (agent) => {
+      await agent.startWatch({ target: 500, every: "day", time: "08:00" });
+      await Promise.all([agent.checkPrice(), agent.checkPriceNow()]);
+      expect(agent.state.watch!.history).toHaveLength(2);
+      expect(agent.state.messages.filter(({ text }) => text.startsWith("Price drop"))).toHaveLength(1);
+    });
+  });
+
+  describe("with notifications on", () => {
+    const vapid = webpush.generateVAPIDKeys();
+    const keys = { p256dh: webpush.generateVAPIDKeys().publicKey, auth: "AAAAAAAAAAAAAAAAAAAAAA" };
+    const address = (name: string) => ({ endpoint: `https://fcm.googleapis.com/fcm/send/${name}`, keys });
+    const retries = async (agent: TripAgent) =>
+      (await agent.listSchedules()).filter(({ callback }) => callback === "sendNotice");
+    const withPush = (test: (agent: TripAgent) => Promise<void>) =>
+      plan(async (agent) => {
+        const { env } = agent as unknown as { env: Env };
+        const settings = {
+          VAPID_PUBLIC_KEY: vapid.publicKey,
+          VAPID_PRIVATE_KEY: vapid.privateKey,
+          VAPID_SUBJECT: "mailto:test@example.com",
+        };
+        Object.assign(agent, { env: { ...env, ...settings } });
+        await agent.savePushSubscription(address("a"));
+        await agent.startWatch({ target: 500, every: "day", time: "08:00" });
+        await test(agent);
+      });
+
+    it("tries again when the push service fails, as long as the price is news", async () => {
+      await withPush(async (agent) => {
+        vi.stubGlobal("fetch", json({}, 503));
+        await agent.checkPriceNow();
+        const [retry] = await retries(agent);
+        const drop = retry!.payload as Parameters<TripAgent["sendNotice"]>[0];
+        expect(drop).toMatchObject({ attempt: 2, price: 140 });
+
+        const fetch = json({}, 201);
+        vi.stubGlobal("fetch", fetch);
+        await agent.sendNotice({ ...drop, price: 150 });
+        expect(fetch).not.toHaveBeenCalled();
+        await agent.sendNotice(drop);
+        expect(fetch).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it("forgets an address that is gone, but not the one that replaced it", async () => {
+      await withPush(async (agent) => {
+        const used: string[] = [];
+        vi.stubGlobal("fetch", async (url: string) => {
+          used.push(url);
+          // The browser turns notifications on again while the message is on its way.
+          if (url.endsWith("/a")) await agent.savePushSubscription(address("b"));
+          return new Response(null, { status: url.endsWith("/a") ? 410 : 201 });
+        });
+        await agent.checkPriceNow();
+        const [again] = await retries(agent);
+        await agent.sendNotice(again!.payload as Parameters<TripAgent["sendNotice"]>[0]);
+        expect(used.map((url) => url.at(-1))).toEqual(["a", "b"]);
+
+        vi.stubGlobal("fetch", json({}, 410));
+        await agent.checkPriceNow();
+        const quiet = json({}, 201);
+        vi.stubGlobal("fetch", quiet);
+        await agent.checkPriceNow();
+        expect(quiet).not.toHaveBeenCalled();
+      });
+    });
+  });
+
   it("gives its place back when the trip is cleared, or keeps the trip's deletion open", async () => {
     let name = "";
     const places = () =>
@@ -203,6 +330,15 @@ describe("price watch in a trip", () => {
       expect(instance.state.watch).toBeNull();
       expect(instance.state.messages.at(-1)!.text).toMatch(/Tell me the trip first/);
     });
+  });
+
+  it("keeps the place of a watch when the one before it ends late", async () => {
+    const usage = exports.UsageLimits.getByName(crypto.randomUUID());
+    for (let n = 0; n < MAX_WATCHES; n++) await usage.reserveWatch(`b${n}`, "2027-05-01", "2027-01-01", "new");
+    await usage.releaseWatch("b0", "old");
+    expect(await usage.reserveWatch("other", "2027-05-01", "2027-01-01")).toBe(false);
+    await usage.releaseWatch("b0", "new");
+    expect(await usage.reserveWatch("other", "2027-05-01", "2027-01-01")).toBe(true);
   });
 
   it("limits how many watches run at once", async () => {

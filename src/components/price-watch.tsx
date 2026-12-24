@@ -1,11 +1,13 @@
 import { type FormEvent, useState } from "react";
 import type { TripState } from "../agent/state";
 import { formatDate, formatEuros, formatMoney } from "../domain/format";
-import type { WatchRequest } from "../domain/watch";
+import { NOT_SAVED, type WatchRequest } from "../domain/watch";
 import { supportsPush } from "../lib/notifications";
 
 interface PriceWatchProps {
   trip: TripState;
+  /** False when this browser would lose the trip, and with it the way to stop a watch. */
+  saved: boolean;
   onStart: (request: WatchRequest) => void;
   onCheck: () => void;
   onStop: () => void;
@@ -16,7 +18,7 @@ interface PriceWatchProps {
 const SHOWN_CHECKS = 7;
 const moment = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
-export function PriceWatchCard({ trip, onStart, onCheck, onStop, onNotify }: PriceWatchProps) {
+export function PriceWatchCard({ trip, saved, onStart, onCheck, onStop, onNotify }: PriceWatchProps) {
   const { watch, flights, demo, busy } = trip;
   const [notice, setNotice] = useState<string>();
   if (!watch && flights.status !== "ready") return null;
@@ -38,7 +40,7 @@ export function PriceWatchCard({ trip, onStart, onCheck, onStop, onNotify }: Pri
         <>
           <p>
             {watch.from} to {watch.to}, {formatDate(watch.departOn)} to {formatDate(watch.returnOn)}, checked
-            every {watch.every} at {watch.time}. Target:{" "}
+            every {watch.every} at {watch.time} ({watch.timeZone.replaceAll("_", " ")} time). Target:{" "}
             {formatEuros(watch.target)} for one traveller.
           </p>
           {watch.typical && (
@@ -86,8 +88,10 @@ export function PriceWatchCard({ trip, onStart, onCheck, onStop, onNotify }: Pri
           </div>
           {notice && <small role="status">{notice}</small>}
         </>
-      ) : (
+      ) : saved ? (
         <WatchForm disabled={busy} onStart={onStart} />
+      ) : (
+        <p>{NOT_SAVED}</p>
       )}
     </section>
   );

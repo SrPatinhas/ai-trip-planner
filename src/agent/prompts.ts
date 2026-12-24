@@ -30,7 +30,7 @@ Fill "watch" only if the latest message asks to check flight prices on a schedul
 - target: the price in euros for one traveller to be told about.
 - every: "day" or "week". Use "day" if they don't say.
 - time: HH:MM in 24-hour time. Use "08:00" if they don't say.
-The target of a watch is not a budget.
+The target of a watch is not a budget. If it is in another currency than euros, use null and say that you only watch prices in euros.
 
 If the latest message asks a question or needs an answer, put one or two short sentences in "answer". Otherwise use null.
 - Do not use any numbers, in digits or in words.
