@@ -270,6 +270,40 @@ describe("booking a trip", () => {
     await expect(env.BOOKING.get(runId).then((run) => run.status())).rejects.toThrow(/not_found/);
   });
 
+  it("unlocks a trip whose booking was saved but never reached Cloudflare", async () => {
+    const agent = await tripReady();
+    await inside(agent, async (instance) => {
+      // The agent stops after it saved the booking and before it starts the run.
+      const item = { kind: "flight" as const, title: "Flight", offerId: "x", price: { amount: 1, currency: "EUR" } };
+      const open = { previousPrice: null, status: "waiting" as const, approvalId: null, providerId: null, reference: null, problem: null };
+      const id = crypto.randomUUID();
+      const booking = { id, running: true, items: [{ ...item, ...open }] };
+      instance.setState({ ...instance.state, booking });
+      await instance.onStart();
+      await instance.onStart();
+      const planned = await instance.listSchedules();
+      expect(planned).toMatchObject([{ callback: "repairBooking", payload: id }]);
+      await instance.cancelSchedule(planned[0]!.id);
+
+      const real = (instance as unknown as { env: Env }).env;
+      const answers = (get: () => unknown) =>
+        Object.assign(instance, { env: { ...real, BOOKING: { get: async () => get() } } });
+      answers(() => {
+        throw new Error("unavailable");
+      });
+      await instance.repairBooking(id);
+      expect(instance.state.booking!.running).toBe(true);
+      expect(await instance.listSchedules()).toHaveLength(1);
+      answers(() => ({ status: async () => ({ status: "running" }) }));
+      await instance.repairBooking(id);
+      expect(instance.state.booking!.running).toBe(true);
+
+      Object.assign(instance, { env: real });
+      await instance.repairBooking(id);
+      expect(instance.state.booking).toMatchObject({ running: false, items: [{ status: "failed" }] });
+    });
+  });
+
   it("keeps the flight's price in the total once it is booked", async () => {
     const agent = await tripReady("demo-flight-1", "demo-stay-sold-out");
     await agent.startBooking();

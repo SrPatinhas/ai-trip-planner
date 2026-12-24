@@ -1,4 +1,4 @@
-import { getPushOwner, setPushOwner } from "./browser-id";
+import { claimPush, getPushOwner, releasePush } from "./browser-id";
 
 /** All tabs share one push address, so only one of them may change it at a time. */
 const oneTabAtATime = <Result>(action: () => Promise<Result>): Promise<Result> =>
@@ -13,6 +13,8 @@ export async function subscribeToPush(publicKey: string, browserId: string): Pro
   await navigator.serviceWorker.register("/sw.js");
   const { pushManager } = await navigator.serviceWorker.ready;
   return oneTabAtATime(async () => {
+    // Claim it first. If the trip is cleared from here on, its cleanup waits for this and then undoes it.
+    if (!(await claimPush(browserId))) throw new Error("This browser has left the trip");
     let subscription = await pushManager.getSubscription();
     // An address that works stays. One made with an older key would be refused.
     if (subscription && !usesKey(subscription, publicKey)) {
@@ -20,7 +22,6 @@ export async function subscribeToPush(publicKey: string, browserId: string): Pro
       subscription = null;
     }
     subscription ??= await pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: publicKey });
-    await setPushOwner(browserId);
     const { endpoint, keys } = subscription.toJSON();
     return { endpoint, keys };
   });
@@ -37,7 +38,7 @@ export async function unsubscribeFromPush(browserId: string): Promise<void> {
   await oneTabAtATime(async () => {
     if ((await getPushOwner()) !== browserId) return;
     await (await registration.pushManager.getSubscription())?.unsubscribe();
-    await setPushOwner(null);
+    await releasePush();
   });
 }
 

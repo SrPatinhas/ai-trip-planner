@@ -39,9 +39,10 @@ Set in `src/domain/limits.ts`. They reset at 00:00 UTC.
 | Transport searches | 10 | 100 |
 | Booking runs | 10 | 100 |
 | Price checks | 3 | 8 |
+| Of those, with "Check now" | 2 | 3 |
 
-At most five price watches run at once.
+At most five price watches run at once. The limit for "Check now" leaves a daily check for each of them.
 
-A booking run that surely never started is not counted. If that is not certain, it is.
+A booking run that surely never started is not counted. If that is not certain, or if the app was interrupted while starting it, it is.
 
 A new browser ID gets new limits, so the totals for everyone are what protects the accounts. Each IP address can also open at most 30 connections a minute.

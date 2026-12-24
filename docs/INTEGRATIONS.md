@@ -159,7 +159,7 @@ A working key returns your plan and the searches left. The reply also contains y
 
 - The free plan has 250 searches a month. One daily watch uses about 30.
 - An identical search within an hour comes from cache and is not counted.
-- The app checks at most eight prices a day for all visitors together, and runs at most five watches at once. Both limits are in `src/domain/limits.ts`.
+- The app checks at most eight prices a day for all visitors together, and runs at most five watches at once. Only three of the eight can come from "Check now", so the watches keep theirs. All limits are in `src/domain/limits.ts`.
 - The price is for one adult, so the target is for one traveller too.
 - The key is sent in the URL, so the app must never log these URLs.
 - SerpApi gets its data by scraping Google Flights. That is acceptable for this demo, but review it before any commercial use.

@@ -125,9 +125,10 @@ function withoutTransferRoute(changes: DetailChanges, startsTransfer: boolean): 
 
 /**
  * An amount before or after the sign. In "2027 €900" the sign belongs to the
- * number after it, and in "900 € 2 people" to the one before it.
+ * number after it, and in "900 € 2 people" to the one before it. A match never
+ * starts inside a number, so what is left of a year is not an amount.
  */
-const AMOUNT = /€\s?(\d[\d.,]*)|(?!20[2-4]\d\s?€\s?\d)(\d+(?:[.,]\d+)*)\s?(?:€(?!\d)|eur\b|euros?\b)/gi;
+const AMOUNT = /€\s?(\d[\d.,]*)|(?<!\d[.,]?)(?!20[2-4]\d\s?€\s?\d)(\d+(?:[.,]\d+)*)\s?(?:€(?!\d)|eur\b|euros?\b)/gi;
 const QUALIFIER = /\b(?:(per night|\/ ?night|a night|each night|nightly)|in total|total|overall|altogether|in all|whole trip)\b/i;
 
 /** Reads each amount with the words next to it, such as "€900 in total and €120 per night". */
