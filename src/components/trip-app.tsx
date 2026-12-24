@@ -2,15 +2,22 @@ import { useAgent } from "agents/react";
 import { useEffect, useRef, useState } from "react";
 import { openList, selected, TRIP_DELETED, type TripState } from "../agent/state";
 import type { TripAgent } from "../agent/trip-agent";
+import { CLEAR_PROBLEMS, unresolved } from "../domain/booking";
+import { PARTY_PROBLEMS } from "../domain/travellers";
 import { hasStayWishes, missingForFlights } from "../domain/trip";
 import { type BrowserId, clearBrowserData, getBrowserId } from "../lib/browser-id";
+import { BookingPanel } from "./booking-panel";
 import { Chat } from "./chat";
+import { ClearData } from "./clear-data";
 import { DeletedTrip } from "./deleted-trip";
 import { DetailsForm } from "./details-form";
 import { FlightOptions } from "./flight-options";
 import { StayOptions } from "./stay-options";
 import { Summary } from "./summary";
 import { TransportLinks } from "./transport-links";
+
+/** Messages from the agent that help the user. Anything else is shown as a connection problem. */
+const REFUSALS = new Set<string>([...Object.values(PARTY_PROBLEMS), ...Object.values(CLEAR_PROBLEMS)]);
 
 export function TripApp() {
   const [browserId, setBrowserId] = useState<BrowserId>();
@@ -54,7 +61,8 @@ export function TripApp() {
       return true;
     } catch (cause) {
       console.error(cause);
-      setError("That didn't work. Check your connection and try again.");
+      const reason = cause instanceof Error && REFUSALS.has(cause.message) ? cause.message : null;
+      setError(reason ? `${reason}.` : "That didn't work. Check your connection and try again.");
       return false;
     }
   }
@@ -69,9 +77,10 @@ export function TripApp() {
     return answered && !refusal;
   }
 
-  async function clearData() {
+  /** `released` names the bookings that the user chose to leave behind. */
+  async function clearData(released: string[] = []) {
     clearedHere.current = true;
-    await run(() => agent.stub.clearData(trip!.tripId));
+    await run(() => agent.stub.clearData(trip!.tripId, released));
   }
 
   useEffect(() => {
@@ -96,7 +105,7 @@ export function TripApp() {
       <DeletedTrip
         confirmed={deletion === "confirmed"}
         leftover={leftover}
-        onRetry={clearData}
+        onRetry={() => clearData()}
         onStartOver={startOver}
       />
     );
@@ -160,9 +169,14 @@ export function TripApp() {
           onSearch={() => run(() => agent.stub.searchAgain("stays"))}
         />
         <Summary trip={trip} />
-        <button type="button" className="quiet" onClick={clearData}>
-          Clear my data
-        </button>
+        <BookingPanel
+          trip={trip}
+          onStart={() => run(() => agent.stub.startBooking())}
+          onApprove={(id, price, party) => run(() => agent.stub.approveItem(id, price, party))}
+          onDecline={(id) => run(() => agent.stub.declineItem(id))}
+          onCancel={(id) => run(() => agent.stub.cancelItem(id))}
+        />
+        <ClearData bookings={unresolved(trip.booking)} onClear={clearData} />
       </div>
     </main>
   );

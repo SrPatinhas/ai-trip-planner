@@ -14,13 +14,16 @@ export class HttpError extends Error {
 }
 
 interface JsonRequest {
-  method?: "GET" | "POST";
+  method?: "GET" | "POST" | "PUT";
   headers: Record<string, string>;
   body?: unknown;
   timeoutMs?: number;
   /** Stops the request, or keeps it from being sent. */
   signal?: AbortSignal;
 }
+
+/** What a provider can set for one request. It adds its own key. */
+export type RequestOptions = Omit<JsonRequest, "headers">;
 
 /** Calls a provider and checks that the answer has the expected shape. */
 export async function requestJson<T>(url: URL, schema: z.ZodType<T>, request: JsonRequest): Promise<T> {

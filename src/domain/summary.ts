@@ -22,9 +22,11 @@ interface Choices {
   flight: FlightOffer | null;
   stay: StayOffer | null;
   budget: number | null;
+  /** True once the flight is being booked, because its price is then checked or paid. */
+  settled?: boolean;
 }
 
-export function summarise({ flight, stay, budget }: Choices, now = Date.now()): TripSummary {
+export function summarise({ flight, stay, budget, settled = false }: Choices, now = Date.now()): TripSummary {
   const items: TripItem[] = [];
   if (flight) {
     const { outbound, airline, price } = flight;
@@ -39,7 +41,7 @@ export function summarise({ flight, stay, budget }: Choices, now = Date.now()): 
   const costs = [flight?.price, stay?.price, stay?.payAtStay].filter((cost) => cost != null);
   const totals = addUp(costs);
   const [total] = totals;
-  const expired = flight !== null && Date.parse(flight.expiresAt) <= now;
+  const expired = flight !== null && !settled && Date.parse(flight.expiresAt) <= now;
   const comparable = !expired && budget !== null && totals.length === 1 && total?.currency === "EUR";
   const left = comparable ? Math.round((budget - total.amount) * 100) / 100 : null;
   return { items, totals, left, expired };

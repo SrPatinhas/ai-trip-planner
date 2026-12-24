@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { SEARCH_AGAIN } from "../agent/replies";
 import { selected, type TripState } from "../agent/state";
+import { isHeld } from "../domain/booking";
 import { formatEuros, formatMoney } from "../domain/format";
 import { summarise } from "../domain/summary";
 
@@ -13,6 +14,7 @@ export function Summary({ trip }: { trip: TripState }) {
     flight,
     stay,
     budget: trip.details.budget,
+    settled: trip.booking?.running || isHeld(trip.booking, "flight"),
   });
   if (items.length === 0) return null;
 

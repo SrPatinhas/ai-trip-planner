@@ -769,3 +769,7 @@ All eight findings were valid, and Claude fixed them in PR 4 because PR 3 was al
 **Outcome**
 
 Claude fixed each review in its own pull request. This entry covers PR 4, and PRs 5 and 6 add their own outcome below it. All 14 findings for PR 4 were valid. The demo chat now reads a total and a nightly budget apart, keeps other details given with an answer about transport, and only accepts euros. A choice such as "the second hotel" no longer picks a flight, and a message sent again still refers to the list it was written for. Fees paid on arrival count towards the nightly budget, and a stay with fees in several currencies is left out because its total would be incomplete. A new departure city keeps the stay, another flight replaces the airport links, and saved results that no longer match the trip are dropped. The summary says when the flight's price has expired. The airport search stops after 15 seconds or when the trip is cleared, and street addresses are refused.
+
+**Outcome in PR 5**
+
+All eight findings were valid. Each approval now belongs to one booking run, so an old screen can't approve, decline or cancel a later booking, and a replaced workflow can't change the current one. "Clear my data" first shows bookings that are still held, and it deletes the booking workflows before it says that the trip is gone. If that fails, it keeps trying. A problem with the travellers is explained instead of shown as a connection error. The page also works when the browser refuses to save the traveller details, and says so.

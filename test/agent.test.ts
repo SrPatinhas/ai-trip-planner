@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Reading } from "../src/agent/assistant";
 import { chooseAssistant, type TripAgent } from "../src/agent/trip-agent";
 import { emptyDetails } from "../src/domain/trip";
+import { DEPART, RETURN } from "./dates";
 
 const browserId = "3f0c1b9e-7a52-4c7e-9d0a-1f2e3d4c5b6a";
 
@@ -206,7 +207,7 @@ describe("collecting trip details", () => {
 });
 
 describe("planning a trip", () => {
-  const message = "Lisbon to Rome, 2027-05-12 to 2027-05-16, 2 people, €900";
+  const message = `Lisbon to Rome, ${DEPART} to ${RETURN}, 2 people, €900`;
   const flightsFound = async () => {
     const agent = await agentFor(crypto.randomUUID());
     await agent.sendMessage(message);
@@ -223,7 +224,7 @@ describe("planning a trip", () => {
     await agent.sendMessage(message);
     expect(await lastReply(agent)).toBe("Do you need transport to the airport?");
     await agent.sendMessage("yes, from Rossio");
-    expect((await stateOf(agent)).flights.options[0]!.outbound.departAt).toMatch(/^2027-05-12/);
+    expect((await stateOf(agent)).flights.options[0]!.outbound.departAt).toContain(DEPART);
 
     await agent.sendMessage("the second one");
     expect((await stateOf(agent)).transport.options[0]!.title).toMatch(/from Rossio/);
