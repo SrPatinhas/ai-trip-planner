@@ -1,5 +1,5 @@
 import type { Money } from "./money";
-import type { CompleteDetails } from "./trip";
+import type { TripBasics } from "./trip";
 
 export interface FlightLeg {
   /** IATA airport codes. */
@@ -24,7 +24,7 @@ export interface FlightOffer {
 }
 
 export type FlightQuery = Pick<
-  CompleteDetails,
+  TripBasics,
   "origin" | "destination" | "departOn" | "returnOn" | "travellers"
 >;
 

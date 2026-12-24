@@ -58,6 +58,7 @@ Runs the app, the agent, the LLM and voice. Workers AI is connected through a bi
 
 - The free plan includes 10,000 Neurons a day and resets at 00:00 UTC. After that, AI calls fail until the reset.
 - The app stops at 200 chat messages a day for everyone, and 60 for each browser. A message over the limit is not stored. A new browser ID gets new limits, so one person can still use up the total for everyone. Preventing that needs accounts or another way to recognise people. A rate limit (`CONNECTIONS`) also stops each IP address at about 30 connections a minute. Neither needs setup.
+- Searches have daily limits too, so visitors cannot use up the Duffel, LiteAPI and AI Gateway accounts. They are listed in `src/domain/limits.ts`.
 - The Workers Paid plan continues past the limit at $0.011 per 1,000 Neurons.
 - AI calls made while developing locally also use this allowance.
 
@@ -70,6 +71,8 @@ Finds airport transport options. It uses the same `AI` binding, so it needs no v
 3. In **Credits Available**, select **Manage**.
 4. Add a payment method if asked, then select **Top-up credits**. Cloudflare adds a 5% fee.
 5. Leave automatic top-up off, so spending cannot go past what you loaded.
+
+The search text includes where the user leaves for the airport from. The app asks for an area or station, and refuses text that looks like a street address with a number or a postcode. A search stops after 15 seconds, or when the user clears the trip.
 
 The default search provider, Ceramic, costs $0.25 per 1,000 searches. Local development uses the same credits.
 
@@ -130,6 +133,7 @@ A working key returns a list of places.
 - Sandbox payments use the test card `4242 4242 4242 4242`, any future date and any 3 digits.
 - Do not add a payment card to the account. That is what unlocks a production key.
 - The app must refuse any key that does not start with `sand_` or `sandbox_`.
+- Searches use two adults to a room and Portuguese guests, because prices can depend on nationality. Both are constants in `src/providers/liteapi.ts`.
 
 ## 5. SerpApi (live flight prices)
 

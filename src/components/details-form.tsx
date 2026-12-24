@@ -3,6 +3,7 @@ import {
   type DetailChanges,
   type DetailField,
   MAX_TRAVELLERS,
+  STAY_TYPES,
   type TripDetails,
 } from "../domain/trip";
 
@@ -13,7 +14,15 @@ interface DetailsFormProps {
   onSave: (changes: DetailChanges) => Promise<boolean>;
 }
 
-const NUMBERS: readonly DetailField[] = ["travellers", "budget"];
+const NUMBERS: readonly DetailField[] = ["travellers", "budget", "nightlyBudget"];
+
+/** Turns the text of a field into the value the planner expects. An empty field changes nothing. */
+function read(name: DetailField, text: string): unknown {
+  const value = text.trim();
+  if (!value) return null;
+  if (name === "needsTransport") return value === "true";
+  return NUMBERS.includes(name) ? Number(value) : value;
+}
 
 export function DetailsForm({ details, disabled, onSave }: DetailsFormProps) {
   /** Only what the user typed and has not saved. Every other field shows the trip as it is. */
@@ -30,10 +39,7 @@ export function DetailsForm({ details, disabled, onSave }: DetailsFormProps) {
     event.preventDefault();
     const sent = Object.entries(edits) as [DetailField, string][];
     const changes: DetailChanges = {};
-    for (const [name, text] of sent) {
-      const value = text.trim() || null;
-      changes[name] = value && NUMBERS.includes(name) ? Number(value) : value;
-    }
+    for (const [name, text] of sent) changes[name] = read(name, text);
     if (!(await onSave(changes))) return;
 
     // Show what the planner accepted, except where the user has typed again since.
@@ -70,6 +76,35 @@ export function DetailsForm({ details, disabled, onSave }: DetailsFormProps) {
       <label>
         Total budget (€)
         <input {...field("budget")} type="number" min={1} step="any" />
+      </label>
+      <label>
+        Airport transport
+        <select {...field("needsTransport")}>
+          <option value="">Not decided</option>
+          <option value="true">Yes</option>
+          <option value="false">No</option>
+        </select>
+      </label>
+      <label>
+        Leaving for the airport from
+        <input {...field("transportFrom")} maxLength={80} placeholder="an area or station" />
+      </label>
+      <label>
+        Place to stay
+        <select {...field("stayType")}>
+          <option value="">Not decided</option>
+          {STAY_TYPES.map((type) => (
+            <option key={type}>{type}</option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Area
+        <input {...field("stayArea")} maxLength={80} placeholder="anywhere" />
+      </label>
+      <label>
+        Most per night (€)
+        <input {...field("nightlyBudget")} type="number" min={1} step="any" />
       </label>
       <button type="submit" disabled={disabled}>
         Save details

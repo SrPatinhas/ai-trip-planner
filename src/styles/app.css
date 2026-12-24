@@ -166,3 +166,13 @@ label > * { color: var(--text); }
 .option-price { display: grid; justify-items: end; font-variant-numeric: tabular-nums; }
 .leg, small { color: var(--muted); font-size: 0.875rem; }
 small.notice { color: var(--text); }
+
+.links { display: grid; gap: 0.6rem; margin: 0; padding: 0; list-style: none; }
+.links li { display: grid; overflow-wrap: anywhere; }
+.links:empty { display: none; }
+a { color: var(--accent); }
+.summary { width: 100%; border-collapse: collapse; }
+.summary th { font-weight: normal; text-align: left; }
+.summary td { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.summary :is(th, td) { padding: 0.4rem 0; border-bottom: 1px solid var(--line); }
+.summary tfoot :is(th, td) { border: 0; font-weight: bold; }

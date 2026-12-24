@@ -1,12 +1,16 @@
 import { useAgent } from "agents/react";
 import { useEffect, useRef, useState } from "react";
-import { TRIP_DELETED, type TripState } from "../agent/state";
+import { openList, selected, TRIP_DELETED, type TripState } from "../agent/state";
 import type { TripAgent } from "../agent/trip-agent";
+import { hasStayWishes, missingForFlights } from "../domain/trip";
 import { type BrowserId, clearBrowserData, getBrowserId } from "../lib/browser-id";
 import { Chat } from "./chat";
 import { DeletedTrip } from "./deleted-trip";
 import { DetailsForm } from "./details-form";
 import { FlightOptions } from "./flight-options";
+import { StayOptions } from "./stay-options";
+import { Summary } from "./summary";
+import { TransportLinks } from "./transport-links";
 
 export function TripApp() {
   const [browserId, setBrowserId] = useState<BrowserId>();
@@ -56,10 +60,10 @@ export function TripApp() {
   }
 
   /** Resolves to false when the agent did not take the message. */
-  async function send(text: string): Promise<boolean> {
+  async function send(text: string, listId: string | null): Promise<boolean> {
     let refusal: string | null = null;
     const answered = await run(async () => {
-      refusal = await agent.stub.sendMessage(text);
+      refusal = await agent.stub.sendMessage(text, listId);
     });
     if (refusal) setError(refusal);
     return answered && !refusal;
@@ -98,6 +102,7 @@ export function TripApp() {
     );
   }
 
+  const list = openList(trip);
   return (
     <main className="planner">
       {!online && (
@@ -126,6 +131,7 @@ export function TripApp() {
       <Chat
         messages={trip.messages}
         busy={trip.busy}
+        listId={list && trip[list].searchId}
         onSend={send}
       />
       <div className="trip">
@@ -139,9 +145,21 @@ export function TripApp() {
           travellers={trip.details.travellers ?? 1}
           demo={trip.demo}
           disabled={trip.busy}
-          onSelect={(id) => run(() => agent.stub.selectFlight(id))}
-          onSearch={() => run(() => agent.stub.searchFlights())}
+          waiting={missingForFlights(trip.details) === null}
+          onSelect={(id) => run(() => agent.stub.selectFlight(id, trip.flights.searchId))}
+          onSearch={() => run(() => agent.stub.searchAgain("flights"))}
         />
+        <TransportLinks transport={trip.transport} />
+        <StayOptions
+          stays={trip.stays}
+          details={trip.details}
+          demo={trip.demo}
+          disabled={trip.busy}
+          waiting={selected(trip.flights) !== null && hasStayWishes(trip.details)}
+          onSelect={(id) => run(() => agent.stub.selectStay(id, trip.stays.searchId))}
+          onSearch={() => run(() => agent.stub.searchAgain("stays"))}
+        />
+        <Summary trip={trip} />
         <button type="button" className="quiet" onClick={clearData}>
           Clear my data
         </button>

@@ -11,14 +11,7 @@ const context: ReadingContext = {
   options: [],
   history: [],
 };
-const nothing = {
-  origin: null,
-  destination: null,
-  departOn: null,
-  returnOn: null,
-  travellers: null,
-  budget: null,
-};
+const nothing = emptyDetails;
 
 function modelReturning(text: string) {
   return new MockLanguageModelV4({
@@ -61,11 +54,31 @@ describe("picking an option", () => {
     expect(await pick("option 2")).toBe(2);
     expect(await pick("the second one")).toBe(2);
     expect(await pick("The cheapest please")).toBe(1);
+    expect(await pick("OK, I'll take the first flight, thanks")).toBe(1);
     expect(await pick("what about trains?")).toBeNull();
+  });
+
+  it.each([
+    "Is the second one direct?",
+    "not the second one",
+    "why is the cheapest so late?",
+    "I don't want the cheapest",
+    "the first one is too expensive",
+  ])("does not take %s as a choice", async (message) => {
+    expect(await pick(message)).toBeNull();
   });
 
   it("ignores numbers when nothing is on screen", async () => {
     expect(await pick("2", [])).toBeNull();
+  });
+
+  it("keeps the kind of item that the user named", async () => {
+    const read = (message: string) =>
+      new DemoAssistant().read(message, { ...context, asked: null, options });
+    expect(await read("the second hotel")).toMatchObject({ pick: 2, pickKind: "stay", changes: {} });
+    expect(await read("stay 2")).toMatchObject({ pick: 2, pickKind: "stay" });
+    expect(await read("flight 1")).toMatchObject({ pick: 1, pickKind: "flight" });
+    expect(await read("the second one")).toMatchObject({ pick: 2, pickKind: null });
   });
 
   it("numbers the options in the LLM's instructions", async () => {
@@ -142,6 +155,42 @@ describe("DemoAssistant", () => {
     expect(await read("New York")).toEqual({ destination: "New York" });
     expect(await read("three", "travellers")).toEqual({ travellers: 3 });
     expect(await read("850,50", "budget")).toEqual({ budget: 850.5 });
+    expect(await read("€80", "nightlyBudget")).toEqual({ nightlyBudget: 80 });
+    expect(await read("anywhere is fine", "stayArea")).toEqual({ stayArea: "anywhere" });
+    expect(await read("no thanks", "needsTransport")).toEqual({ needsTransport: false });
+    expect(await read("yes, from Rossio", "needsTransport")).toEqual({
+      needsTransport: true,
+      transportFrom: "Rossio",
+    });
+    expect(await read("from Rossio", "transportFrom")).toEqual({ transportFrom: "Rossio" });
     expect(await read("January 5", "returnOn")).toEqual({ returnOn: "2028-01-05" });
+  });
+
+  it("reads a total and a nightly budget apart", async () => {
+    const both = { budget: 900, nightlyBudget: 120 };
+    expect(await read("€900 in total and €120 per night")).toEqual(both);
+    expect(await read("€120 per night, €900 in total", "budget")).toEqual(both);
+    expect(await read("€900 and €120 per night", "nightlyBudget")).toEqual(both);
+    expect(await read("€900 in total", "nightlyBudget")).toEqual({ budget: 900 });
+  });
+
+  it("keeps other changes in an answer about transport", async () => {
+    expect(await read("yes, from Rossio, and €80 per night", "needsTransport")).toEqual({
+      needsTransport: true,
+      transportFrom: "Rossio",
+      nightlyBudget: 80,
+    });
+    expect(await read("no, and €80 per night", "needsTransport")).toEqual({ needsTransport: false, nightlyBudget: 80 });
+    expect(await read("from Rossio, €80 per night", "transportFrom")).toEqual({
+      transportFrom: "Rossio",
+      nightlyBudget: 80,
+    });
+  });
+
+  it("does not take another currency for euros", async () => {
+    for (const answer of ["$80", "80 dollars", "80 GBP", "£80"]) {
+      expect((await read(answer, "nightlyBudget")).nightlyBudget).toBeUndefined();
+    }
+    expect(await read("80", "nightlyBudget")).toEqual({ nightlyBudget: 80 });
   });
 });

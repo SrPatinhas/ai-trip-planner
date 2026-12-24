@@ -18,10 +18,14 @@ interface JsonRequest {
   headers: Record<string, string>;
   body?: unknown;
   timeoutMs?: number;
+  /** Stops the request, or keeps it from being sent. */
+  signal?: AbortSignal;
 }
 
 /** Calls a provider and checks that the answer has the expected shape. */
 export async function requestJson<T>(url: URL, schema: z.ZodType<T>, request: JsonRequest): Promise<T> {
+  request.signal?.throwIfAborted();
+  const timeout = AbortSignal.timeout(request.timeoutMs ?? 30_000);
   const response = await fetch(url, {
     method: request.method ?? "GET",
     headers: {
@@ -30,13 +34,14 @@ export async function requestJson<T>(url: URL, schema: z.ZodType<T>, request: Js
       ...request.headers,
     },
     body: request.body === undefined ? undefined : JSON.stringify(request.body),
-    signal: AbortSignal.timeout(request.timeoutMs ?? 30_000),
+    signal: request.signal ? AbortSignal.any([request.signal, timeout]) : timeout,
   });
   if (!response.ok) {
     const error = await response.json().catch(() => null);
     throw new HttpError(url.host, response.status, errorCode(error));
   }
-  return schema.parse(await response.json());
+  // LiteAPI answers 204, without a body, when nothing is available.
+  return schema.parse(response.status === 204 ? {} : await response.json());
 }
 
 /** Duffel sends { errors: [{ code }] } and LiteAPI sends { error: { code } }. */

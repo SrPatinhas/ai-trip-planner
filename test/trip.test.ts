@@ -1,14 +1,18 @@
 import { describe, expect, it } from "vitest";
 import {
   emptyDetails,
+  isStreetAddress,
   mergeDetails,
-  nextMissing,
+  missingForFlights,
+  missingForStay,
+  outdatedBy,
   type TripDetails,
   withoutInventedPrices,
 } from "../src/domain/trip";
 
 const today = "2027-03-01";
 const trip: TripDetails = {
+  ...emptyDetails,
   origin: "Lisbon",
   destination: "Rome",
   departOn: "2027-05-12",
@@ -69,6 +73,22 @@ describe("mergeDetails", () => {
   });
 });
 
+describe("isStreetAddress", () => {
+  it.each(["Rua Augusta 12", "221B Baker Street", "12 Main Street, Dublin", "Hauptstraße 5", "Chiado, 1200-109"])(
+    "refuses %s",
+    (place) => expect(isStreetAddress(place)).toBe(true),
+  );
+  it.each(["Rossio", "Oxford Street", "Lisboa Oriente station", "Terminal 2", "King's Cross"])("allows %s", (place) =>
+    expect(isStreetAddress(place)).toBe(false),
+  );
+
+  it("saves the rest of the message without the address", () => {
+    const { details, problems } = mergeDetails(emptyDetails, { transportFrom: "Rua Augusta 12", travellers: 2 }, today);
+    expect(details).toMatchObject({ transportFrom: null, travellers: 2 });
+    expect(problems.join()).toMatch(/area or station/);
+  });
+});
+
 describe("withoutInventedPrices", () => {
   it("drops a place that could state a price, unless the user wrote it", () => {
     const changes = { origin: "Three Rivers", destination: "Rome from €49", budget: 900 };
@@ -83,10 +103,30 @@ describe("withoutInventedPrices", () => {
   });
 });
 
-describe("nextMissing", () => {
-  it("asks for one detail at a time, then stops", () => {
-    expect(nextMissing(emptyDetails)).toBe("destination");
-    expect(nextMissing({ ...trip, budget: null })).toBe("budget");
-    expect(nextMissing(trip)).toBeNull();
+describe("missing details", () => {
+  it("asks for the basics and transport before flights", () => {
+    expect(missingForFlights(emptyDetails)).toBe("destination");
+    expect(missingForFlights({ ...trip, budget: null })).toBe("budget");
+    expect(missingForFlights(trip)).toBe("needsTransport");
+    expect(missingForFlights({ ...trip, needsTransport: false })).toBeNull();
+    expect(missingForFlights({ ...trip, needsTransport: true })).toBe("transportFrom");
+  });
+
+  it("asks for the kind of stay, then the area and price", () => {
+    expect(missingForStay(trip)).toBe("stayType");
+    expect(missingForStay({ ...trip, stayType: "hostel", stayArea: "anywhere" })).toBe("nightlyBudget");
+  });
+});
+
+describe("outdatedBy", () => {
+  it.each([
+    [{ travellers: 3 }, { flights: true, transport: true, stays: true }],
+    [{ stayType: "hotel" as const }, { flights: false, transport: false, stays: true }],
+    [{ needsTransport: true }, { flights: false, transport: true, stays: false }],
+    [{ origin: "Porto" }, { flights: true, transport: true, stays: false }],
+    [{ departOn: "2027-05-11" }, { flights: true, transport: true, stays: true }],
+    [{ budget: 1000 }, { flights: false, transport: false, stays: false }],
+  ])("repeats only the searches affected by %o", (change, expected) => {
+    expect(outdatedBy(trip, { ...trip, ...change })).toEqual(expected);
   });
 });

@@ -3,7 +3,7 @@ import { generateText, type LanguageModel, Output } from "ai";
 import { z } from "zod";
 import { mayStatePrice } from "../domain/amounts";
 import type { DetailChanges, DetailField, TripDetails } from "../domain/trip";
-import { questionFor } from "../domain/trip";
+import { questionFor, STAY_TYPES } from "../domain/trip";
 import { readMessagePrompt } from "./prompts";
 import type { ChatMessage } from "./state";
 
@@ -11,6 +11,8 @@ export interface Reading {
   changes: DetailChanges;
   /** The number of the option the user picked from the list on screen, starting at 1. */
   pick: number | null;
+  /** What the user called the option, if they said "flight" or a kind of stay. */
+  pickKind?: "flight" | "stay" | null;
   /** A reply to something the user asked, if anything. */
   answer: string | null;
 }
@@ -42,8 +44,14 @@ const readingSchema = z.object({
     returnOn: z.string().nullable(),
     travellers: z.number().nullable(),
     budget: z.number().nullable(),
+    needsTransport: z.boolean().nullable(),
+    transportFrom: z.string().nullable(),
+    stayType: z.enum(STAY_TYPES).nullable(),
+    stayArea: z.string().nullable(),
+    nightlyBudget: z.number().nullable(),
   }),
   pick: z.number().int().nullable(),
+  pickKind: z.enum(["flight", "stay"]).nullish(),
   answer: z.string().nullable(),
 });
 

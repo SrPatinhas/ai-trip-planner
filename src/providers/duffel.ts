@@ -39,16 +39,16 @@ export class DuffelFlights implements FlightProvider {
     }
   }
 
-  async search(query: FlightQuery): Promise<FlightOffer[]> {
+  async search(query: FlightQuery, signal?: AbortSignal): Promise<FlightOffer[]> {
     const [origin, destination] = await Promise.all([
-      this.findPlace(query.origin),
-      this.findPlace(query.destination),
+      this.findPlace(query.origin, signal),
+      this.findPlace(query.destination, signal),
     ]);
     const url = new URL("/air/offer_requests", API);
     url.searchParams.set("return_offers", "true");
     url.searchParams.set("supplier_timeout", String(SUPPLIER_TIMEOUT_MS));
 
-    const { data } = await this.request(url, offerRequest, {
+    const { data } = await this.request(url, offerRequest, signal, {
       data: {
         slices: [
           { origin, destination, departure_date: query.departOn },
@@ -62,21 +62,22 @@ export class DuffelFlights implements FlightProvider {
   }
 
   /** Turns "Lisbon" into LIS. A city code covers all of its airports. */
-  private async findPlace(name: string): Promise<string> {
+  private async findPlace(name: string, signal?: AbortSignal): Promise<string> {
     const url = new URL("/places/suggestions", API);
     url.searchParams.set("query", name);
-    const { data } = await this.request(url, suggestions);
+    const { data } = await this.request(url, suggestions, signal);
     const code = data.find((place) => place.iata_code)?.iata_code;
     if (!code) throw new ProviderError(`I couldn't find an airport for "${name}". Try a nearby city.`);
     return code;
   }
 
-  private async request<T>(url: URL, schema: z.ZodType<T>, body?: unknown): Promise<T> {
+  private async request<T>(url: URL, schema: z.ZodType<T>, signal?: AbortSignal, body?: unknown): Promise<T> {
     try {
       return await requestJson(url, schema, {
         method: body ? "POST" : "GET",
         headers: { Authorization: `Bearer ${this.token}`, "Duffel-Version": "v2" },
         body,
+        signal,
         timeoutMs: SUPPLIER_TIMEOUT_MS + 10_000,
       });
     } catch (error) {

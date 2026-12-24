@@ -2,18 +2,37 @@ import { z } from "zod";
 import { mayStatePrice } from "./amounts";
 import { removePrivateDetails } from "./private-details";
 
-/** Everything the planner must know before it can search. */
-export interface TripDetails {
-  origin: string | null;
-  destination: string | null;
-  departOn: string | null;
-  returnOn: string | null;
-  travellers: number | null;
+export const STAY_TYPES = ["hotel", "apartment", "hostel"] as const;
+export type StayType = (typeof STAY_TYPES)[number];
+
+/** What the planner must know before it can search for flights. */
+export interface TripBasics {
+  origin: string;
+  destination: string;
+  departOn: string;
+  returnOn: string;
+  travellers: number;
   /** Total for everyone, in euros. */
-  budget: number | null;
+  budget: number;
 }
 
-export type DetailField = keyof TripDetails;
+export interface TransportWishes {
+  needsTransport: boolean;
+  /** Where the trip to the airport starts. */
+  transportFrom: string;
+}
+
+export interface StayWishes {
+  stayType: StayType;
+  /** A neighbourhood or landmark, or "anywhere". */
+  stayArea: string;
+  /** The most to pay per night for everyone, in euros. */
+  nightlyBudget: number;
+}
+
+type AllDetails = TripBasics & TransportWishes & StayWishes;
+export type DetailField = keyof AllDetails;
+export type TripDetails = { [Field in DetailField]: AllDetails[Field] | null };
 
 export const emptyDetails: TripDetails = {
   origin: null,
@@ -22,13 +41,19 @@ export const emptyDetails: TripDetails = {
   returnOn: null,
   travellers: null,
   budget: null,
+  needsTransport: null,
+  transportFrom: null,
+  stayType: null,
+  stayArea: null,
+  nightlyBudget: null,
 };
 
+export const ANYWHERE = "anywhere";
 export const MAX_TRAVELLERS = 9;
 const MAX_BUDGET = 1_000_000;
 
 /** Fields with free text. The planner repeats them, stores them and sends them to the LLM. */
-const PLACES: readonly DetailField[] = ["origin", "destination"];
+const PLACES: readonly DetailField[] = ["origin", "destination", "transportFrom", "stayArea"];
 
 const place = z.string().trim().min(2).max(80);
 const fields = {
@@ -38,6 +63,11 @@ const fields = {
   returnOn: z.iso.date(),
   travellers: z.number().int().min(1).max(MAX_TRAVELLERS),
   budget: z.number().positive().max(MAX_BUDGET),
+  needsTransport: z.boolean(),
+  transportFrom: place,
+  stayType: z.enum(STAY_TYPES),
+  stayArea: place,
+  nightlyBudget: z.number().positive().max(MAX_BUDGET),
 };
 
 /** Changes as they arrive from the form or the LLM. Nothing in here is trusted yet. */
@@ -50,7 +80,31 @@ const problems: Record<DetailField, string> = {
   returnOn: "I couldn't use that return date.",
   travellers: `I can plan for 1 to ${MAX_TRAVELLERS} travellers.`,
   budget: "The budget has to be an amount above zero, in euros.",
+  needsTransport: "I didn't catch whether you need transport to the airport.",
+  transportFrom: "I didn't recognise where you're going to the airport from.",
+  stayType: "I can look for a hotel, an apartment or a hostel.",
+  stayArea: "I didn't recognise that area.",
+  nightlyBudget: "The price per night has to be an amount above zero, in euros.",
 };
+
+const STREET =
+  /\b(?:street|st|road|rd|avenue|ave|lane|ln|drive|boulevard|blvd|rua|avenida|av|travessa|largo|calle|via|rue|stra(?:ss|ß)e|str)\b|stra(?:ss|ß)e\b/iu;
+const NUMBERED_PLACE = /\b(?:terminal|platform|gate|pier|exit|line|zone|district)\s+\d+\b/gi;
+
+/**
+ * Whether a place looks like someone's address: a postcode, or a number next to
+ * a street or at either end. The place goes to a web search, which needs no more
+ * than an area.
+ */
+export function isStreetAddress(place: string): boolean {
+  const text = place.trim().replace(NUMBERED_PLACE, "");
+  return (
+    /\b\d{4,5}(?:-\d{3})?\b/.test(text) ||
+    /^\d+\s*[a-z]?[\s,]+\p{L}/iu.test(text) ||
+    /\p{L}[\s,]+(?:n\.?[ºo°]?\s*)?\d+\s*[a-z]?(?:$|\s*,)/iu.test(text) ||
+    (STREET.test(text) && /\d/.test(text))
+  );
+}
 
 /** Applies the changes that are valid and explains the ones that are not. */
 export function mergeDetails(
@@ -66,6 +120,10 @@ export function mergeDetails(
     if (value === undefined || value === null || value === "") continue;
     if (PLACES.includes(field) && typeof value === "string" && removePrivateDetails(value, today).removed) {
       found.push("I didn't save a place that had personal details in it.");
+      continue;
+    }
+    if (field === "transportFrom" && typeof value === "string" && isStreetAddress(value)) {
+      found.push("An area or station is enough, so I didn't save the full address.");
       continue;
     }
     const parsed = fields[field].safeParse(value);
@@ -100,6 +158,11 @@ const questions: Record<DetailField, string> = {
   returnOn: "What day do you want to come back?",
   travellers: "How many people are travelling?",
   budget: "What is your total budget in euros, for everyone?",
+  needsTransport: "Do you need transport to the airport?",
+  transportFrom: "Which area or station would you leave for the airport from?",
+  stayType: "Would you like a hotel, an apartment or a hostel?",
+  stayArea: "Which area would you like to stay in? Say “anywhere” if you don't mind.",
+  nightlyBudget: "What is the most you'd pay per night in euros, for everyone?",
 };
 
 /**
@@ -125,22 +188,47 @@ export function withoutInventedPrices(
   return { changes: checked, problems: rejected };
 }
 
-/** The next detail to ask for, or null once the trip can be searched. */
-export function nextMissing(details: TripDetails): DetailField | null {
-  const order = Object.keys(questions) as DetailField[];
-  return order.find((field) => details[field] === null) ?? null;
-}
-
 export function questionFor(field: DetailField): string {
   return questions[field];
 }
 
-export type CompleteDetails = { [K in DetailField]: NonNullable<TripDetails[K]> };
+const BASICS = ["destination", "origin", "departOn", "returnOn", "travellers", "budget"] as const;
+const STAY = ["stayType", "stayArea", "nightlyBudget"] as const;
 
-export function isComplete(details: TripDetails): details is CompleteDetails {
-  return nextMissing(details) === null;
+/** The next detail to ask for before searching for flights, or null when they are all known. */
+export function missingForFlights(details: TripDetails): DetailField | null {
+  const missing = BASICS.find((field) => details[field] === null);
+  if (missing) return missing;
+  if (details.needsTransport === null) return "needsTransport";
+  return details.needsTransport && details.transportFrom === null ? "transportFrom" : null;
 }
 
-export function nights(details: CompleteDetails): number {
-  return Math.round((Date.parse(details.returnOn) - Date.parse(details.departOn)) / 86_400_000);
+/** The next detail to ask for before searching for a stay, or null when they are all known. */
+export function missingForStay(details: TripDetails): DetailField | null {
+  return STAY.find((field) => details[field] === null) ?? null;
+}
+
+export function hasBasics(details: TripDetails): details is TripDetails & TripBasics {
+  return BASICS.every((field) => details[field] !== null);
+}
+
+export function hasStayWishes(details: TripDetails): details is TripDetails & StayWishes {
+  return missingForStay(details) === null;
+}
+
+const differ = (a: TripDetails, b: TripDetails, fields: readonly DetailField[]): boolean =>
+  fields.some((field) => a[field] !== b[field]);
+
+/** Which searches have to be repeated after a change. The total budget only affects the summary. */
+export function outdatedBy(before: TripDetails, after: TripDetails) {
+  const flights = differ(before, after, BASICS.filter((field) => field !== "budget"));
+  return {
+    flights,
+    transport: flights || differ(before, after, ["needsTransport", "transportFrom"]),
+    stays: differ(before, after, ["destination", "departOn", "returnOn", "travellers", ...STAY]),
+  };
+}
+
+export function nights({ departOn, returnOn }: Pick<TripBasics, "departOn" | "returnOn">): number {
+  return Math.round((Date.parse(returnOn) - Date.parse(departOn)) / 86_400_000);
 }
