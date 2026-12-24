@@ -24,7 +24,7 @@ export interface BookingItem {
   /** The price before it changed, so that the user can compare. */
   previousPrice: Money | null;
   status: ItemStatus;
-  /** Names one request for approval. A new price means a new ID. */
+  /** Names one request for approval, and the booking it led to. A new price or run means a new ID. */
   approvalId: string | null;
   /** The provider's ID, used to cancel. */
   providerId: string | null;
@@ -45,6 +45,16 @@ export const isHeld = (booking: Booking | null, kind: ItemKind): boolean =>
   booking?.items.some(
     (item) => item.kind === kind && ["booking", "booked", "unknown"].includes(item.status),
   ) ?? false;
+
+/** Bookings that exist, or may exist, at the provider and that only this trip has a record of. */
+export const unresolved = (booking: Booking | null): BookingItem[] =>
+  booking?.items.filter(({ status }) => status === "booked" || status === "unknown") ?? [];
+
+/** Why a trip cannot be cleared, in words for the user. */
+export const CLEAR_PROBLEMS = {
+  booking: "Wait until the booking is confirmed",
+  unresolved: "This trip has bookings that you haven't seen yet. Check them before you clear it",
+} as const;
 
 /** What the user sends when they tap "Approve". */
 export type Approval<Party> = { approved: true; price: Money; party: Party } | { approved: false };

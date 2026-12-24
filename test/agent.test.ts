@@ -298,6 +298,61 @@ describe("planning a trip", () => {
     expect((await stateOf(agent)).flights.selectedId).toBe("demo-flight-1");
   });
 
+  it("does not choose a flight when the user names a stay", async () => {
+    const agent = await flightsFound();
+    await agent.sendMessage("the second hotel");
+    expect((await stateOf(agent)).flights.selectedId).toBeNull();
+    expect(await lastReply(agent)).toMatch(/asking about the flight now/);
+  });
+
+  it("keeps the stay when only the departure city changes", async () => {
+    const agent = await flightsFound();
+    await selectFlight(agent, "demo-flight-1");
+    await agent.updateDetails({ stayType: "hotel", stayArea: "anywhere", nightlyBudget: 200 });
+    await agent.sendMessage("the cheapest");
+    const { selectedId } = (await stateOf(agent)).stays;
+    expect(selectedId).not.toBeNull();
+    await agent.updateDetails({ origin: "Porto" });
+    const { flights, stays } = await stateOf(agent);
+    expect(flights.selectedId).toBeNull();
+    expect(stays.selectedId).toBe(selectedId);
+  });
+
+  it("replaces the airport links when another flight leaves from another airport", async () => {
+    const agent = await flightsFound();
+    await runInDurableObject(agent, (instance: TripAgent) => {
+      const { flights } = instance.state;
+      const options = flights.options.map((option, index) =>
+        index === 1 ? { ...option, outbound: { ...option.outbound, from: "OPO" } } : option,
+      );
+      instance.setState({ ...instance.state, flights: { ...flights, options } });
+    });
+    await agent.updateDetails({ needsTransport: true, transportFrom: "Rossio" });
+    await selectFlight(agent, "demo-flight-1");
+    const before = (await stateOf(agent)).transport.options[0]!.title;
+    await selectFlight(agent, "demo-flight-2");
+    const after = (await stateOf(agent)).transport.options[0]!.title;
+    expect(before).not.toMatch(/OPO/);
+    expect(after).toMatch(/OPO/);
+  });
+
+  it("drops saved results that no longer match the trip", async () => {
+    const agent = await flightsFound();
+    const name = await runInDurableObject(agent, (instance: TripAgent) => instance.name);
+    await selectFlight(agent, "demo-flight-1");
+    await agent.updateDetails({ stayType: "hotel", stayArea: "anywhere", nightlyBudget: 200 });
+    // An older version changes the destination and leaves the stays alone.
+    await runInDurableObject(agent, (instance: TripAgent) => {
+      const { details } = instance.state;
+      instance.setState({ ...instance.state, details: { ...details, destination: "Paris" } });
+    });
+    await evictDurableObject(agent);
+    // Connecting starts the agent again.
+    const { flights, stays } = await stateOf(await agentFor(name));
+    expect(flights).toMatchObject({ status: "idle", options: [] });
+    expect(stays).toMatchObject({ status: "idle", options: [] });
+  });
+
   it("sends nothing more to Duffel once the trip is cleared", async () => {
     const agent = await flightsFound();
     await runInDurableObject(agent, async (instance: TripAgent) => {

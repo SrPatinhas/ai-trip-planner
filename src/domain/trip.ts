@@ -87,6 +87,25 @@ const problems: Record<DetailField, string> = {
   nightlyBudget: "The price per night has to be an amount above zero, in euros.",
 };
 
+const STREET =
+  /\b(?:street|st|road|rd|avenue|ave|lane|ln|drive|boulevard|blvd|rua|avenida|av|travessa|largo|calle|via|rue|stra(?:ss|ß)e|str)\b|stra(?:ss|ß)e\b/iu;
+const NUMBERED_PLACE = /\b(?:terminal|platform|gate|pier|exit|line|zone|district)\s+\d+\b/gi;
+
+/**
+ * Whether a place looks like someone's address: a postcode, or a number next to
+ * a street or at either end. The place goes to a web search, which needs no more
+ * than an area.
+ */
+export function isStreetAddress(place: string): boolean {
+  const text = place.trim().replace(NUMBERED_PLACE, "");
+  return (
+    /\b\d{4,5}(?:-\d{3})?\b/.test(text) ||
+    /^\d+\s*[a-z]?[\s,]+\p{L}/iu.test(text) ||
+    /\p{L}[\s,]+(?:n\.?[ºo°]?\s*)?\d+\s*[a-z]?(?:$|\s*,)/iu.test(text) ||
+    (STREET.test(text) && /\d/.test(text))
+  );
+}
+
 /** Applies the changes that are valid and explains the ones that are not. */
 export function mergeDetails(
   current: TripDetails,
@@ -102,6 +121,10 @@ export function mergeDetails(
     if (value === undefined || value === null || value === "") continue;
     if (PLACES.includes(field) && typeof value === "string" && removePrivateDetails(value, today).removed) {
       found.push("I didn't save a place that had personal details in it.");
+      continue;
+    }
+    if (field === "transportFrom" && typeof value === "string" && isStreetAddress(value)) {
+      found.push("An area or station is enough, so I didn't save the full address.");
       continue;
     }
     const parsed = fields[field].safeParse(value);
@@ -204,7 +227,7 @@ export function outdatedBy(before: TripDetails, after: TripDetails) {
   return {
     flights,
     transport: flights || differ(before, after, ["needsTransport", "transportFrom"]),
-    stays: flights || differ(before, after, STAY),
+    stays: differ(before, after, ["destination", "departOn", "returnOn", "travellers", ...STAY]),
   };
 }
 

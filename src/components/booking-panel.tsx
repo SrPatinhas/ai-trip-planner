@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { selected, type TripState } from "../agent/state";
-import { type BookingItem, isHeld, type ItemKind, type ItemStatus } from "../domain/booking";
+import { type BookingItem, isHeld, type ItemStatus } from "../domain/booking";
 import { formatMoney } from "../domain/format";
 import type { Money } from "../domain/money";
 import type { Party } from "../domain/travellers";
@@ -12,7 +12,7 @@ interface BookingPanelProps {
   onStart: () => void;
   onApprove: (approvalId: string, price: Money, party: Party) => void;
   onDecline: (approvalId: string) => void;
-  onCancel: (kind: ItemKind) => void;
+  onCancel: (approvalId: string) => void;
 }
 
 const STATUS: Record<ItemStatus, string> = {
@@ -28,7 +28,8 @@ const STATUS: Record<ItemStatus, string> = {
 
 export function BookingPanel({ trip, onStart, onApprove, onDecline, onCancel }: BookingPanelProps) {
   const { booking, details } = trip;
-  const [saved, setSaved] = useState(loadParty);
+  const [saved, setSaved] = useState(() => loadParty());
+  const [kept, setKept] = useState(true);
   // Details saved for another number of travellers have to be completed first.
   const party = saved?.travellers.length === details.travellers ? saved : null;
 
@@ -60,10 +61,16 @@ export function BookingPanel({ trip, onStart, onApprove, onDecline, onCancel }: 
           count={details.travellers ?? 1}
           saved={saved}
           onSave={(next) => {
-            saveParty(next);
+            setKept(saveParty(next));
             setSaved(next);
           }}
         />
+      )}
+      {!kept && (
+        <p className="error" role="alert">
+          This browser couldn't save the traveller details. You can use them now, but they are gone
+          once you refresh or close this page.
+        </p>
       )}
       {hasTrip && !done && !booking?.running && (
         <>
@@ -91,7 +98,7 @@ interface ItemProps {
 }
 
 function Item({ item, canCancel, party, onApprove, onDecline, onCancel }: ItemProps) {
-  const { kind, title, price, previousPrice, status, approvalId, reference, problem } = item;
+  const { title, price, previousPrice, status, approvalId, reference, problem } = item;
   return (
     <li>
       <div className="card-header">
@@ -120,8 +127,8 @@ function Item({ item, canCancel, party, onApprove, onDecline, onCancel }: ItemPr
           </button>
         </div>
       )}
-      {status === "booked" && (
-        <button type="button" className="quiet" disabled={!canCancel} onClick={() => onCancel(kind)}>
+      {status === "booked" && approvalId && (
+        <button type="button" className="quiet" disabled={!canCancel} onClick={() => onCancel(approvalId)}>
           Cancel this booking
         </button>
       )}

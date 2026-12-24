@@ -3,8 +3,10 @@ import {
   type Approval,
   type BookingItem,
   type BookResult,
+  CLEAR_PROBLEMS,
   type ItemKind,
   isHeld,
+  unresolved,
 } from "../domain/booking";
 import { bestFlights } from "../domain/flights";
 import { formatDate, formatEuros, formatMoney, plural } from "../domain/format";
@@ -33,7 +35,7 @@ import { flightProvider } from "../providers/flights";
 import { stayProvider } from "../providers/stays";
 import { transportProvider } from "../providers/transport";
 import type { BookingParams } from "../workflows/booking";
-import { type Assistant, LlmAssistant } from "./assistant";
+import { type Assistant, LlmAssistant, type Reading } from "./assistant";
 import { DemoAssistant } from "./demo-assistant";
 import { describeFlight, describeStay, describeSummary } from "./replies";
 import {
@@ -44,22 +46,25 @@ import {
   MAX_MESSAGES,
   noChoice,
   openList,
+  type Searches,
+  searchInputs,
   selected,
   TRIP_DELETED,
   type TripState,
+  withoutOutdated,
 } from "./state";
 
 const PRIVATE =
   "I removed personal details from your message. You don't need to share them in the chat.";
-
-/** The searchable parts of the trip and what each one finds. */
-type Searches = Pick<TripState, "flights" | "transport" | "stays">;
 
 /**
  * Cloudflare keeps a finished workflow's data for this long. It includes the
  * traveller details sent with each approval, so keep it short.
  */
 const BOOKING_RETENTION = { successRetention: "1 hour", errorRetention: "1 hour" } as const;
+
+/** The most workflows that Cloudflare deletes in one call. */
+const MAX_WORKFLOW_BATCH = 100;
 
 const newItem = {
   previousPrice: null,
@@ -73,8 +78,11 @@ const newItem = {
 const UNKNOWN_RESULT =
   "It may have been booked, so I won't try again. Check it in the provider's dashboard.";
 
-export function chooseAssistant({ AI, DEMO }: Env): Assistant {
-  if (DEMO === "true") return new DemoAssistant();
+/** Whether Cloudflare says that a workflow run does not exist. */
+const isMissing = ({ message }: { message: string }): boolean => /not.?found|not exist/i.test(message);
+
+export function chooseAssistant({ AI, DEMO, EVAL }: Env): Assistant {
+  if (DEMO === "true" && EVAL !== "true") return new DemoAssistant();
   if (AI) return LlmAssistant.onWorkersAI(AI);
   // Never answer with the demo's stand-in without saying so. The form still works.
   return { read: () => Promise.reject(new Error("The AI binding is missing")) };
@@ -92,6 +100,9 @@ export class TripAgent extends Agent<Env, TripState> {
   /** Stops searches that are still running when the trip is cleared. */
   private readonly searches = new AbortController();
 
+  /** What stopped the last action, or null. The user only gets a general message, so the evals look here. */
+  lastFailure: unknown = null;
+
   /** Browsers can read the state but not write it. Every change goes through a method. */
   override validateStateChange(_next: TripState, source: Connection | "server"): void {
     if (source !== "server") throw new Error("The trip can only be changed by the agent");
@@ -102,14 +113,17 @@ export class TripAgent extends Agent<Env, TripState> {
     const saved: TripState = { ...this.initialState, ...this.state };
     const resume = <Option>(choice: Choice<Option>) =>
       choice.status === "searching" ? noChoice : choice;
-    this.setState({
-      ...saved,
-      busy: false,
-      details: { ...this.initialState.details, ...saved.details },
-      flights: resume(saved.flights),
-      transport: resume(saved.transport),
-      stays: resume(saved.stays),
-    });
+    // A version of the app that did not know a part may have changed the trip around it.
+    this.setState(
+      withoutOutdated({
+        ...saved,
+        busy: false,
+        details: { ...this.initialState.details, ...saved.details },
+        flights: resume(saved.flights),
+        transport: resume(saved.transport),
+        stays: resume(saved.stays),
+      }),
+    );
   }
 
   /**
@@ -129,7 +143,7 @@ export class TripAgent extends Agent<Env, TripState> {
       const { text: message, removed } = removePrivateDetails(typed, this.today());
       const history = this.state.messages;
       this.say("user", message);
-      const { changes, pick, answer } = await this.assistant.read(message, {
+      const { changes, pick, pickKind, answer } = await this.assistant.read(message, {
         today: this.today(),
         details: this.state.details,
         asked: this.asked(),
@@ -138,7 +152,7 @@ export class TripAgent extends Agent<Env, TripState> {
       });
       const checked = withoutInventedPrices(changes, message);
       const problems = [...checked.problems, ...this.applyDetails(checked.changes)];
-      const picked = pick === null ? null : this.pickOption(pick, seen);
+      const picked = pick === null ? null : this.pickOption(pick, pickKind, seen);
       await this.continueTrip([removed ? PRIVATE : null, answer, ...problems, picked]);
     });
     return null;
@@ -157,7 +171,7 @@ export class TripAgent extends Agent<Env, TripState> {
     await this.work(async () => {
       const locked = part === "transport" ? null : this.lockedReason(part);
       if (locked) return this.say("assistant", locked);
-      this.update({ [part]: noChoice });
+      this.reset(part);
       await this.continueTrip([]);
     });
   }
@@ -186,6 +200,7 @@ export class TripAgent extends Agent<Env, TripState> {
         { kind: "stay" as const, offer: stay },
       ].filter(({ kind }) => !isHeld(booking, kind));
       if (chosen.length === 0) throw new Error("Everything is booked");
+      const day = this.today();
       if (!(await this.mayUse("bookings"))) return this.say("assistant", limitMessage("bookings"));
 
       const bookingId = crypto.randomUUID();
@@ -210,9 +225,25 @@ export class TripAgent extends Agent<Env, TripState> {
         });
       } catch (error) {
         this.finishBooking(bookingId);
+        if (await this.neverStarted(bookingId)) await this.usage.giveBack("bookings", this.name, day);
         throw error;
       }
     });
+  }
+
+  /**
+   * Whether a run that failed to start surely does not exist. Cloudflare can
+   * create it and still lose the answer, so this also stops it. Only a clear
+   * "not found" counts, because anything else may have used the service.
+   */
+  private async neverStarted(bookingId: string): Promise<boolean> {
+    try {
+      const { errors } = await this.env.BOOKING.deleteBatch([bookingId]);
+      return errors.length > 0 && errors.every(isMissing);
+    } catch (error) {
+      console.error("Could not check whether the booking started", error);
+      return false;
+    }
   }
 
   /**
@@ -233,18 +264,20 @@ export class TripAgent extends Agent<Env, TripState> {
     await this.answer(this.itemAwaiting(approvalId), { approved: false });
   }
 
+  /** Cancels the booking that the page showed. Its approval ID tells it from a later one. */
   @callable()
-  async cancelItem(kind: ItemKind): Promise<void> {
+  async cancelItem(approvalId: string): Promise<void> {
     await this.work(async () => {
       const { booking } = this.state;
-      const item = booking?.items.find((candidate) => candidate.kind === kind);
+      const item = booking?.items.find((candidate) => candidate.approvalId === approvalId);
       if (!booking || booking.running || item?.status !== "booked") {
         throw new Error("This item can't be cancelled");
       }
+      const { kind, title } = item;
       try {
         await bookingProvider(this.env, kind).cancel(item.providerId!);
         this.updateItem(booking.id, kind, { status: "cancelled" });
-        this.say("assistant", `I cancelled the ${kind}: ${item.title}.`);
+        this.say("assistant", `I cancelled the ${kind}: ${title}.`);
       } catch (error) {
         console.error("Cancelling failed", error);
         this.say("assistant", `I couldn't cancel the ${kind}, so treat it as still booked. Try again in a moment.`);
@@ -259,8 +292,10 @@ export class TripAgent extends Agent<Env, TripState> {
   }
 
   askApproval(bookingId: string, kind: ItemKind, approvalId: string, price: Money): void {
-    const item = this.state.booking?.items.find((candidate) => candidate.kind === kind);
-    if (!item) return;
+    // A run that was replaced or cleared has nothing left to ask.
+    const { booking } = this.state;
+    const item = booking?.items.find((candidate) => candidate.kind === kind);
+    if (booking?.id !== bookingId || !item) return;
     const changed = !samePrice(item.price, price);
     this.updateItem(bookingId, kind, {
       status: "approval",
@@ -288,6 +323,7 @@ export class TripAgent extends Agent<Env, TripState> {
     kind: ItemKind,
     result: Exclude<BookResult, { status: "price-changed" }>,
   ): void {
+    if (this.state.booking?.id !== bookingId) return;
     if (result.status === "booked") {
       const { id, reference } = result;
       this.updateItem(bookingId, kind, { status: "booked", providerId: id, reference });
@@ -336,34 +372,58 @@ export class TripAgent extends Agent<Env, TripState> {
    * TRIP_DELETED before it says that the trip is gone. Calling this again
    * repeats a deletion that failed. A repeat that arrives after the deletion
    * finds another trip under the same browser ID, and leaves it alone.
+   *
+   * Nobody can cancel or look up a booking here afterwards, so `released` must
+   * name the approval of every one that the user was shown and let go.
    */
   @callable()
-  async clearData(tripId: string): Promise<void> {
+  async clearData(tripId: string, released: string[] = []): Promise<void> {
     if (tripId !== this.state.tripId) return;
     const { booking } = this.state;
-    if (booking?.items.some(({ status }) => status === "booking")) {
-      throw new Error("Wait until the booking is confirmed");
+    if (booking?.items.some(({ status }) => status === "booking")) throw new Error(CLEAR_PROBLEMS.booking);
+    if (unresolved(booking).some(({ approvalId }) => !released.includes(approvalId!))) {
+      throw new Error(CLEAR_PROBLEMS.unresolved);
     }
     // Close the trip before anything else, so that no approval can slip in while the rest stops.
     this.setState({ ...this.initialState, tripId, cleared: true });
     this.searches.abort();
-    // The deletion comes last, because it also removes what is needed to stop the workflow.
-    if (booking?.running) {
-      await this.terminateWorkflow(booking.id).catch((error) =>
-        console.error("Could not stop the booking workflow", error),
-      );
-    }
     await this.schedule(0, "deleteEverything", undefined, { idempotent: true });
   }
 
-  /** Runs from an alarm, because destroying an agent during a call would cut off the reply. */
-  async deleteEverything(): Promise<void> {
-    await this.usage.forget(this.name);
+  /**
+   * Runs from an alarm, because destroying an agent during a call would cut off
+   * the reply. If a part cannot be deleted, it keeps what it needs and tries again.
+   */
+  async deleteEverything(attempt = 1): Promise<void> {
+    try {
+      await this.deleteBookingRuns();
+      await this.usage.forget(this.name);
+    } catch (error) {
+      console.error("Could not delete the whole trip yet", error);
+      await this.schedule(Math.min(60 * attempt, 3600), "deleteEverything", attempt + 1, { idempotent: true });
+      return;
+    }
     await this.ctx.storage.deleteAll();
     await this.ctx.storage.sync();
     this.broadcast(JSON.stringify({ type: TRIP_DELETED }));
     // Nothing is stored now. This closes the connections and stops the empty agent.
     await this.destroy();
+  }
+
+  /** Stops the booking workflows of this trip and deletes the traveller details that they keep. */
+  private async deleteBookingRuns(): Promise<void> {
+    let cursor: string | undefined;
+    do {
+      const page = this.getWorkflows({ workflowName: "BOOKING", limit: MAX_WORKFLOW_BATCH, cursor });
+      const ids = page.workflows.map(({ workflowId }) => workflowId);
+      if (ids.length > 0) {
+        const { errors } = await this.env.BOOKING.deleteBatch(ids);
+        // Cloudflare may have deleted an old run already.
+        const failed = errors.filter((error) => !isMissing(error));
+        if (failed.length > 0) throw new Error(`Could not delete ${failed.length} booking workflows`);
+      }
+      cursor = page.nextCursor ?? undefined;
+    } while (cursor);
   }
 
   private itemAwaiting(approvalId: string): BookingItem {
@@ -414,9 +474,11 @@ export class TripAgent extends Agent<Env, TripState> {
   private async work(action: () => Promise<void>): Promise<void> {
     this.assertReady();
     this.update({ busy: true });
+    this.lastFailure = null;
     try {
       await action();
     } catch (error) {
+      this.lastFailure = error;
       if (this.state.cleared) return;
       console.error("An action failed", error);
       this.say("assistant", "Sorry, something went wrong just now. Please try that again.");
@@ -481,9 +543,11 @@ export class TripAgent extends Agent<Env, TripState> {
         `I found ${plural(stays.options.length, `${details.stayType} option`)}, from ${cheapest} for ${plural(nights(details), "night")}. Which one would you like?`,
       );
     }
-    const summary = describeSummary(summarise({ flight, stay, budget: details.budget }));
     const { booking } = this.state;
-    const open = !booking?.running && !(isHeld(booking, "flight") && isHeld(booking, "stay"));
+    const settled = booking?.running || isHeld(booking, "flight");
+    const costs = summarise({ flight, stay, budget: details.budget, settled });
+    const summary = describeSummary(costs);
+    const open = !costs.expired && !booking?.running && !(isHeld(booking, "flight") && isHeld(booking, "stay"));
     return reply(open ? `${summary} To book it, tap Book this trip on the screen.` : summary);
   }
 
@@ -523,15 +587,16 @@ export class TripAgent extends Agent<Env, TripState> {
     fallback: string,
     find: () => Promise<Searches[Part]["options"]>,
   ): Promise<void> {
+    const inputs = searchInputs(part, this.state);
     this.update({ [part]: { ...noChoice, status: "searching" } });
     try {
       if (!(await this.mayUse(part))) throw new ProviderError(limitMessage(part));
       const options = await find();
-      this.update({ [part]: { ...noChoice, status: "ready", options, searchId: crypto.randomUUID() } });
+      this.update({ [part]: { ...noChoice, status: "ready", options, searchId: crypto.randomUUID(), inputs } });
     } catch (error) {
       if (this.state.cleared) throw error;
       if (!(error instanceof ProviderError)) console.error(`Search failed: ${part}`, error);
-      this.update({ [part]: { ...noChoice, status: "failed", problem: messageFor(error, fallback) } });
+      this.update({ [part]: { ...noChoice, status: "failed", inputs, problem: messageFor(error, fallback) } });
     }
   }
 
@@ -550,9 +615,17 @@ export class TripAgent extends Agent<Env, TripState> {
   }
 
   /** Selects by position in the open list and returns what to tell the user. */
-  private pickOption(number: number, seen: string | null | undefined): string | null {
+  private pickOption(
+    number: number,
+    kind: Reading["pickKind"],
+    seen: string | null | undefined,
+  ): string | null {
     const open = openList(this.state);
     if (!open) return null;
+    const openKind = open === "flights" ? "flight" : "stay";
+    if (kind && kind !== openKind) {
+      return `I'm asking about the ${openKind} now, so I didn't select anything. To choose a ${kind}, use its list on the screen.`;
+    }
     const { options, searchId } = this.state[open];
     const option = options[number - 1];
     return option ? this.select(open, option.id, seen === undefined ? searchId : seen) : `There is no option ${number}.`;
@@ -568,6 +641,11 @@ export class TripAgent extends Agent<Env, TripState> {
       : null;
   }
 
+  /** Forgets what a search found. The transport links belong to the chosen flight, so they go with it. */
+  private reset(part: keyof Searches): void {
+    this.update({ [part]: noChoice, ...(part === "flights" && { transport: noChoice }) });
+  }
+
   private select(part: "flights" | "stays", id: string, searchId: string | null): string {
     const choice = this.state[part];
     if (searchId !== choice.searchId) return "The options have changed since you chose, so I didn't select one.";
@@ -577,10 +655,12 @@ export class TripAgent extends Agent<Env, TripState> {
     if (locked) return locked;
     if ("expiresAt" in option && Date.parse(option.expiresAt) <= Date.now()) {
       // The next step searches again, because nothing is found now.
-      this.update({ [part]: noChoice });
+      this.reset(part);
       return "That offer has expired, so I looked for new ones.";
     }
     this.update({ [part]: { ...choice, selectedId: id } });
+    // Another flight can leave from another airport.
+    if (this.state.transport.inputs !== searchInputs("transport", this.state)) this.reset("transport");
     return `${"airline" in option ? option.airline : option.name} is in your trip.`;
   }
 

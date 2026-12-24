@@ -20,15 +20,22 @@ export const partySchema = z.object({
 /** Everyone on the trip, with one contact for all of them. */
 export type Party = z.infer<typeof partySchema>;
 
+/** What can be wrong with the travellers, in words for the user. */
+export const PARTY_PROBLEMS = {
+  invalid: "Some traveller details are missing or not valid",
+  count: "Wrong number of travellers",
+  age: "Every traveller must be 18 or older",
+} as const;
+
 /** Checks what the browser sent. Offers are priced for adults, so everyone must be 18 on departure. */
 export function readParty(input: unknown, count: number, departOn: string): Party {
   const parsed = partySchema.safeParse(input);
   // The parser's own message could repeat personal data in the logs.
-  if (!parsed.success) throw new Error("Some traveller details are missing or not valid");
-  if (parsed.data.travellers.length !== count) throw new Error("Wrong number of travellers");
+  if (!parsed.success) throw new Error(PARTY_PROBLEMS.invalid);
+  if (parsed.data.travellers.length !== count) throw new Error(PARTY_PROBLEMS.count);
   const limit = `${Number(departOn.slice(0, 4)) - 18}${departOn.slice(4)}`;
   if (parsed.data.travellers.some(({ bornOn }) => bornOn > limit)) {
-    throw new Error("Every traveller must be 18 or older");
+    throw new Error(PARTY_PROBLEMS.age);
   }
   return parsed.data;
 }
