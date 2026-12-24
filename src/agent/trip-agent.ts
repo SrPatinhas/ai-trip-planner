@@ -22,7 +22,7 @@ import { messageFor, ProviderError } from "../providers/errors";
 import { flightProvider } from "../providers/flights";
 import { stayProvider } from "../providers/stays";
 import { transportProvider } from "../providers/transport";
-import { type Assistant, LlmAssistant } from "./assistant";
+import { type Assistant, LlmAssistant, type Reading } from "./assistant";
 import { DemoAssistant } from "./demo-assistant";
 import { describeFlight, describeStay, describeSummary } from "./replies";
 import {
@@ -33,16 +33,16 @@ import {
   MAX_MESSAGES,
   noChoice,
   openList,
+  type Searches,
+  searchInputs,
   selected,
   TRIP_DELETED,
   type TripState,
+  withoutOutdated,
 } from "./state";
 
 const PRIVATE =
   "I removed personal details from your message. You don't need to share them in the chat.";
-
-/** The searchable parts of the trip and what each one finds. */
-type Searches = Pick<TripState, "flights" | "transport" | "stays">;
 
 export function chooseAssistant({ AI, DEMO }: Env): Assistant {
   if (DEMO === "true") return new DemoAssistant();
@@ -73,14 +73,17 @@ export class TripAgent extends Agent<Env, TripState> {
     const saved: TripState = { ...this.initialState, ...this.state };
     const resume = <Option>(choice: Choice<Option>) =>
       choice.status === "searching" ? noChoice : choice;
-    this.setState({
-      ...saved,
-      busy: false,
-      details: { ...this.initialState.details, ...saved.details },
-      flights: resume(saved.flights),
-      transport: resume(saved.transport),
-      stays: resume(saved.stays),
-    });
+    // A version of the app that did not know a part may have changed the trip around it.
+    this.setState(
+      withoutOutdated({
+        ...saved,
+        busy: false,
+        details: { ...this.initialState.details, ...saved.details },
+        flights: resume(saved.flights),
+        transport: resume(saved.transport),
+        stays: resume(saved.stays),
+      }),
+    );
   }
 
   /**
@@ -100,7 +103,7 @@ export class TripAgent extends Agent<Env, TripState> {
       const { text: message, removed } = removePrivateDetails(typed, this.today());
       const history = this.state.messages;
       this.say("user", message);
-      const { changes, pick, answer } = await this.assistant.read(message, {
+      const { changes, pick, pickKind, answer } = await this.assistant.read(message, {
         today: this.today(),
         details: this.state.details,
         asked: this.asked(),
@@ -109,7 +112,7 @@ export class TripAgent extends Agent<Env, TripState> {
       });
       const checked = withoutInventedPrices(changes, message);
       const problems = [...checked.problems, ...this.applyDetails(checked.changes)];
-      const picked = pick === null ? null : this.pickOption(pick, seen);
+      const picked = pick === null ? null : this.pickOption(pick, pickKind, seen);
       await this.continueTrip([removed ? PRIVATE : null, answer, ...problems, picked]);
     });
     return null;
@@ -126,7 +129,7 @@ export class TripAgent extends Agent<Env, TripState> {
   async searchAgain(part: keyof Searches): Promise<void> {
     if (!["flights", "transport", "stays"].includes(part)) throw new Error("Unknown search");
     await this.work(() => {
-      this.update({ [part]: noChoice });
+      this.reset(part);
       return this.continueTrip([]);
     });
   }
@@ -274,15 +277,16 @@ export class TripAgent extends Agent<Env, TripState> {
     fallback: string,
     find: () => Promise<Searches[Part]["options"]>,
   ): Promise<void> {
+    const inputs = searchInputs(part, this.state);
     this.update({ [part]: { ...noChoice, status: "searching" } });
     try {
       if (!(await this.mayUse(part))) throw new ProviderError(limitMessage(part));
       const options = await find();
-      this.update({ [part]: { ...noChoice, status: "ready", options, searchId: crypto.randomUUID() } });
+      this.update({ [part]: { ...noChoice, status: "ready", options, searchId: crypto.randomUUID(), inputs } });
     } catch (error) {
       if (this.state.cleared) throw error;
       if (!(error instanceof ProviderError)) console.error(`Search failed: ${part}`, error);
-      this.update({ [part]: { ...noChoice, status: "failed", problem: messageFor(error, fallback) } });
+      this.update({ [part]: { ...noChoice, status: "failed", inputs, problem: messageFor(error, fallback) } });
     }
   }
 
@@ -301,12 +305,25 @@ export class TripAgent extends Agent<Env, TripState> {
   }
 
   /** Selects by position in the open list and returns what to tell the user. */
-  private pickOption(number: number, seen: string | null | undefined): string | null {
+  private pickOption(
+    number: number,
+    kind: Reading["pickKind"],
+    seen: string | null | undefined,
+  ): string | null {
     const open = openList(this.state);
     if (!open) return null;
+    const openKind = open === "flights" ? "flight" : "stay";
+    if (kind && kind !== openKind) {
+      return `I'm asking about the ${openKind} now, so I didn't select anything. To choose a ${kind}, use its list on the screen.`;
+    }
     const { options, searchId } = this.state[open];
     const option = options[number - 1];
     return option ? this.select(open, option.id, seen === undefined ? searchId : seen) : `There is no option ${number}.`;
+  }
+
+  /** Forgets what a search found. The transport links belong to the chosen flight, so they go with it. */
+  private reset(part: keyof Searches): void {
+    this.update({ [part]: noChoice, ...(part === "flights" && { transport: noChoice }) });
   }
 
   private select(part: "flights" | "stays", id: string, searchId: string | null): string {
@@ -316,10 +333,12 @@ export class TripAgent extends Agent<Env, TripState> {
     if (!option) return "That option is no longer in the list.";
     if ("expiresAt" in option && Date.parse(option.expiresAt) <= Date.now()) {
       // The next step searches again, because nothing is found now.
-      this.update({ [part]: noChoice });
+      this.reset(part);
       return "That offer has expired, so I looked for new ones.";
     }
     this.update({ [part]: { ...choice, selectedId: id } });
+    // Another flight can leave from another airport.
+    if (this.state.transport.inputs !== searchInputs("transport", this.state)) this.reset("transport");
     return `${"airline" in option ? option.airline : option.name} is in your trip.`;
   }
 

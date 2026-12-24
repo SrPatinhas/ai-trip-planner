@@ -88,8 +88,8 @@ export class LiteApiStays implements StayProvider {
     const hotels = new Map(found.hotels.map((hotel) => [hotel.id, hotel]));
     return found.data.flatMap(({ hotelId, roomTypes }) => {
       const hotel = hotels.get(hotelId);
-      const room = roomTypes[0];
-      return hotel && room ? [toOffer(hotel, room)] : [];
+      const offer = hotel && roomTypes.map((room) => toOffer(hotel, room)).find((option) => option !== null);
+      return offer ? [offer] : [];
     });
   }
 
@@ -132,14 +132,19 @@ function rooms(travellers: number): { adults: number }[] {
   }));
 }
 
-/** An offer has one rate for each room, so its price is their sum. */
-function toOffer(hotel: Hotel, { offerId, rates: roomRates }: RoomType): StayOffer {
+/**
+ * An offer has one rate for each room, so its price is their sum. Null when the
+ * fees on arrival are in several currencies, because no total would be complete.
+ */
+function toOffer(hotel: Hotel, { offerId, rates: roomRates }: RoomType): StayOffer | null {
   const price = addUp(roomRates.map(({ retailRate }) => retailRate.total[0]!))[0]!;
   const later: Money[] = roomRates.flatMap(({ retailRate }) =>
     (retailRate.taxesAndFees ?? [])
       .filter(({ included, amount }) => !included && amount)
       .map(({ amount, currency }) => ({ amount: amount!, currency: currency ?? price.currency })),
   );
+  const fees = addUp(later);
+  if (fees.length > 1) return null;
   const [first] = roomRates;
   const room = [first?.name, first?.boardName].filter(Boolean).join(", ") || "Room";
   return {
@@ -149,7 +154,7 @@ function toOffer(hotel: Hotel, { offerId, rates: roomRates }: RoomType): StayOff
     rating: hotel.rating || null,
     room: roomRates.length > 1 ? `${roomRates.length} rooms: ${room}` : room,
     price,
-    payAtStay: addUp(later)[0] ?? null,
+    payAtStay: fees[0] ?? null,
     refundable: roomRates.every(({ cancellationPolicies }) => cancellationPolicies?.refundableTag === "RFN"),
   };
 }

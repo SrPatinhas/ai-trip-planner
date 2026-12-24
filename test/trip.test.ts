@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   emptyDetails,
+  isStreetAddress,
   mergeDetails,
   missingForFlights,
   missingForStay,
@@ -72,6 +73,22 @@ describe("mergeDetails", () => {
   });
 });
 
+describe("isStreetAddress", () => {
+  it.each(["Rua Augusta 12", "221B Baker Street", "12 Main Street, Dublin", "Hauptstraße 5", "Chiado, 1200-109"])(
+    "refuses %s",
+    (place) => expect(isStreetAddress(place)).toBe(true),
+  );
+  it.each(["Rossio", "Oxford Street", "Lisboa Oriente station", "Terminal 2", "King's Cross"])("allows %s", (place) =>
+    expect(isStreetAddress(place)).toBe(false),
+  );
+
+  it("saves the rest of the message without the address", () => {
+    const { details, problems } = mergeDetails(emptyDetails, { transportFrom: "Rua Augusta 12", travellers: 2 }, today);
+    expect(details).toMatchObject({ transportFrom: null, travellers: 2 });
+    expect(problems.join()).toMatch(/area or station/);
+  });
+});
+
 describe("withoutInventedPrices", () => {
   it("drops a place that could state a price, unless the user wrote it", () => {
     const changes = { origin: "Three Rivers", destination: "Rome from €49", budget: 900 };
@@ -106,6 +123,8 @@ describe("outdatedBy", () => {
     [{ travellers: 3 }, { flights: true, transport: true, stays: true }],
     [{ stayType: "hotel" as const }, { flights: false, transport: false, stays: true }],
     [{ needsTransport: true }, { flights: false, transport: true, stays: false }],
+    [{ origin: "Porto" }, { flights: true, transport: true, stays: false }],
+    [{ departOn: "2027-05-11" }, { flights: true, transport: true, stays: true }],
     [{ budget: 1000 }, { flights: false, transport: false, stays: false }],
   ])("repeats only the searches affected by %o", (change, expected) => {
     expect(outdatedBy(trip, { ...trip, ...change })).toEqual(expected);

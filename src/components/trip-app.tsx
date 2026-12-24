@@ -60,11 +60,10 @@ export function TripApp() {
   }
 
   /** Resolves to false when the agent did not take the message. */
-  async function send(text: string): Promise<boolean> {
+  async function send(text: string, listId: string | null): Promise<boolean> {
     let refusal: string | null = null;
-    const list = openList(trip!);
     const answered = await run(async () => {
-      refusal = await agent.stub.sendMessage(text, list && trip![list].searchId);
+      refusal = await agent.stub.sendMessage(text, listId);
     });
     if (refusal) setError(refusal);
     return answered && !refusal;
@@ -103,6 +102,7 @@ export function TripApp() {
     );
   }
 
+  const list = openList(trip);
   return (
     <main className="planner">
       {!online && (
@@ -131,6 +131,7 @@ export function TripApp() {
       <Chat
         messages={trip.messages}
         busy={trip.busy}
+        listId={list && trip[list].searchId}
         onSend={send}
       />
       <div className="trip">
