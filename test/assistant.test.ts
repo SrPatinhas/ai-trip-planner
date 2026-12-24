@@ -1,6 +1,6 @@
 import { MockLanguageModelV4 } from "ai/test";
 import { describe, expect, it } from "vitest";
-import { LlmAssistant, type ReadingContext, withoutPrices } from "../src/agent/assistant";
+import { LlmAssistant, type ReadingContext, safeAnswer } from "../src/agent/assistant";
 import { DemoAssistant } from "../src/agent/demo-assistant";
 import { emptyDetails } from "../src/domain/trip";
 
@@ -89,7 +89,7 @@ describe("picking an option", () => {
   });
 });
 
-describe("withoutPrices", () => {
+describe("safeAnswer", () => {
   it.each([
     "Flights cost about €120.",
     "Around 90 euros a night.",
@@ -103,12 +103,17 @@ describe("withoutPrices", () => {
     "Around ٩٠ a night.",
   ])(
     "replaces an invented price: %s",
-    (answer) => expect(withoutPrices(answer)).toMatch(/only quote prices from a real search/),
+    (answer) => expect(safeAnswer(answer)).toMatch(/only quote prices from a real search/),
+  );
+
+  it.each(["I have booked your flight.", "Your room is reserved!", "I cancelled it."])(
+    "replaces a claim about a booking: %s",
+    (answer) => expect(safeAnswer(answer)).toMatch(/You approve each item and its price/),
   );
 
   it("keeps other answers", () => {
-    expect(withoutPrices("Rome is warm in May.")).toBe("Rome is warm in May.");
-    expect(withoutPrices("  ")).toBeNull();
+    expect(safeAnswer("Rome is warm in May.")).toBe("Rome is warm in May.");
+    expect(safeAnswer("  ")).toBeNull();
   });
 });
 

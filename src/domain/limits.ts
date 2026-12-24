@@ -9,6 +9,7 @@ export const DAILY_LIMITS = {
   stays: { browser: 20, total: 200 },
   /** Each transport search costs AI Gateway credits. */
   transport: { browser: 10, total: 100 },
+  bookings: { browser: 10, total: 100 },
 } as const;
 
 export type Limited = keyof typeof DAILY_LIMITS;
@@ -18,6 +19,7 @@ const NAMES: Record<Limited, string> = {
   flights: "flight searches",
   stays: "stay searches",
   transport: "transport searches",
+  bookings: "bookings",
 };
 
 export const limitMessage = (what: Limited): string =>

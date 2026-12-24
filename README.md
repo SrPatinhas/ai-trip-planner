@@ -27,6 +27,7 @@ Open the address that Vite prints. `npm run dev` uses Workers AI, so it needs a 
 | `npm run dev:demo` | The same, on invented data and without accounts |
 | `npm run typecheck` | Generates the Worker types, then checks all TypeScript |
 | `npm test` | Runs the tests inside the Workers runtime |
+| `npm run eval` | Tests the real LLM with ten trips. Needs a Cloudflare account |
 | `npm run build` | Builds for production |
 
 ## Documents
@@ -35,6 +36,7 @@ Open the address that Vite prints. `npm run dev` uses Workers AI, so it needs a 
 |---|---|
 | [docs/PLAN.md](docs/PLAN.md) | Features, architecture, decisions and the list of pull requests |
 | [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) | Each external service, how to set it up and its variables |
+| [docs/EVALS.md](docs/EVALS.md) | How the planner is tested, and the daily limits |
 | [PROMPTS.md](PROMPTS.md) | Every prompt used to build this project with AI |
 
 ## How it meets the assignment

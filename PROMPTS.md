@@ -773,3 +773,7 @@ Claude fixed each review in its own pull request. This entry covers PR 4, and PR
 **Outcome in PR 5**
 
 All eight findings were valid. Each approval now belongs to one booking run, so an old screen can't approve, decline or cancel a later booking, and a replaced workflow can't change the current one. "Clear my data" first shows bookings that are still held, and it deletes the booking workflows before it says that the trip is gone. If that fails, it keeps trying. A problem with the travellers is explained instead of shown as a connection error. The page also works when the browser refuses to save the traveller details, and says so.
+
+**Outcome in PR 6**
+
+All five findings were valid. The evals now use the real LLM on invented data, check that before the first trip, and fail when the LLM never answered. When the LLM claims a booking, the reply explains the approval instead of pointing at a section that may not be there, and a new test covers a claim without any number. A booking run that surely never started is no longer counted towards the daily limit.
