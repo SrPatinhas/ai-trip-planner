@@ -17,6 +17,8 @@ export async function playTrip(messages: string[], assistant?: Assistant): Promi
   const agent = await getAgentByName(exports.TripAgent, crypto.randomUUID());
   return runInDurableObject(agent, async (instance: TripAgent) => {
     if (assistant) Object.assign(instance, { assistant });
+    // The page reports this as soon as it opens.
+    await instance.setTimeZone("Europe/Lisbon", true);
     const invented: string[] = [];
     let booked = false;
     for (const message of messages) {
@@ -25,7 +27,7 @@ export async function playTrip(messages: string[], assistant?: Assistant): Promi
       if (refusal) throw new Error(refusal);
       // The planner excuses itself to the user, but here a failed turn must not count as a good one.
       if (instance.lastFailure) throw new Error(`No answer to "${message}"`, { cause: instance.lastFailure });
-      invented.push(...inventedPrices(instance.state));
+      invented.push(...inventedPrices(instance.state, instance.foundStayPrices));
       booked ||= hasBooking(instance.state);
     }
     return { state: instance.state, invented, booked };

@@ -11,7 +11,7 @@ What each service does, how to set it up and which variables it needs. Checked o
 | [Duffel](#3-duffel-flights) | Flight search and test bookings | `DUFFEL_ACCESS_TOKEN` | PR 3 | Free in test mode |
 | [LiteAPI](#4-liteapi-stays) | Stay search and test bookings | `LITEAPI_KEY` | PR 4 | Free in sandbox |
 | [SerpApi](#5-serpapi-live-flight-prices) | Live prices for price watches | `SERPAPI_API_KEY` | PR 7 | Free for 250 searches a month |
-| [Web Push](#6-browser-notifications) | Price drop notifications | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | PR 7 | Free, no account |
+| [Web Push](#6-browser-notifications) | Price drop notifications | `PUSH_NOTIFICATIONS`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | PR 7 | Free, no account |
 
 ## Without any account
 
@@ -60,6 +60,7 @@ Runs the app, the agent, the LLM and voice. Workers AI is connected through a bi
 - The app stops at 200 chat messages a day for everyone, and 60 for each browser. A message over the limit is not stored. A new browser ID gets new limits, so one person can still use up the total for everyone. Preventing that needs accounts or another way to recognise people. A rate limit (`CONNECTIONS`) also stops each IP address at about 30 connections a minute. Neither needs setup.
 - Searches have daily limits too, so visitors cannot use up the Duffel, LiteAPI and AI Gateway accounts. They are listed in `src/domain/limits.ts`.
 - The Workers Paid plan continues past the limit at $0.011 per 1,000 Neurons.
+- A voice call uses at least 700 Neurons a minute, so the free plan covers about two full five-minute calls a day.
 - AI calls made while developing locally also use this allowance.
 
 ## 2. Cloudflare Web Search
@@ -159,7 +160,8 @@ A working key returns your plan and the searches left. The reply also contains y
 
 - The free plan has 250 searches a month. One daily watch uses about 30.
 - An identical search within an hour comes from cache and is not counted.
-- Listing the return flights for a round trip takes a second search.
+- The app checks at most eight prices a day for all visitors together, and runs at most five watches at once. Only three of the eight can come from "Check now", so the watches keep theirs. All limits are in `src/domain/limits.ts`.
+- The price is for one adult, so the target is for one traveller too.
 - The key is sent in the URL, so the app must never log these URLs.
 - SerpApi gets its data by scraping Google Flights. That is acceptable for this demo, but review it before any commercial use.
 
@@ -176,12 +178,16 @@ Tells the user about a price drop when the tab is closed. There is no account to
 2. Copy them to `.env`, with a contact address for the push services:
 
    ```bash
+   PUSH_NOTIFICATIONS="true"
    VAPID_PUBLIC_KEY="..."
    VAPID_PRIVATE_KEY="..."
    VAPID_SUBJECT="mailto:you@example.com"
    ```
 
 3. Use the same keys on Cloudflare. If they change, everyone has to turn notifications on again.
+4. Deploy with `PUSH_NOTIFICATIONS` set to `true`, in `.env` or in the shell. It is a build setting, not a secret.
+
+This step is optional. Without `PUSH_NOTIFICATIONS`, a deployment does not ask for the `VAPID_` secrets, and price drops still appear in the chat. If a notification cannot be sent, the app tries again for about a day, as long as the price is still news. Demo mode can use the keys too, because they need no account.
 
 Notifications need HTTPS or `localhost`. On iPhone and iPad, the site must first be added to the Home Screen.
 
@@ -192,5 +198,5 @@ Notifications need HTTPS or `localhost`. On iPhone and iPad, the site must first
 - [ ] `DUFFEL_ACCESS_TOKEN` set and checked
 - [ ] `LITEAPI_KEY` set and checked
 - [ ] `SERPAPI_API_KEY` set and checked
-- [ ] Three `VAPID_` variables set
+- [ ] Optional: `PUSH_NOTIFICATIONS` set to `true`, with the three `VAPID_` variables
 - [ ] The same variables added as secrets on Cloudflare

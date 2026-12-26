@@ -52,7 +52,7 @@ A "Clear my data" button deletes both. The page says so only after the server co
 ## Booking rules
 
 1. Recheck the price immediately before asking for approval.
-2. Approval is a tap on the screen that shows the item and exact price. A spoken "yes" is not enough.
+2. Approval is a tap on the screen that shows the item and exact price. A spoken "yes" is not enough. The page is the only thing that offers it, and chat and voice cannot reach it. The server checks the item, the price and that the approval is still open, but it cannot prove that a person tapped: whoever has the trip's random ID can send the same request. That is acceptable only because every booking is a test.
 3. If the price changes after approval, ask again.
 4. A retry must never create a second booking.
 5. If the provider does not say whether it booked, show "not confirmed" and never try again.
@@ -74,7 +74,7 @@ The interface must label test flights and live prices clearly, because they come
 
 ## Limits
 
-- **Workers AI:** 10,000 free Neurons a day. Live voice uses the most, so calls get a time limit.
+- **Workers AI:** 10,000 free Neurons a day. Listening to a call uses 700 a minute and speaking about 1,360 for every 1,000 characters, so a full five-minute call takes at least 3,500. Calls end after five minutes, with at most ten a day for everyone. More than about two a day needs the paid plan.
 - **SerpApi:** a daily watch uses about 30 searches a month. The demo allows five watches in total, about 150 a month, and leaves the rest for testing.
 - **Public demo:** daily limits on searches, messages and call time, for each visitor and for everyone together. Step 2 adds the one for messages: 60 for each browser and 200 in total, about the free Neurons of a day. Step 4 adds those for searches, listed in `src/domain/limits.ts`.
 

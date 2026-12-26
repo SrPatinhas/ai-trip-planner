@@ -56,6 +56,10 @@ export const CLEAR_PROBLEMS = {
   unresolved: "This trip has bookings that you haven't seen yet. Check them before you clear it",
 } as const;
 
+/** Why nothing is booked before the browser says that it saved its ID. */
+export const TRIP_NOT_SAVED =
+  "I can't book here, because this browser hasn't saved the trip. After a refresh, you couldn't cancel the booking";
+
 /** What the user sends when they tap "Approve". */
 export type Approval<Party> = { approved: true; price: Money; party: Party } | { approved: false };
 
