@@ -88,6 +88,7 @@ describe("voice calls", () => {
     const name = crypto.randomUUID();
     const { agent, spoken, hear } = await withSpeech(name);
     await runInDurableObject(agent, async (instance: TripAgent) => {
+      await instance.setTimeZone("Europe/Lisbon", true);
       await instance.updateDetails({
         origin: "Lisbon",
         destination: "Rome",

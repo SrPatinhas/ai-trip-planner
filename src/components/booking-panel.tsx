@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { selected, type TripState } from "../agent/state";
-import { type BookingItem, isHeld, type ItemStatus } from "../domain/booking";
+import { type BookingItem, isHeld, type ItemStatus, TRIP_NOT_SAVED } from "../domain/booking";
 import { formatMoney } from "../domain/format";
 import type { Money } from "../domain/money";
 import type { Party } from "../domain/travellers";
@@ -9,6 +9,8 @@ import { TravellersForm } from "./travellers-form";
 
 interface BookingPanelProps {
   trip: TripState;
+  /** Whether this browser can open the trip again. */
+  saved: boolean;
   onStart: () => void;
   onApprove: (approvalId: string, price: Money, party: Party) => void;
   onDecline: (approvalId: string) => void;
@@ -26,7 +28,7 @@ const STATUS: Record<ItemStatus, string> = {
   cancelled: "Cancelled",
 };
 
-export function BookingPanel({ trip, onStart, onApprove, onDecline, onCancel }: BookingPanelProps) {
+export function BookingPanel({ trip, saved: tripSaved, onStart, onApprove, onDecline, onCancel }: BookingPanelProps) {
   const { booking, details } = trip;
   const [saved, setSaved] = useState(() => loadParty());
   const [kept, setKept] = useState(true);
@@ -74,13 +76,15 @@ export function BookingPanel({ trip, onStart, onApprove, onDecline, onCancel }: 
       )}
       {hasTrip && !done && !booking?.running && (
         <>
-          <button type="button" disabled={!party || trip.busy} onClick={onStart}>
+          <button type="button" disabled={!tripSaved || !party || trip.busy} onClick={onStart}>
             Book this trip
           </button>
           <small>
-            {party
-              ? "You approve each item and its exact price before it is booked."
-              : "Save the traveller details first."}
+            {!tripSaved
+              ? `${TRIP_NOT_SAVED}.`
+              : party
+                ? "You approve each item and its exact price before it is booked."
+                : "Save the traveller details first."}
           </small>
         </>
       )}

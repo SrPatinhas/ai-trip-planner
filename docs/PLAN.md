@@ -52,7 +52,7 @@ A "Clear my data" button deletes both. The page says so only after the server co
 ## Booking rules
 
 1. Recheck the price immediately before asking for approval.
-2. Approval is a tap on the screen that shows the item and exact price. A spoken "yes" is not enough.
+2. Approval is a tap on the screen that shows the item and exact price. A spoken "yes" is not enough. The page is the only thing that offers it, and chat and voice cannot reach it. The server checks the item, the price and that the approval is still open, but it cannot prove that a person tapped: whoever has the trip's random ID can send the same request. That is acceptable only because every booking is a test.
 3. If the price changes after approval, ask again.
 4. A retry must never create a second booking.
 5. If the provider does not say whether it booked, show "not confirmed" and never try again.

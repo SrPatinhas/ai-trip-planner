@@ -43,6 +43,7 @@ const stops = (agent: Agent) =>
 
 async function tripReady(flight = "demo-flight-1", stay = "demo-stay-1"): Promise<Agent> {
   const agent = await newAgent();
+  await agent.setTimeZone("Europe/Lisbon", true);
   await agent.updateDetails({
     origin: "Lisbon",
     destination: "Rome",
@@ -225,6 +226,28 @@ describe("booking a trip", () => {
     expect((await itemOf(agent, "flight")).status).toBe("booked");
   });
 
+  it("books nothing for a browser that may lose the trip", async () => {
+    const agent = await tripReady();
+    await inside(agent, async (instance) => {
+      for (const temporary of [null, true]) {
+        instance.setState({ ...instance.state, temporary });
+        await expect(instance.startBooking()).rejects.toThrow(/hasn't saved the trip/);
+      }
+      expect(instance.state.booking).toBeNull();
+      instance.setState({ ...instance.state, temporary: false });
+    });
+    await agent.startBooking();
+    await reaches(agent, "flight", "approval");
+    const { approvalId, price } = await itemOf(agent, "flight");
+    await inside(agent, async (instance) => {
+      await instance.setTimeZone("Europe/Lisbon", false);
+      await expect(instance.approveItem(approvalId!, price, party)).rejects.toThrow(/hasn't saved the trip/);
+      await instance.declineItem(approvalId!);
+    });
+    await stops(agent);
+    expect((await itemOf(agent, "flight")).status).toBe("failed");
+  });
+
   it("clears a trip with bookings only once the user has seen them", async () => {
     const agent = await tripReady("demo-flight-1", "demo-stay-sold-out");
     await agent.startBooking();
@@ -258,8 +281,15 @@ describe("booking a trip", () => {
       // No alarm in this test, so that each attempt runs when it is called.
       const retries: unknown[] = [];
       Object.assign(instance, { schedule: async (...call: unknown[]) => retries.push(call) });
+      const usage = exports.UsageLimits.getByName("all-visitors");
+      await usage.reserveWatch(instance.name, DEPART);
       await instance.clearData(instance.state.tripId);
       await expect(instance.deleteEverything()).rejects.toThrow("unavailable");
+      // Other visitors do not have to wait for Cloudflare to get the watch's place.
+      const places = await runInDurableObject(usage, (_usage, { storage }) =>
+        storage.sql.exec("SELECT * FROM watches WHERE who = ?", instance.name).toArray(),
+      );
+      expect(places).toEqual([]);
       expect(said.join()).not.toContain("trip-deleted");
       expect(retries.at(-1)).toEqual([60, "deleteEverything", 2, { idempotent: true }]);
 
