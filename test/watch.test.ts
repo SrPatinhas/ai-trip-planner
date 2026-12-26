@@ -265,6 +265,32 @@ describe("price watch in a trip", () => {
     });
   });
 
+  it("frees a place that a restart left without a watch", async () => {
+    await plan(async (agent) => {
+      const usage = exports.UsageLimits.getByName("all-visitors");
+      const places = () =>
+        runInDurableObject(usage, (_usage, ctx) =>
+          ctx.storage.sql.exec<{ watch: string }>("SELECT watch FROM watches WHERE who = ?", agent.name).toArray(),
+        );
+      const { storage } = (agent as unknown as { ctx: DurableObjectState }).ctx;
+      // The agent stops after the place is taken and before the trip has the watch.
+      await storage.put("reserving-watch", "lost");
+      await usage.reserveWatch(agent.name, DEPART, undefined, "lost");
+      await agent.onStart();
+      await agent.onStart();
+      const planned = await agent.listSchedules();
+      expect(planned).toMatchObject([{ callback: "repairReservation", payload: "lost" }]);
+      await agent.cancelSchedule(planned[0]!.id);
+      await agent.repairReservation("lost");
+      expect(await places()).toEqual([]);
+
+      await agent.startWatch({ target: 100, every: "day", time: "08:00" });
+      expect(await storage.get("reserving-watch")).toBeUndefined();
+      await agent.repairReservation("lost");
+      expect(await places()).toEqual([{ watch: agent.state.watch!.id }]);
+    });
+  });
+
   it("does not let an old check touch the watch that replaced it", async () => {
     await plan(async (agent) => {
       const request = { target: 100, every: "day", time: "08:00" } as const;

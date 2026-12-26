@@ -6,6 +6,7 @@ import {
   CLEAR_PROBLEMS,
   type ItemKind,
   isHeld,
+  TRIP_NOT_SAVED,
   unresolved,
 } from "../domain/booking";
 import { bestFlights } from "../domain/flights";
@@ -90,11 +91,14 @@ const newItem = {
 } as const;
 
 /**
- * How long to wait before asking Cloudflare about a booking that a restart cut
- * off, in seconds. A request that was on its way gets time to arrive.
+ * How long to wait before checking what a restart cut off, in seconds. A
+ * request that was on its way gets time to arrive.
  */
-const BOOKING_CHECK_DELAY = 30;
+const REPAIR_DELAY = 30;
 const BOOKING_CHECK_RETRY = 300;
+
+/** Names the watch that a place is being reserved for, until the trip has that watch. */
+const RESERVING_KEY = "reserving-watch";
 
 const PUSH_KEY = "push-subscription";
 /** How long to wait after each failed notification. */
@@ -167,11 +171,21 @@ export class TripAgent extends Agent<Env, TripState> {
     );
     const { booking, watch } = this.state;
     if (booking?.running && !this.getWorkflow(booking.id)) {
-      await this.schedule(BOOKING_CHECK_DELAY, "repairBooking", booking.id, { idempotent: true });
+      await this.schedule(REPAIR_DELAY, "repairBooking", booking.id, { idempotent: true });
     }
     if (watch && (await this.lostSchedule(watch))) {
       await this.schedule(0, "repairWatch", watch.id, { idempotent: true });
     }
+    const reserving = await this.ctx.storage.get<string>(RESERVING_KEY);
+    if (reserving) await this.schedule(REPAIR_DELAY, "repairReservation", reserving, { idempotent: true });
+  }
+
+  /** Frees the place of a watch that a restart cut off before the trip had it. */
+  async repairReservation(watchId: string): Promise<void> {
+    if ((await this.ctx.storage.get(RESERVING_KEY)) !== watchId) return;
+    await this.usage.releaseWatch(this.name, watchId);
+    // A new watch may be reserving its own place by now.
+    if ((await this.ctx.storage.get(RESERVING_KEY)) === watchId) await this.ctx.storage.delete(RESERVING_KEY);
   }
 
   /** Ends a booking that was saved but never reached Cloudflare, so that the user can start it again. */
@@ -268,6 +282,7 @@ export class TripAgent extends Agent<Env, TripState> {
   /** Starts booking the chosen items that are not booked yet. Every one still needs its own approval. */
   @callable()
   async startBooking(): Promise<void> {
+    this.assertSaved();
     await this.work(async () => {
       const { flights, stays, details, booking } = this.state;
       const flight = selected(flights);
@@ -332,6 +347,7 @@ export class TripAgent extends Agent<Env, TripState> {
   @callable()
   async approveItem(approvalId: string, price: Money, party: unknown): Promise<void> {
     const item = this.itemAwaiting(approvalId);
+    this.assertSaved();
     if (!samePrice(item.price, price)) throw new Error("The price has changed");
     const { travellers, departOn } = this.state.details;
     const checked = readParty(party, travellers!, departOn!);
@@ -535,8 +551,10 @@ export class TripAgent extends Agent<Env, TripState> {
    */
   async deleteEverything(attempt = 1): Promise<void> {
     try {
-      await this.deleteBookingRuns();
-      await this.usage.forget(this.name);
+      // Other visitors get the watch's place back, also while the bookings can't be deleted.
+      const results = await Promise.allSettled([this.usage.forget(this.name), this.deleteBookingRuns()]);
+      const failed = results.find(({ status }) => status === "rejected");
+      if (failed) throw (failed as PromiseRejectedResult).reason;
     } catch (error) {
       await this.schedule(Math.min(60 * attempt, 3600), "deleteEverything", attempt + 1, { idempotent: true });
       throw error;
@@ -558,9 +576,11 @@ export class TripAgent extends Agent<Env, TripState> {
     if (temporary === null) return NOT_REPORTED;
 
     await this.endWatch();
+    this.update({ watch: null });
     const id = crypto.randomUUID();
+    await this.ctx.storage.put(RESERVING_KEY, id);
     if (!(await this.usage.reserveWatch(this.name, details.departOn, undefined, id))) {
-      this.update({ watch: null });
+      await this.ctx.storage.delete(RESERVING_KEY);
       return `This demo watches at most ${MAX_WATCHES} trips at a time, and all places are taken.`;
     }
     if (this.state.cleared) {
@@ -586,7 +606,9 @@ export class TripAgent extends Agent<Env, TripState> {
       dropId: null,
       problem: null,
     };
+    // Both are written together, because nothing waits between them.
     this.update({ watch });
+    void this.ctx.storage.delete(RESERVING_KEY);
     try {
       await this.scheduleCheck(watch, 0);
     } catch (error) {
@@ -700,6 +722,11 @@ export class TripAgent extends Agent<Env, TripState> {
       }
       cursor = page.nextCursor ?? undefined;
     } while (cursor);
+  }
+
+  /** Only a browser that kept the trip's ID can look up or cancel a booking later. */
+  private assertSaved(): void {
+    if (this.state.temporary !== false) throw new Error(TRIP_NOT_SAVED);
   }
 
   private itemAwaiting(approvalId: string): BookingItem {

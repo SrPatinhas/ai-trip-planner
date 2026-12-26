@@ -2,10 +2,10 @@ import { useAgent } from "agents/react";
 import { useEffect, useRef, useState } from "react";
 import { openList, selected, TRIP_DELETED, type TripState } from "../agent/state";
 import type { TripAgent } from "../agent/trip-agent";
-import { CLEAR_PROBLEMS, unresolved } from "../domain/booking";
+import { CLEAR_PROBLEMS, TRIP_NOT_SAVED, unresolved } from "../domain/booking";
 import { PARTY_PROBLEMS } from "../domain/travellers";
 import { hasStayWishes, missingForFlights } from "../domain/trip";
-import { type BrowserId, clearBrowserData, getBrowserId } from "../lib/browser-id";
+import { type BrowserId, clearBrowserData, getBrowserId, keepTrip } from "../lib/browser-id";
 import { subscribeToPush, unsubscribeFromPush } from "../lib/notifications";
 import { BookingPanel } from "./booking-panel";
 import { Chat } from "./chat";
@@ -19,7 +19,7 @@ import { Summary } from "./summary";
 import { TransportLinks } from "./transport-links";
 
 /** Messages from the agent that help the user. Anything else is shown as a connection problem. */
-const REFUSALS = new Set<string>([...Object.values(PARTY_PROBLEMS), ...Object.values(CLEAR_PROBLEMS)]);
+const REFUSALS = new Set<string>([...Object.values(PARTY_PROBLEMS), ...Object.values(CLEAR_PROBLEMS), TRIP_NOT_SAVED]);
 
 export function TripApp() {
   const [browserId, setBrowserId] = useState<BrowserId>();
@@ -42,7 +42,8 @@ export function TripApp() {
       if (typeof data === "string" && JSON.parse(data).type === TRIP_DELETED) setDeletion("confirmed");
     },
     onStateUpdate: (next) => {
-      setTrip(next);
+      // Keep the cleared trip, because its cleanup must not touch the new one under the same ID.
+      setTrip((current) => (current?.cleared && !next.cleared ? current : next));
       setDeletion((current) => {
         if (next.cleared && current === "none") return "running";
         // An open trip under the same ID is a new, empty one, so the old one is gone.
@@ -55,17 +56,26 @@ export function TripApp() {
     void getBrowserId().then(setBrowserId);
   }, []);
 
+  const openTrip = trip && !trip.cleared ? trip.tripId : null;
   useEffect(() => {
-    if (!online || !browserId) return;
+    if (!online || !browserId || !openTrip) return;
+    void reportBrowser(browserId, openTrip).catch(console.error);
+  }, [agent, online, browserId, openTrip]);
+
+  /** Tells the agent the time zone, and whether this browser can open this trip again. */
+  async function reportBrowser({ id, saved }: BrowserId, tripId: string) {
     const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
-    agent.stub.setTimeZone(timeZone, browserId.saved).catch(console.error);
-  }, [agent, online, browserId]);
+    const kept = saved && (await keepTrip(id, tripId));
+    // Another tab has cleaned up this ID in the meantime.
+    if (saved && !kept) setBrowserId({ id, saved: false });
+    else await agent.stub.setTimeZone(timeZone, kept);
+  }
 
   /** Turns notifications on and returns what to tell the user. */
   async function enableNotifications(): Promise<string> {
     const key = await agent.stub.getPushKey();
     if (!key) return "Notifications aren't set up here. Price drops still appear in the chat.";
-    const subscription = await subscribeToPush(key, browserId!.id);
+    const subscription = await subscribeToPush(key, trip!.tripId);
     if (!subscription) return "Your browser is blocking notifications for this site.";
     await agent.stub.savePushSubscription(subscription);
     return "Notifications are on for this browser.";
@@ -108,8 +118,9 @@ export function TripApp() {
   /** Deletes this browser's copy, then opens a new trip. */
   async function startOver() {
     const { id } = browserId!;
+    const { tripId } = trip!;
     // One that fails must not keep the other from being cleaned up.
-    const results = await Promise.allSettled([unsubscribeFromPush(id), clearBrowserData(id)]);
+    const results = await Promise.allSettled([unsubscribeFromPush(tripId), clearBrowserData(id, tripId)]);
     const failures = results.filter(({ status }) => status === "rejected");
     if (failures.length === 0) return location.reload();
     console.error("Could not clean up this browser", failures);
@@ -197,6 +208,7 @@ export function TripApp() {
         <Summary trip={trip} />
         <BookingPanel
           trip={trip}
+          saved={browserId.saved}
           onStart={() => run(() => agent.stub.startBooking())}
           onApprove={(id, price, party) => run(() => agent.stub.approveItem(id, price, party))}
           onDecline={(id) => run(() => agent.stub.declineItem(id))}
