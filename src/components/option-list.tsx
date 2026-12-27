@@ -31,6 +31,13 @@ export function OptionList<Option extends { id: string }>({
   /** Marked here, but not sent yet, so that arrow keys can move through the list. */
   const [draft, setDraft] = useState<{ list: string | null; id: string }>();
   const marked = draft?.list === choice.searchId ? draft.id : choice.selectedId;
+  async function choose(id: string): Promise<string | null> {
+    const refusal = await onSelect(id);
+    // From here on, a choice in another tab shows here too. A newer mark stays.
+    if (!refusal) setDraft((current) => (current?.id === id ? undefined : current));
+    return refusal;
+  }
+
   // A search normally starts by itself. This is for one that a restart of the agent cut off.
   if (choice.status === "idle" && (disabled || !waiting)) return null;
 
@@ -61,7 +68,7 @@ export function OptionList<Option extends { id: string }>({
         </fieldset>
       )}
       {choice.status === "ready" && (
-        <ActionButton blocked={disabled || !marked || marked === choice.selectedId} onAction={() => onSelect(marked!)}>
+        <ActionButton blocked={disabled || !marked || marked === choice.selectedId} onAction={() => choose(marked!)}>
           {marked && marked === choice.selectedId ? "Chosen" : "Choose this option"}
         </ActionButton>
       )}

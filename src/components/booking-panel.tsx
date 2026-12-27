@@ -58,9 +58,9 @@ export function BookingPanel({ trip, saved: tripSaved, online, onStart, onNotBoo
               item={item}
               idle={online && !booking.running && !trip.busy}
               online={online}
-              // Another tab may have changed the details since this one read them.
+              // Another tab may have changed the details. If this one couldn't save its own, the saved ones are older.
               readParty={() => {
-                const latest = loadParty() ?? party;
+                const latest = (kept && loadParty()) || party;
                 return latest?.travellers.length === details.travellers ? latest : null;
               }}
               hasParty={party !== null}

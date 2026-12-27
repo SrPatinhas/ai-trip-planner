@@ -8,6 +8,7 @@ import {
 } from "agents/voice";
 import {
   type Approval,
+  APPROVAL_ENDED,
   APPROVAL_MINUTES,
   type BookingItem,
   type BookResult,
@@ -343,7 +344,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       // A new trip needs its flights first, because the watch follows their airports.
       const changed = JSON.stringify(before.details) !== JSON.stringify(this.state.details);
       if (changed || picked) await this.continueTrip(lead);
-      const reply = await this.setWatch(watch);
+      const { text: reply } = await this.setWatch(watch);
       this.say("assistant", changed || picked ? reply : [...lead, reply].filter(Boolean).join(" "));
     });
     return null;
@@ -545,6 +546,8 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
   async approveItem(approvalId: string, price: Money, party: unknown): Promise<void> {
     const item = this.itemAwaiting(approvalId);
     this.assertSaved();
+    // The workflow starts to wait a little later, so it would still take an answer after the time on the screen.
+    if (item.approveBy && Date.parse(item.approveBy) <= Date.now()) throw new Error(APPROVAL_ENDED);
     if (!samePrice(item.price, price)) throw new Error("The price has changed");
     const { travellers, departOn } = this.state.details;
     const checked = readParty(party, travellers!, departOn!);
@@ -716,7 +719,11 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
   /** Watches the price of the trip's flights. It replaces an earlier watch. */
   @callable()
   async startWatch(request: WatchRequest): Promise<string | null> {
-    return this.work(async () => this.say("assistant", await this.setWatch(request)));
+    return this.work(async () => {
+      const { started, text } = await this.setWatch(request);
+      if (started) this.say("assistant", text);
+      else this.refuse(text);
+    });
   }
 
   @callable()
@@ -803,14 +810,16 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     await this.destroy();
   }
 
-  private async setWatch(input: WatchRequest): Promise<string> {
+  /** Returns what to tell the user, and whether the watch runs now. */
+  private async setWatch(input: WatchRequest): Promise<{ started: boolean; text: string }> {
+    const refused = (text: string) => ({ started: false, text });
     const parsed = watchRequestSchema.safeParse(input);
-    if (!parsed.success) return "I need a price above zero and a time, such as 08:00.";
+    if (!parsed.success) return refused("I need a price above zero and a time, such as 08:00.");
     const { details, flights, timeZone, temporary } = this.state;
-    if (temporary) return NOT_SAVED;
+    if (temporary) return refused(NOT_SAVED);
     const flight = selected(flights) ?? flights.options[0];
-    if (!flight || !hasBasics(details)) return "Tell me the trip first, so I know which flights to watch.";
-    if (temporary === null) return NOT_REPORTED;
+    if (!flight || !hasBasics(details)) return refused("Tell me the trip first, so I know which flights to watch.");
+    if (temporary === null) return refused(NOT_REPORTED);
 
     await this.endWatch();
     this.update({ watch: null });
@@ -820,7 +829,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     await this.ctx.storage.put(RESERVING_KEY, id);
     if (!(await this.usage.reserveWatch(this.name, endsOn, undefined, id))) {
       await this.ctx.storage.delete(RESERVING_KEY);
-      return `This demo watches at most ${MAX_WATCHES} trips at a time, and all places are taken.`;
+      return refused(`This demo watches at most ${MAX_WATCHES} trips at a time, and all places are taken.`);
     }
     if (this.state.cleared) {
       // Clearing the trip could not free a place that was taken a moment later.
@@ -855,10 +864,11 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       console.error("Could not plan the first price check", error);
       await this.endWatch(watch);
       if (this.state.watch?.id === id) this.update({ watch: null });
-      return "I couldn't set up the price checks, so I'm not watching the price. Try again in a moment.";
+      return refused("I couldn't set up the price checks, so I'm not watching the price. Try again in a moment.");
     }
     const end = endsOn < departOn ? `, until ${formatDate(endsOn)},` : "";
-    return `I'll check flights from ${from} to ${to} every ${watch.every} at ${watch.time}${end} and tell you when they cost ${formatEuros(watch.target)} or less for one traveller.`;
+    const text = `I'll check flights from ${from} to ${to} every ${watch.every} at ${watch.time}${end} and tell you when they cost ${formatEuros(watch.target)} or less for one traveller.`;
+    return { started: true, text };
   }
 
   /** Plans the check that comes at least `days` after today, or ends the watch when its time is over by then. */

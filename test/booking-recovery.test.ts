@@ -130,6 +130,24 @@ describe("asking for approval", () => {
     expect(stay.payAtStay).toMatchObject({ currency: "EUR" });
   });
 
+  it("takes no approval after the time on the screen", async () => {
+    const agent = await tripReady();
+    await agent.startBooking();
+    await reaches(agent, "flight", "approval");
+    const { approvalId, price, approveBy } = await itemOf(agent, "flight");
+    await inside(agent, async (instance) => {
+      vi.useFakeTimers({ toFake: ["Date"], now: Date.parse(approveBy!) });
+      try {
+        await expect(instance.approveItem(approvalId!, price, party)).rejects.toThrow("time to approve this is over");
+      } finally {
+        vi.useRealTimers();
+      }
+      await instance.declineItem(approvalId!);
+    });
+    await stops(agent);
+    expect((await itemOf(agent, "flight")).status).toBe("failed");
+  });
+
   it("does not ask again when the workflow repeats its request", async () => {
     flightOrders(new Promise(() => {}));
     const agent = await tripReady();

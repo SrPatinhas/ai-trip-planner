@@ -2,7 +2,7 @@ import { useAgent } from "agents/react";
 import { useEffect, useRef, useState } from "react";
 import { openList, selected, TRIP_DELETED, type TripState } from "../agent/state";
 import type { SavedDetails, TripAgent } from "../agent/trip-agent";
-import { CLEAR_PROBLEMS, TRIP_NOT_SAVED, unresolved } from "../domain/booking";
+import { APPROVAL_ENDED, CLEAR_PROBLEMS, TRIP_NOT_SAVED, unresolved } from "../domain/booking";
 import { PARTY_PROBLEMS } from "../domain/travellers";
 import { type DetailChanges, hasStayWishes, missingForFlights } from "../domain/trip";
 import { type BrowserId, clearBrowserData, getBrowserId, keepTrip } from "../lib/browser-id";
@@ -27,7 +27,7 @@ const SLOW_CONNECTION_MS = 12_000;
 const NO_ANSWER = /timed out|connection closed/i;
 
 /** Messages from the agent that help the user. Anything else is shown as a connection problem. */
-const REFUSALS = new Set<string>([...Object.values(PARTY_PROBLEMS), ...Object.values(CLEAR_PROBLEMS), TRIP_NOT_SAVED]);
+const REFUSALS = new Set<string>([...Object.values(PARTY_PROBLEMS), ...Object.values(CLEAR_PROBLEMS), TRIP_NOT_SAVED, APPROVAL_ENDED]);
 
 export function TripApp() {
   const [browserId, setBrowserId] = useState<BrowserId>();

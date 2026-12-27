@@ -9,7 +9,7 @@ The report below describes commit 2391c07 and is kept as it was written, so its 
 | Finding | Fixed | Still open |
 | --- | --- | --- |
 | F-01 | Only a trip's exact address is routed. The totals have their own table | |
-| F-02 | Clear advice, the provider's ID, "It was not booked", and nothing else is booked until then | Looking it up at the provider (Phase 2) |
+| F-02 | Clear advice, the provider's ID, "It was not booked", and nothing else is booked until then | Looking it up at the provider (Phase 2). Until then, only someone with the provider account can really check |
 | F-03 | Status only moves forward. An order needs an approved item in an open trip | |
 | F-04 | Every run is checked on a timer until it ends | |
 | F-05 | Status and code are read together | The meaning of the codes comes from documentation, not from a real answer |
@@ -22,7 +22,7 @@ The report below describes commit 2391c07 and is kept as it was written, so its 
 | F-12 | Runs are noted before they start and deleted by that note | |
 | F-13 | Temporary errors are retried and have their own message | |
 | F-14 | Typed voice messages are dropped, and length is limited first | |
-| F-15 | A watch ends after 60 days | Limits per IP address |
+| F-15 | A new watch ends after 60 days | Limits per IP address |
 | F-16 | Plain requests are refused | Deleting idle trips needs a decision on how long to keep them |
 | F-17, F-18 | Says when a choice was not applied. Honest counts, and fees in every price | Fees in another currency are named, but not counted towards the budget |
 | F-19, F-20, F-21 | Results next to the control, choices that need a confirmation, kept focus, contrast and wrapping | A test with a real screen reader |

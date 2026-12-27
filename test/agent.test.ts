@@ -4,6 +4,7 @@ import { getAgentByName } from "agents";
 import { describe, expect, it, vi } from "vitest";
 import type { Reading } from "../src/agent/assistant";
 import { chooseAssistant, type TripAgent } from "../src/agent/trip-agent";
+import { searchedStayDates } from "../src/agent/state";
 import { emptyDetails } from "../src/domain/trip";
 import { DemoStays } from "../src/providers/demo-stays";
 import { DEPART, RETURN } from "./dates";
@@ -402,6 +403,11 @@ describe("planning a trip", () => {
       expect(search.mock.lastCall![0]).toMatchObject({ checkIn: nextDay, checkOut: RETURN });
       expect(await lastReply(agent)).toMatch(/for 3 nights/);
 
+      // The list keeps its dates when the flight is gone.
+      const { flights, ...rest } = await stateOf(agent);
+      const alone = { ...rest, flights: { ...flights, selectedId: null } };
+      expect(searchedStayDates(alone)).toEqual({ checkIn: nextDay, checkOut: RETURN });
+
       // A flight that lands on the first day needs the first night too.
       await agent.sendMessage("the cheapest");
       await selectFlight(agent, "demo-flight-1");
@@ -446,6 +452,10 @@ describe("planning a trip", () => {
       const [trip, reply] = instance.state.messages.slice(-2).map(({ text }) => text);
       expect(trip).toMatch(/budget has to be.*I found 3 flights/);
       expect(reply).toMatch(/I'll check flights/);
+      await instance.stopWatch();
+      // The form shows a refusal next to its button, and nothing when it worked.
+      expect(await instance.startWatch({ ...watch, target: 0 })).toMatch(/price above zero/);
+      expect(await instance.startWatch(watch)).toBeNull();
       await instance.stopWatch();
     });
   });

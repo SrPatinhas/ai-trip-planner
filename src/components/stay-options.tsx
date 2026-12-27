@@ -1,4 +1,4 @@
-import { type Choice, stayDates, type TripState } from "../agent/state";
+import { type Choice, searchedStayDates, type TripState } from "../agent/state";
 import { formatDate, formatMoney, plural } from "../domain/format";
 import type { StayOffer } from "../domain/stays";
 import { nights } from "../domain/trip";
@@ -15,7 +15,7 @@ interface StayOptionsProps {
 }
 
 export function StayOptions({ stays, trip, demo, ...actions }: StayOptionsProps) {
-  const dates = stayDates(trip);
+  const dates = searchedStayDates(trip);
   const length = dates
     ? `${plural(nights(dates), "night")} from ${formatDate(dates.checkIn)}`
     : "the stay";

@@ -48,7 +48,7 @@ export function DetailsForm({ details, disabled, onSave }: DetailsFormProps) {
     for (const [name, text] of sent) changes[name] = read(name, text);
     setResult(undefined);
     const saved = await onSave(changes);
-    if (!saved) return setResult({ ok: false, text: "Not saved. Check your connection and try again." });
+    if (!saved) return setResult({ ok: false, text: "I couldn't confirm that this was saved. Check the trip before you try again." });
     setRefused(saved.refused);
     setResult(saved.problems.length > 0 ? { ok: false, text: saved.problems.join(" ") } : { ok: true, text: "Saved." });
 

@@ -104,6 +104,13 @@ export function stayDates({ details, flights }: Pick<TripState, "details" | "fli
   return checkIn && details.returnOn ? { checkIn, checkOut: details.returnOn } : null;
 }
 
+/** The nights that the stays in the list were searched for. The flight can be gone by now, but they stay the same. */
+export function searchedStayDates({ stays, details }: Pick<TripState, "stays" | "details">) {
+  if (!stays.inputs) return null;
+  const [, checkIn] = JSON.parse(stays.inputs) as (string | null)[];
+  return checkIn && details.returnOn ? { checkIn, checkOut: details.returnOn } : null;
+}
+
 /** Everything that a search depends on, as text to compare. */
 export function searchInputs(part: keyof Searches, { details, flights }: TripState): string {
   const { origin, destination, departOn, returnOn, travellers } = details;

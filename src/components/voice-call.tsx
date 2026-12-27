@@ -17,18 +17,22 @@ export function VoiceCall({ browserId }: { browserId: string }) {
   const { status, error, connected, startCall, endCall } = voice;
   /** From the tap until the agent answers, for example while the browser asks for the microphone. */
   const [starting, setStarting] = useState(false);
+  /** Whether a call was asked for before the connection was there. */
+  const waiting = useRef(false);
   const active = status !== "idle";
   const inCall = starting || active;
 
   useEffect(() => {
     if (!starting || (!active && !error)) return;
     // A call that could not start must not go on by itself later.
-    if (error) endCall();
+    if (error) {
+      waiting.current = false;
+      endCall();
+    }
     setStarting(false);
   }, [starting, active, error, endCall]);
 
-  /** Waits for the connection, then starts the call that was asked for. */
-  const waiting = useRef(false);
+  /** Starts the call that was asked for once the connection is there. */
   useEffect(() => {
     if (!connected || !waiting.current) return;
     waiting.current = false;

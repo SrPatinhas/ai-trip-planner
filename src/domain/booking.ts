@@ -37,6 +37,7 @@ export const canFollow = (from: ItemStatus, to: ItemStatus): boolean => NEXT[fro
 
 /** How long the user has to answer a request for approval. */
 export const APPROVAL_MINUTES = 30;
+export const APPROVAL_ENDED = "The time to approve this is over, so it is not booked";
 
 export interface BookingItem {
   kind: ItemKind;
