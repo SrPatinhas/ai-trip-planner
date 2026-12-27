@@ -1,9 +1,10 @@
 import { AgentWorkflow, type AgentWorkflowEvent, type AgentWorkflowStep } from "agents/workflows";
 import type { TripAgent } from "../agent/trip-agent";
-import type { Approval, BookResult, ItemKind } from "../domain/booking";
+import { APPROVAL_MINUTES, type Approval, type BookResult, type ItemKind } from "../domain/booking";
 import type { Party } from "../domain/travellers";
 import { bookingProvider, type Offer } from "../providers/booking";
-import { messageFor } from "../providers/errors";
+import { messageFor, ProviderError } from "../providers/errors";
+import { isRefusal } from "../providers/http";
 
 export interface BookingParams {
   bookingId: string;
@@ -13,7 +14,7 @@ export interface BookingParams {
 /** Price checks can be repeated safely. Bookings cannot, so they never are. */
 const CHECK = { retries: { limit: 2, delay: "2 seconds" }, timeout: "3 minutes" } as const;
 const ONCE = { retries: { limit: 0, delay: 0 }, timeout: "5 minutes" } as const;
-const APPROVAL_TIMEOUT = "30 minutes";
+const APPROVAL_TIMEOUT = `${APPROVAL_MINUTES} minutes` as const;
 const MAX_PRICE_CHANGES = 3;
 
 /** Unique for each run and price, so that an old approval never counts for another offer. */
@@ -46,14 +47,7 @@ export class BookingWorkflow extends AgentWorkflow<TripAgent, BookingParams> {
       // Names the steps. The browser sees the approval ID.
       const id = `${kind}-${attempt}`;
       const approval = approvalId(bookingId, id);
-      const checked = await step.do(`check ${id}`, CHECK, async () => {
-        await this.agent.checkingItem(bookingId, kind);
-        try {
-          return { quote: await bookingProvider(this.env, kind).quote(current), problem: null };
-        } catch (error) {
-          return { quote: null, problem: messageFor(error, "It is no longer available.") };
-        }
-      });
+      const checked = await this.check(step, bookingId, id, kind, current);
       if (!checked.quote) return this.fail(step, bookingId, id, kind, checked.problem);
       const { token, price } = checked.quote;
 
@@ -65,7 +59,9 @@ export class BookingWorkflow extends AgentWorkflow<TripAgent, BookingParams> {
       const result = await step.do(`book ${id}`, ONCE, async (): Promise<BookResult> => {
         // The step can run again if the Worker stops before its result is saved.
         // By then the first run may have booked, so do not book a second time.
-        if (!(await this.agent.claimAttempt(bookingId, id))) return { status: "unknown" };
+        const claim = await this.agent.claimAttempt(bookingId, approval);
+        if (claim === "repeated") return { status: "unknown" };
+        if (claim === "refused") return { status: "failed", problem: "It was not approved." };
         return bookingProvider(this.env, kind).book(token, {
           key: approval,
           price: answer.price,
@@ -79,6 +75,24 @@ export class BookingWorkflow extends AgentWorkflow<TripAgent, BookingParams> {
       current = { id: offer.id, price: result.price };
     }
     return this.fail(step, bookingId, `${kind}-last`, kind, "The price keeps changing. Try another option.");
+  }
+
+  /** Asks for the price again, and says why when there is none. A provider that does not answer is asked again. */
+  private async check(step: AgentWorkflowStep, bookingId: string, id: string, kind: ItemKind, offer: Offer) {
+    try {
+      return await step.do(`check ${id}`, CHECK, async () => {
+        await this.agent.checkingItem(bookingId, kind);
+        try {
+          return { quote: await bookingProvider(this.env, kind).quote(offer), problem: null };
+        } catch (error) {
+          if (!(error instanceof ProviderError) && !isRefusal(error)) throw error;
+          return { quote: null, problem: messageFor(error, "It is no longer available.") };
+        }
+      });
+    } catch (error) {
+      console.error(`Could not check the price of the ${kind} in booking ${bookingId}`, error);
+      return { quote: null, problem: "The provider didn't answer, so I couldn't check the price. Try again later." };
+    }
   }
 
   private async waitForAnswer(

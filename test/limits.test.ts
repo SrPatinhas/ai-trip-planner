@@ -1,4 +1,4 @@
-import { runInDurableObject } from "cloudflare:test";
+import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
 import { getAgentByName } from "agents";
 import { describe, expect, it } from "vitest";
@@ -20,10 +20,28 @@ describe("message limits", () => {
     const usage = exports.UsageLimits.getByName(crypto.randomUUID());
     await usage.take("messages", "a", "2027-01-01");
     await usage.forget("a");
-    const rows = await runInDurableObject(usage, (_instance, { storage }) =>
-      storage.sql.exec("SELECT who, count FROM usage").toArray(),
+    const rows = await runInDurableObject(usage, (_instance, { storage }) => ({
+      browsers: storage.sql.exec("SELECT who FROM usage").toArray(),
+      totals: storage.sql.exec("SELECT count FROM totals").toArray(),
+    }));
+    expect(rows).toEqual({ browsers: [], totals: [{ count: 1 }] });
+  });
+
+  it("keeps the totals away from a browser that calls itself everyone", async () => {
+    const usage = exports.UsageLimits.getByName(crypto.randomUUID());
+    for (let used = 0; used < total; used++) await usage.take("messages", `browser-${used}`, "2027-01-01");
+    await usage.forget("everyone");
+    expect(await usage.take("messages", "new", "2027-01-01")).toBe(false);
+  });
+
+  it("takes over the totals that an older version stored", async () => {
+    const name = crypto.randomUUID();
+    const usage = exports.UsageLimits.getByName(name);
+    await runInDurableObject(usage, (_instance, { storage }) =>
+      storage.sql.exec("INSERT INTO usage VALUES ('2027-01-01', 'messages', 'everyone', ?)", total),
     );
-    expect(rows).toEqual([{ who: "everyone", count: 1 }]);
+    await evictDurableObject(usage);
+    expect(await exports.UsageLimits.getByName(name).take("messages", "new", "2027-01-01")).toBe(false);
   });
 
   it("does not call the LLM for new browsers once the total is reached", async () => {

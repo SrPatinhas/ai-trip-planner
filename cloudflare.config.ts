@@ -24,6 +24,8 @@ export default defineConfig((ctx) => ({
     compatibilityDate: "2026-12-01",
     compatibilityFlags: ["nodejs_compat"],
     entrypoint,
+    // Without the log of each request, because its address has the browser ID that opens the trip.
+    observability: { logs: { enabled: true, invocationLogs: false } },
     env: {
       AI: !withoutAccounts(ctx.mode) && bindings.ai(),
       DEMO: bindings.text(usesFakes(ctx.mode) ? "true" : "false"),

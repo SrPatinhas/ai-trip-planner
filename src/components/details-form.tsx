@@ -1,4 +1,5 @@
 import { type FormEvent, useState } from "react";
+import type { SavedDetails } from "../agent/trip-agent";
 import {
   type DetailChanges,
   type DetailField,
@@ -10,8 +11,8 @@ import {
 interface DetailsFormProps {
   details: TripDetails;
   disabled: boolean;
-  /** Resolves to false when the changes could not be saved. */
-  onSave: (changes: DetailChanges) => Promise<boolean>;
+  /** Resolves to null when the changes could not be sent. */
+  onSave: (changes: DetailChanges) => Promise<SavedDetails | null>;
 }
 
 const NUMBERS: readonly DetailField[] = ["travellers", "budget", "nightlyBudget"];
@@ -28,8 +29,12 @@ export function DetailsForm({ details, disabled, onSave }: DetailsFormProps) {
   /** Only what the user typed and has not saved. Every other field shows the trip as it is. */
   const [edits, setEdits] = useState<Partial<Record<DetailField, string>>>({});
 
+  const [result, setResult] = useState<{ ok: boolean; text: string }>();
+  const [refused, setRefused] = useState<DetailField[]>([]);
+
   const field = (name: DetailField) => ({
     name,
+    "aria-invalid": refused.includes(name) || undefined,
     value: edits[name] ?? String(details[name] ?? ""),
     onChange: ({ target }: { target: { value: string } }) =>
       setEdits((current) => ({ ...current, [name]: target.value })),
@@ -37,15 +42,22 @@ export function DetailsForm({ details, disabled, onSave }: DetailsFormProps) {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (disabled) return;
     const sent = Object.entries(edits) as [DetailField, string][];
     const changes: DetailChanges = {};
     for (const [name, text] of sent) changes[name] = read(name, text);
-    if (!(await onSave(changes))) return;
+    setResult(undefined);
+    const saved = await onSave(changes);
+    if (!saved) return setResult({ ok: false, text: "Not saved. Check your connection and try again." });
+    setRefused(saved.refused);
+    setResult(saved.problems.length > 0 ? { ok: false, text: saved.problems.join(" ") } : { ok: true, text: "Saved." });
 
-    // Show what the planner accepted, except where the user has typed again since.
+    // Show what the planner accepted, except where the user has typed again since. What it refused stays to be fixed.
     setEdits((current) => {
       const left = { ...current };
-      for (const [name, text] of sent) if (left[name] === text) delete left[name];
+      for (const [name, text] of sent) {
+        if (left[name] === text && !saved.refused.includes(name)) delete left[name];
+      }
       return left;
     });
   }
@@ -70,7 +82,7 @@ export function DetailsForm({ details, disabled, onSave }: DetailsFormProps) {
         <input {...field("returnOn")} type="date" />
       </label>
       <label>
-        Travellers
+        Travellers (18 or older)
         <input {...field("travellers")} type="number" min={1} max={MAX_TRAVELLERS} />
       </label>
       <label>
@@ -106,9 +118,14 @@ export function DetailsForm({ details, disabled, onSave }: DetailsFormProps) {
         Most per night (€)
         <input {...field("nightlyBudget")} type="number" min={1} step="any" />
       </label>
-      <button type="submit" disabled={disabled}>
+      <button type="submit" aria-disabled={disabled}>
         Save details
       </button>
+      {result && (
+        <small className={result.ok ? undefined : "error"} role={result.ok ? "status" : "alert"}>
+          {result.text}
+        </small>
+      )}
     </form>
   );
 }

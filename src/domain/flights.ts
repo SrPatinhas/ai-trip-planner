@@ -28,7 +28,7 @@ export type FlightQuery = Pick<
   "origin" | "destination" | "departOn" | "returnOn" | "travellers"
 >;
 
-const MAX_OPTIONS = 5;
+export const MAX_FLIGHTS = 5;
 
 /** Keeps offers that fly on the days asked for, cheapest first. */
 export function bestFlights(offers: FlightOffer[], query: FlightQuery): FlightOffer[] {
@@ -40,5 +40,5 @@ export function bestFlights(offers: FlightOffer[], query: FlightQuery): FlightOf
         outbound.from !== outbound.to,
     )
     .sort((a, b) => a.price.amount - b.price.amount)
-    .slice(0, MAX_OPTIONS);
+    .slice(0, MAX_FLIGHTS);
 }

@@ -1,22 +1,24 @@
-import type { Choice } from "../agent/state";
-import { formatMoney, plural } from "../domain/format";
+import { type Choice, stayDates, type TripState } from "../agent/state";
+import { formatDate, formatMoney, plural } from "../domain/format";
 import type { StayOffer } from "../domain/stays";
-import { nights, type TripDetails } from "../domain/trip";
+import { nights } from "../domain/trip";
 import { OptionList } from "./option-list";
 
 interface StayOptionsProps {
   stays: Choice<StayOffer>;
-  details: TripDetails;
+  trip: TripState;
   demo: boolean;
   disabled: boolean;
   waiting: boolean;
-  onSelect: (id: string) => void;
-  onSearch: () => void;
+  onSelect: (id: string) => Promise<string | null>;
+  onSearch: () => Promise<string | null>;
 }
 
-export function StayOptions({ stays, details, demo, ...actions }: StayOptionsProps) {
-  const { departOn, returnOn } = details;
-  const length = departOn && returnOn ? plural(nights({ departOn, returnOn }), "night") : "the stay";
+export function StayOptions({ stays, trip, demo, ...actions }: StayOptionsProps) {
+  const dates = stayDates(trip);
+  const length = dates
+    ? `${plural(nights(dates), "night")} from ${formatDate(dates.checkIn)}`
+    : "the stay";
   return (
     <OptionList
       title="Places to stay"

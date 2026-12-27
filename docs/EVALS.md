@@ -42,7 +42,7 @@ Set in `src/domain/limits.ts`. They reset at 00:00 UTC.
 | Of those, with "Check now" | 2 | 3 |
 | Voice calls, five minutes each | 3 | 10 |
 
-At most five price watches run at once. The limit for "Check now" leaves room for five scheduled checks a day. That room is not reserved for the watches that run now: a watch that replaces another one can use a second check on the same day, so a scheduled check can still fail once the limit for everyone is reached.
+At most five price watches run at once, each for up to 60 days. The limit for "Check now" leaves room for five scheduled checks a day. That room is not reserved for the watches that run now: a watch that replaces another one can use a second check on the same day, so a scheduled check can still fail once the limit for everyone is reached.
 
 A booking run that surely never started is not counted. If that is not certain, or if the app was interrupted while starting it, it is.
 

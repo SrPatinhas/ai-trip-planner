@@ -1,7 +1,8 @@
 import type { TripState } from "../src/agent/state";
-import { selected } from "../src/agent/state";
+import { selected, stayDates } from "../src/agent/state";
 import type { Money } from "../src/domain/money";
 import { summarise } from "../src/domain/summary";
+import { fullPrice } from "../src/domain/stays";
 import { nights } from "../src/domain/trip";
 
 const AMOUNT = /(?:€|\beur)\s?(\d[\d,]*(?:\.\d+)?)|(\d[\d,]*(?:\.\d+)?)\s?(?:€|euros?\b|eur\b)/gi;
@@ -15,14 +16,15 @@ function knownAmounts({ details, flights, stays, booking, watch }: TripState, fo
   });
   const prices = [
     ...flights.options.map(({ price }) => price),
-    ...stays.options.flatMap(({ price, payAtStay }) => (payAtStay ? [price, payAtStay] : [price])),
+    ...stays.options.flatMap((stay) => (stay.payAtStay ? [stay.price, stay.payAtStay, fullPrice(stay)] : [stay.price])),
     ...(booking?.items.map(({ price }) => price) ?? []),
     ...(watch?.history.map(({ price }) => price) ?? []),
     ...found,
     ...totals,
   ].map(({ amount }) => amount);
-  const { departOn, returnOn, nightlyBudget, budget } = details;
-  const stayLimit = departOn && returnOn && nightlyBudget ? nightlyBudget * nights({ departOn, returnOn }) : null;
+  const { nightlyBudget, budget } = details;
+  const dates = stayDates({ details, flights });
+  const stayLimit = dates && nightlyBudget ? nightlyBudget * nights(dates) : null;
   return [...prices, budget, nightlyBudget, stayLimit, watch?.target, left && Math.abs(left)].filter(
     (amount) => amount != null,
   );

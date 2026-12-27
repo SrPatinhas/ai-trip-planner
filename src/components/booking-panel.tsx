@@ -1,20 +1,25 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { selected, type TripState } from "../agent/state";
-import { type BookingItem, isHeld, type ItemStatus, TRIP_NOT_SAVED } from "../domain/booking";
+import { type BookingItem, isHeld, type ItemStatus, TRIP_NOT_SAVED, unconfirmed } from "../domain/booking";
 import { formatMoney } from "../domain/format";
 import type { Money } from "../domain/money";
 import type { Party } from "../domain/travellers";
 import { loadParty, saveParty } from "../lib/party";
+import { ActionButton } from "./action-button";
 import { TravellersForm } from "./travellers-form";
 
 interface BookingPanelProps {
   trip: TripState;
   /** Whether this browser can open the trip again. */
   saved: boolean;
-  onStart: () => void;
-  onApprove: (approvalId: string, price: Money, party: Party) => void;
-  onDecline: (approvalId: string) => void;
-  onCancel: (approvalId: string) => void;
+  /** False while the connection is down. An approval must not be sent later by itself. */
+  online: boolean;
+  /** Each resolves to why nothing was done, or to null. */
+  onStart: () => Promise<string | null>;
+  onApprove: (approvalId: string, price: Money, party: Party) => Promise<string | null>;
+  onDecline: (approvalId: string) => Promise<string | null>;
+  onCancel: (approvalId: string) => Promise<string | null>;
+  onNotBooked: (approvalId: string) => Promise<string | null>;
 }
 
 const STATUS: Record<ItemStatus, string> = {
@@ -28,7 +33,9 @@ const STATUS: Record<ItemStatus, string> = {
   cancelled: "Cancelled",
 };
 
-export function BookingPanel({ trip, saved: tripSaved, onStart, onApprove, onDecline, onCancel }: BookingPanelProps) {
+const clock = new Intl.DateTimeFormat(undefined, { timeStyle: "short" });
+
+export function BookingPanel({ trip, saved: tripSaved, online, onStart, onNotBooked, ...answers }: BookingPanelProps) {
   const { booking, details } = trip;
   const [saved, setSaved] = useState(() => loadParty());
   const [kept, setKept] = useState(true);
@@ -36,6 +43,7 @@ export function BookingPanel({ trip, saved: tripSaved, onStart, onApprove, onDec
   const party = saved?.travellers.length === details.travellers ? saved : null;
 
   const hasTrip = selected(trip.flights) && selected(trip.stays);
+  const open = unconfirmed(booking);
   const done = isHeld(booking, "flight") && isHeld(booking, "stay");
   if (!booking && !hasTrip) return null;
 
@@ -48,11 +56,16 @@ export function BookingPanel({ trip, saved: tripSaved, onStart, onApprove, onDec
             <Item
               key={item.kind}
               item={item}
-              canCancel={!booking.running && !trip.busy}
-              party={party}
-              onApprove={onApprove}
-              onDecline={onDecline}
-              onCancel={onCancel}
+              idle={online && !booking.running && !trip.busy}
+              online={online}
+              // Another tab may have changed the details since this one read them.
+              readParty={() => {
+                const latest = loadParty() ?? party;
+                return latest?.travellers.length === details.travellers ? latest : null;
+              }}
+              hasParty={party !== null}
+              onNotBooked={onNotBooked}
+              {...answers}
             />
           ))}
         </ul>
@@ -61,6 +74,7 @@ export function BookingPanel({ trip, saved: tripSaved, onStart, onApprove, onDec
         <TravellersForm
           key={details.travellers}
           count={details.travellers ?? 1}
+          departOn={details.departOn}
           saved={saved}
           onSave={(next) => {
             setKept(saveParty(next));
@@ -76,13 +90,15 @@ export function BookingPanel({ trip, saved: tripSaved, onStart, onApprove, onDec
       )}
       {hasTrip && !done && !booking?.running && (
         <>
-          <button type="button" disabled={!tripSaved || !party || trip.busy} onClick={onStart}>
+          <ActionButton blocked={!online || !tripSaved || !party || trip.busy || open !== null} onAction={onStart}>
             Book this trip
-          </button>
+          </ActionButton>
           <small>
             {!tripSaved
               ? `${TRIP_NOT_SAVED}.`
-              : party
+              : open
+                ? `Settle the ${open.kind} above first.`
+                : party
                 ? "You approve each item and its exact price before it is booked."
                 : "Save the traveller details first."}
           </small>
@@ -92,49 +108,110 @@ export function BookingPanel({ trip, saved: tripSaved, onStart, onApprove, onDec
   );
 }
 
-interface ItemProps {
+interface ItemProps
+  extends Pick<BookingPanelProps, "online" | "onApprove" | "onDecline" | "onCancel" | "onNotBooked"> {
   item: BookingItem;
-  canCancel: boolean;
-  party: Party | null;
-  onApprove: BookingPanelProps["onApprove"];
-  onDecline: BookingPanelProps["onDecline"];
-  onCancel: BookingPanelProps["onCancel"];
+  /** Whether nothing else is going on, so that a finished item can be changed. */
+  idle: boolean;
+  hasParty: boolean;
+  readParty: () => Party | null;
 }
 
-function Item({ item, canCancel, party, onApprove, onDecline, onCancel }: ItemProps) {
-  const { title, price, previousPrice, status, approvalId, reference, problem } = item;
+function Item({ item, idle, online, hasParty, readParty, onApprove, onDecline, onCancel, onNotBooked }: ItemProps) {
+  const { title, facts, price, payAtStay, previousPrice, status, approvalId, approveBy, reference, providerId, problem } = item;
+  const self = useRef<HTMLLIElement>(null);
+  const [asking, setAsking] = useState(false);
+
+  async function approve(): Promise<string | null> {
+    const party = readParty();
+    return party ? onApprove(approvalId!, price, party) : "Save the traveller details first.";
+  }
+
   return (
-    <li>
+    <li ref={self} tabIndex={-1} aria-label={`${title}: ${STATUS[status]}`}>
       <div className="card-header">
         <strong>{title}</strong>
         <span className={`status ${status}`}>{STATUS[status]}</span>
       </div>
+      {facts?.map((fact) => (
+        <small key={fact}>{fact}</small>
+      ))}
       <p>
         {formatMoney(price)}
+        {payAtStay && ` plus ${formatMoney(payAtStay)} paid at the stay`}
         {status === "approval" && previousPrice && (
           <span className="error"> changed from {formatMoney(previousPrice)}</span>
         )}
       </p>
       {reference && status === "booked" && <p>Confirmation code: {reference}</p>}
       {problem && <p className="error">{problem}</p>}
+      {status === "unknown" && providerId && <p>The provider calls it {providerId}.</p>}
       {status === "approval" && approvalId && (
-        <div className="actions">
-          <button
-            type="button"
-            disabled={!party}
-            onClick={() => party && onApprove(approvalId, price, party)}
-          >
-            Approve {formatMoney(price)}
-          </button>
-          <button type="button" className="quiet" onClick={() => onDecline(approvalId)}>
-            Don't book
-          </button>
+        <>
+          <div className="actions">
+            <ActionButton
+              blocked={!online || !hasParty}
+              next={self}
+              label={`Approve ${formatMoney(price)} for ${title}`}
+              onAction={approve}
+            >
+              Approve {formatMoney(price)}
+            </ActionButton>
+            <ActionButton className="quiet" blocked={!online} next={self} onAction={() => onDecline(approvalId)}>
+              Don't book
+            </ActionButton>
+          </div>
+          {approveBy && <small>Answer before {clock.format(new Date(approveBy))}. After that, it is not booked.</small>}
+        </>
+      )}
+      {status === "booked" && approvalId && !asking && (
+        <ActionButton
+          className="quiet"
+          blocked={!idle}
+          next={self}
+          onAction={async () => {
+            setAsking(true);
+            return null;
+          }}
+        >
+          Cancel this booking
+        </ActionButton>
+      )}
+      {status === "booked" && approvalId && asking && (
+        <div role="group" aria-label={`Cancel ${title}?`}>
+          <p>Cancel it for good? The provider may keep part of the price.</p>
+          <div className="actions">
+            <ActionButton
+              className="quiet"
+              blocked={!idle}
+              next={self}
+              onAction={async () => {
+                const refusal = await onCancel(approvalId);
+                if (!refusal) setAsking(false);
+                return refusal;
+              }}
+            >
+              Yes, cancel it
+            </ActionButton>
+            <button
+              type="button"
+              onClick={() => {
+                setAsking(false);
+                self.current?.focus();
+              }}
+            >
+              Keep it
+            </button>
+          </div>
         </div>
       )}
-      {status === "booked" && approvalId && (
-        <button type="button" className="quiet" disabled={!canCancel} onClick={() => onCancel(approvalId)}>
-          Cancel this booking
-        </button>
+      {status === "unknown" && approvalId && (
+        <>
+          <ActionButton className="quiet" blocked={!idle} next={self} onAction={() => onNotBooked(approvalId)}>
+            It was not booked
+          </ActionButton>
+          <small>Tap this only after you looked in the provider's dashboard.</small>
+        </>
       )}
     </li>
   );

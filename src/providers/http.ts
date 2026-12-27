@@ -13,6 +13,10 @@ export class HttpError extends Error {
   }
 }
 
+/** Whether the provider answered and said no. A timeout, a busy service or a broken answer says nothing. */
+export const isRefusal = (error: unknown): boolean =>
+  error instanceof HttpError && error.status >= 400 && error.status < 500 && ![408, 425, 429].includes(error.status);
+
 interface JsonRequest {
   method?: "GET" | "POST" | "PUT";
   headers: Record<string, string>;

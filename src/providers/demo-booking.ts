@@ -1,5 +1,5 @@
 import type { BookResult } from "../domain/booking";
-import { samePrice } from "../domain/money";
+import { type Money, samePrice } from "../domain/money";
 import type { BookingProvider, Offer, Order, Quote } from "./booking";
 
 const INCREASE = 15;
@@ -20,5 +20,7 @@ export class DemoBooking implements BookingProvider {
     return { status: "booked", id: `demo-${key}`, reference: "DEMO42" };
   }
 
-  async cancel(): Promise<void> {}
+  async cancel(): Promise<Money | null> {
+    return null;
+  }
 }

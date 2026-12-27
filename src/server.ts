@@ -1,6 +1,6 @@
 import handler from "@tanstack/react-start/server-entry";
 import { routeAgentRequest } from "agents";
-import { limitConnections, requireBrowserId } from "./agent/access";
+import { isTripConnection, limitConnections, requireBrowserId, secured } from "./agent/access";
 
 export { TripAgent } from "./agent/trip-agent";
 export { UsageLimits } from "./agent/usage-limits";
@@ -8,11 +8,14 @@ export { BookingWorkflow } from "./workflows/booking";
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
+    // The library also routes to agents inside an agent, past the checks below. Only a trip itself is reachable.
+    if (!isTripConnection(request)) return secured(await handler.fetch(request));
     const agentResponse = await routeAgentRequest(request, env, {
       onBeforeConnect: async (req, lobby) =>
         requireBrowserId(req, lobby.name) ?? (await limitConnections(req, env)),
-      onBeforeRequest: (req, lobby) => requireBrowserId(req, lobby.name),
+      // The page only uses WebSockets. A plain request would create a stored trip for anyone who asks.
+      onBeforeRequest: () => new Response("Use a WebSocket", { status: 426 }),
     });
-    return agentResponse ?? handler.fetch(request);
+    return agentResponse ?? new Response("Not found", { status: 404 });
   },
 };

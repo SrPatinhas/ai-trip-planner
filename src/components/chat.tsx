@@ -7,12 +7,14 @@ interface ChatProps {
   /** Names the list that the user is choosing from. A choice only counts for that list. */
   listId: string | null;
   /** Resolves to false when the message could not be sent. */
-  onSend: (text: string, listId: string | null) => Promise<boolean>;
+  onSend: (text: string, listId: string | null, id: string) => Promise<boolean>;
   /** The voice controls, shown above the message box. */
   children?: ReactNode;
 }
 
 interface Message {
+  /** Stays the same when it is sent again, so that the agent takes it once. */
+  id: string;
   text: string;
   listId: string | null;
 }
@@ -37,12 +39,12 @@ export function Chat({ messages, busy, listId, onSend, children }: ChatProps) {
     const text = draft.trim();
     if (!text || busy) return;
     setDraft("");
-    await send(returned.current?.text === text ? returned.current : { text, listId });
+    await send(returned.current?.text === text ? returned.current : { id: crypto.randomUUID(), text, listId });
   }
 
   async function send(message: Message) {
     returned.current = undefined;
-    if (await onSend(message.text, message.listId)) return;
+    if (await onSend(message.text, message.listId, message.id)) return;
     if (latestDraft.current) return setFailed((others) => [...others, message]);
     returned.current = message;
     setDraft(message.text);
@@ -97,7 +99,7 @@ export function Chat({ messages, busy, listId, onSend, children }: ChatProps) {
           autoComplete="off"
           onChange={(event) => setDraft(event.target.value)}
         />
-        <button type="submit" disabled={busy || !draft.trim()}>
+        <button type="submit" aria-disabled={busy || !draft.trim()}>
           Send
         </button>
       </form>

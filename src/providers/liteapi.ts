@@ -65,6 +65,15 @@ const confirmation = z.object({
     hotelConfirmationCode: z.string().nullish(),
   }),
 });
+const cancelled = z.object({
+  data: z
+    .object({
+      status: z.string().nullish(),
+      refund_amount: z.number().nullish(),
+      currency: z.string().nullish(),
+    })
+    .nullish(),
+});
 type RoomType = z.infer<typeof roomType>;
 type Hotel = z.infer<typeof rates>["hotels"][number];
 
@@ -91,8 +100,8 @@ export class LiteApiStays implements StayProvider {
       body: {
         placeId,
         hotelTypeIds,
-        checkin: query.departOn,
-        checkout: query.returnOn,
+        checkin: query.checkIn,
+        checkout: query.checkOut,
         occupancies: rooms(query.travellers),
         currency: "EUR",
         guestNationality: GUEST_NATIONALITY,
@@ -149,30 +158,26 @@ export class LiteApiStays implements StayProvider {
           },
         },
       );
-      if (data.status !== "CONFIRMED") return { status: "unknown" };
+      if (data.status !== "CONFIRMED") return { status: "unknown", id: data.bookingId };
       return {
         status: "booked",
         id: data.bookingId,
         reference: data.hotelConfirmationCode || data.bookingId,
       };
     } catch (error) {
-      if (error instanceof HttpError && error.status === 410) {
-        return { status: "failed", problem: "This room is no longer available." };
-      }
-      // 4005 means that this reference already has a booking.
-      if (error instanceof HttpError && error.status === 400 && error.code !== "4005") {
-        return { status: "failed", problem: "The stay refused the booking." };
-      }
-      return { status: "unknown" };
+      return readBookingError(error);
     }
   }
 
-  async cancel(bookingId: string): Promise<void> {
+  async cancel(bookingId: string): Promise<Money | null> {
     const url = new URL(`/v3.0/bookings/${encodeURIComponent(bookingId)}`, BOOKING_API);
-    await this.request(url, z.unknown(), {
+    const { data } = await this.request(url, cancelled, {
       method: "PUT",
       timeoutMs: BOOKING_TIMEOUT_MS,
     });
+    if (data?.status && !/^cancell?ed/i.test(data.status)) throw new Error("LiteAPI did not cancel the booking");
+    const { refund_amount: amount, currency } = data ?? {};
+    return amount != null && currency ? { amount, currency } : null;
   }
 
   private async findPlace({ stayArea, destination }: StayQuery, signal?: AbortSignal): Promise<string> {
@@ -202,12 +207,31 @@ export class LiteApiStays implements StayProvider {
         ...options,
       });
     } catch (error) {
-      if (error instanceof HttpError && error.status === 401) {
+      // With code 5000, a 401 is a failure during the booking and says nothing about the key.
+      if (error instanceof HttpError && error.status === 401 && error.code !== "5000") {
         throw new ProviderError("LiteAPI refused the key. Check LITEAPI_KEY.");
       }
       throw error;
     }
   }
+}
+
+/** Answers with an error status after which the room may still be booked, as "status/code". */
+const DOUBTFUL = new Set(["400/2014", "400/4005", "400/5000"]);
+
+/** LiteAPI's status alone does not say whether it booked, so this also reads its code. */
+function readBookingError(error: unknown): BookResult {
+  // The status and code only. Anything else could repeat what was sent.
+  console.error("LiteAPI did not book", error instanceof HttpError ? error.message : (error as Error).name);
+  // A refused key.
+  if (error instanceof ProviderError) return { status: "failed", problem: error.message };
+  if (!(error instanceof HttpError) || DOUBTFUL.has(`${error.status}/${error.code}`)) return { status: "unknown" };
+  if (error.status === 410 || (error.status === 409 && error.code === "2001")) {
+    return { status: "failed", problem: "This room is no longer available." };
+  }
+  if (error.status === 429) return { status: "failed", problem: "LiteAPI is too busy. Try again in a minute." };
+  if (error.status === 400) return { status: "failed", problem: "The stay refused the booking." };
+  return { status: "unknown" };
 }
 
 /** Two adults to a room, so five travellers get three rooms. */

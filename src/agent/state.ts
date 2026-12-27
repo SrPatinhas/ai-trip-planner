@@ -95,13 +95,22 @@ export function openList(trip: Pick<TripState, "flights" | "stays">): "flights" 
 /** The searchable parts of the trip and what each one finds. */
 export type Searches = Pick<TripState, "flights" | "transport" | "stays">;
 
+/**
+ * The nights that a stay has to cover. They start on the day the chosen flight
+ * lands, which is not the day it leaves when it flies overnight.
+ */
+export function stayDates({ details, flights }: Pick<TripState, "details" | "flights">) {
+  const checkIn = selected(flights)?.outbound.arriveAt.slice(0, 10) ?? details.departOn;
+  return checkIn && details.returnOn ? { checkIn, checkOut: details.returnOn } : null;
+}
+
 /** Everything that a search depends on, as text to compare. */
 export function searchInputs(part: keyof Searches, { details, flights }: TripState): string {
   const { origin, destination, departOn, returnOn, travellers } = details;
   const inputs = {
     flights: [origin, destination, departOn, returnOn, travellers],
     transport: [details.transportFrom, origin, selected(flights)?.outbound.from],
-    stays: [destination, departOn, returnOn, travellers, details.stayType, details.stayArea, details.nightlyBudget],
+    stays: [destination, stayDates({ details, flights })?.checkIn ?? departOn, returnOn, travellers, details.stayType, details.stayArea, details.nightlyBudget],
   };
   return JSON.stringify(inputs[part]);
 }

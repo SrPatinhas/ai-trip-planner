@@ -1,10 +1,10 @@
 import { useAgent } from "agents/react";
 import { useEffect, useRef, useState } from "react";
 import { openList, selected, TRIP_DELETED, type TripState } from "../agent/state";
-import type { TripAgent } from "../agent/trip-agent";
+import type { SavedDetails, TripAgent } from "../agent/trip-agent";
 import { CLEAR_PROBLEMS, TRIP_NOT_SAVED, unresolved } from "../domain/booking";
 import { PARTY_PROBLEMS } from "../domain/travellers";
-import { hasStayWishes, missingForFlights } from "../domain/trip";
+import { type DetailChanges, hasStayWishes, missingForFlights } from "../domain/trip";
 import { type BrowserId, clearBrowserData, getBrowserId, keepTrip } from "../lib/browser-id";
 import { subscribeToPush, unsubscribeFromPush } from "../lib/notifications";
 import { BookingPanel } from "./booking-panel";
@@ -18,6 +18,13 @@ import { StayOptions } from "./stay-options";
 import { Summary } from "./summary";
 import { TransportLinks } from "./transport-links";
 import { VoiceCall } from "./voice-call";
+
+/** A search can take a minute, so the library's 30 seconds would report failures that are none. */
+const ANSWER_TIMEOUT_MS = 150_000;
+/** After this long without a first connection, the page says so. */
+const SLOW_CONNECTION_MS = 12_000;
+/** The library's errors for a request that may have arrived. */
+const NO_ANSWER = /timed out|connection closed/i;
 
 /** Messages from the agent that help the user. Anything else is shown as a connection problem. */
 const REFUSALS = new Set<string>([...Object.values(PARTY_PROBLEMS), ...Object.values(CLEAR_PROBLEMS), TRIP_NOT_SAVED]);
@@ -37,6 +44,7 @@ export function TripApp() {
     // Wait for the saved ID, so that every tab opens the same agent.
     // After a deletion, reconnecting would create an empty agent that nobody can find again.
     enabled: browserId !== undefined && deletion !== "confirmed",
+    defaultCallTimeout: ANSWER_TIMEOUT_MS,
     onOpen: () => setOnline(true),
     onClose: () => setOnline(false),
     onMessage: ({ data }) => {
@@ -56,6 +64,14 @@ export function TripApp() {
   useEffect(() => {
     void getBrowserId().then(setBrowserId);
   }, []);
+
+  const [slow, setSlow] = useState(false);
+  const connected = trip !== undefined;
+  useEffect(() => {
+    if (connected) return;
+    const timer = setTimeout(() => setSlow(true), SLOW_CONNECTION_MS);
+    return () => clearTimeout(timer);
+  }, [connected]);
 
   const openTrip = trip && !trip.cleared ? trip.tripId : null;
   useEffect(() => {
@@ -82,25 +98,49 @@ export function TripApp() {
     return "Notifications are on for this browser.";
   }
 
-  /** Runs an action on the agent and shows a message if it fails. */
+  /** What to tell the user when a request to the agent fails. */
+  function explain(cause: unknown): string {
+    console.error(cause);
+    const reason = cause instanceof Error ? cause.message : "";
+    if (REFUSALS.has(reason)) return `${reason}.`;
+    if (NO_ANSWER.test(reason)) return "No answer yet. It may still have worked, so look at the trip before you try again.";
+    return "That didn't work. Check your connection and try again.";
+  }
+
+  /** Runs an action and resolves to why nothing was done, or to null. The button shows it. */
+  async function attempt(action: () => Promise<string | null | void>): Promise<string | null> {
+    try {
+      return (await action()) ?? null;
+    } catch (cause) {
+      return explain(cause);
+    }
+  }
+
+  /** The same for what has no button of its own. It shows the message at the top. */
   async function run(action: () => Promise<unknown>): Promise<boolean> {
     setError(undefined);
     try {
       await action();
       return true;
     } catch (cause) {
-      console.error(cause);
-      const reason = cause instanceof Error && REFUSALS.has(cause.message) ? cause.message : null;
-      setError(reason ? `${reason}.` : "That didn't work. Check your connection and try again.");
+      setError(explain(cause));
       return false;
     }
   }
 
+  async function saveDetails(changes: DetailChanges): Promise<SavedDetails | null> {
+    let saved: SavedDetails | null = null;
+    await run(async () => {
+      saved = await agent.stub.updateDetails(changes);
+    });
+    return saved;
+  }
+
   /** Resolves to false when the agent did not take the message. */
-  async function send(text: string, listId: string | null): Promise<boolean> {
+  async function send(text: string, listId: string | null, id: string): Promise<boolean> {
     let refusal: string | null = null;
     const answered = await run(async () => {
-      refusal = await agent.stub.sendMessage(text, listId);
+      refusal = await agent.stub.sendMessage(text, listId, id);
     });
     if (refusal) setError(refusal);
     return answered && !refusal;
@@ -128,7 +168,18 @@ export function TripApp() {
     setLeftover(true);
   }
 
-  if (!browserId || !trip) return <p className="loading">Connecting to your trip…</p>;
+  if (!browserId || !trip) {
+    return slow ? (
+      <div className="loading cleared" role="alert">
+        <p>I can't reach your trip yet, and I'm still trying. Check your connection, or wait a minute and load the page again.</p>
+        <button type="button" onClick={() => location.reload()}>
+          Try again
+        </button>
+      </div>
+    ) : (
+      <p className="loading">Connecting to your trip…</p>
+    );
+  }
 
   if (deletion !== "none") {
     return (
@@ -185,7 +236,7 @@ export function TripApp() {
         <DetailsForm
           details={trip.details}
           disabled={trip.busy}
-          onSave={(changes) => run(() => agent.stub.updateDetails(changes))}
+          onSave={saveDetails}
         />
         <FlightOptions
           flights={trip.flights}
@@ -193,35 +244,37 @@ export function TripApp() {
           demo={trip.demo}
           disabled={trip.busy}
           waiting={missingForFlights(trip.details) === null}
-          onSelect={(id) => run(() => agent.stub.selectFlight(id, trip.flights.searchId))}
-          onSearch={() => run(() => agent.stub.searchAgain("flights"))}
+          onSelect={(id) => attempt(() => agent.stub.selectFlight(id, trip.flights.searchId))}
+          onSearch={() => attempt(() => agent.stub.searchAgain("flights"))}
         />
         <PriceWatchCard
           trip={trip}
           saved={browserId.saved}
-          onStart={(request) => run(() => agent.stub.startWatch(request))}
-          onCheck={() => run(() => agent.stub.checkPriceNow())}
-          onStop={() => run(() => agent.stub.stopWatch())}
+          onStart={(request) => attempt(() => agent.stub.startWatch(request))}
+          onCheck={() => attempt(() => agent.stub.checkPriceNow())}
+          onStop={() => attempt(() => agent.stub.stopWatch())}
           onNotify={enableNotifications}
         />
         <TransportLinks transport={trip.transport} />
         <StayOptions
           stays={trip.stays}
-          details={trip.details}
+          trip={trip}
           demo={trip.demo}
           disabled={trip.busy}
           waiting={selected(trip.flights) !== null && hasStayWishes(trip.details)}
-          onSelect={(id) => run(() => agent.stub.selectStay(id, trip.stays.searchId))}
-          onSearch={() => run(() => agent.stub.searchAgain("stays"))}
+          onSelect={(id) => attempt(() => agent.stub.selectStay(id, trip.stays.searchId))}
+          onSearch={() => attempt(() => agent.stub.searchAgain("stays"))}
         />
         <Summary trip={trip} />
         <BookingPanel
           trip={trip}
           saved={browserId.saved}
-          onStart={() => run(() => agent.stub.startBooking())}
-          onApprove={(id, price, party) => run(() => agent.stub.approveItem(id, price, party))}
-          onDecline={(id) => run(() => agent.stub.declineItem(id))}
-          onCancel={(id) => run(() => agent.stub.cancelItem(id))}
+          online={online}
+          onStart={() => attempt(() => agent.stub.startBooking())}
+          onApprove={(id, price, party) => attempt(() => agent.stub.approveItem(id, price, party))}
+          onDecline={(id) => attempt(() => agent.stub.declineItem(id))}
+          onCancel={(id) => attempt(() => agent.stub.cancelItem(id))}
+          onNotBooked={(id) => attempt(() => agent.stub.confirmNotBooked(id))}
         />
         <ClearData bookings={unresolved(trip.booking)} onClear={clearData} />
       </div>

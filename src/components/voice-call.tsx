@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useVoiceAgent } from "agents/voice/react";
 import { MAX_CALL_MINUTES } from "../domain/limits";
 
@@ -11,8 +11,10 @@ const STATUS = {
 
 /** Calls the same agent as the chat. What both sides say appears in the chat. */
 export function VoiceCall({ browserId }: { browserId: string }) {
-  const voice = useVoiceAgent({ agent: "TripAgent", name: browserId });
-  const { status, error, endCall } = voice;
+  /** Connects at the first call, because most visitors only type. */
+  const [used, setUsed] = useState(false);
+  const voice = useVoiceAgent({ agent: "TripAgent", name: browserId, enabled: used });
+  const { status, error, connected, startCall, endCall } = voice;
   /** From the tap until the agent answers, for example while the browser asks for the microphone. */
   const [starting, setStarting] = useState(false);
   const active = status !== "idle";
@@ -25,13 +27,24 @@ export function VoiceCall({ browserId }: { browserId: string }) {
     setStarting(false);
   }, [starting, active, error, endCall]);
 
+  /** Waits for the connection, then starts the call that was asked for. */
+  const waiting = useRef(false);
+  useEffect(() => {
+    if (!connected || !waiting.current) return;
+    waiting.current = false;
+    void startCall();
+  }, [connected, startCall]);
+
   function start() {
     setStarting(true);
-    void voice.startCall();
+    setUsed(true);
+    if (connected) void startCall();
+    else waiting.current = true;
   }
 
   function end() {
     setStarting(false);
+    waiting.current = false;
     // This also works offline, where it frees the microphone.
     endCall();
   }
@@ -42,7 +55,6 @@ export function VoiceCall({ browserId }: { browserId: string }) {
         <button
           type="button"
           className={inCall ? "quiet" : undefined}
-          disabled={!inCall && !voice.connected}
           onClick={inCall ? end : start}
         >
           {inCall ? "End call" : "Talk to the planner"}

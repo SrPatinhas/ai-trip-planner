@@ -1,16 +1,18 @@
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useRef, useState } from "react";
 import type { TripState } from "../agent/state";
 import { formatDate, formatEuros, formatMoney } from "../domain/format";
 import { NOT_SAVED, type WatchRequest } from "../domain/watch";
 import { supportsPush } from "../lib/notifications";
+import { ActionButton } from "./action-button";
 
 interface PriceWatchProps {
   trip: TripState;
   /** False when this browser would lose the trip, and with it the way to stop a watch. */
   saved: boolean;
-  onStart: (request: WatchRequest) => void;
-  onCheck: () => void;
-  onStop: () => void;
+  /** Each resolves to why nothing was done, or to null. */
+  onStart: (request: WatchRequest) => Promise<string | null>;
+  onCheck: () => Promise<string | null>;
+  onStop: () => Promise<string | null>;
   /** Turns notifications on and resolves to a message for the user. */
   onNotify: () => Promise<string>;
 }
@@ -21,6 +23,7 @@ const moment = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeSty
 export function PriceWatchCard({ trip, saved, onStart, onCheck, onStop, onNotify }: PriceWatchProps) {
   const { watch, flights, demo, busy } = trip;
   const [notice, setNotice] = useState<string>();
+  const card = useRef<HTMLElement>(null);
   if (!watch && flights.status !== "ready") return null;
 
   async function notify() {
@@ -28,7 +31,7 @@ export function PriceWatchCard({ trip, saved, onStart, onCheck, onStop, onNotify
   }
 
   return (
-    <section className="card">
+    <section className="card" ref={card} tabIndex={-1} aria-label="Price watch">
       <header className="card-header">
         <h2>Price watch</h2>
         <small className="notice">
@@ -71,20 +74,20 @@ export function PriceWatchCard({ trip, saved, onStart, onCheck, onStop, onNotify
           <small>
             {watch.nextCheckAt
               ? `Next check: ${moment.format(new Date(watch.nextCheckAt))}`
-              : "This watch has ended, because the trip is about to start."}
+              : "This watch has ended."}
           </small>
           <div className="actions">
-            <button type="button" className="quiet" disabled={busy} onClick={onCheck}>
+            <ActionButton className="quiet" blocked={busy} onAction={onCheck}>
               Check now
-            </button>
+            </ActionButton>
             {supportsPush() && (
               <button type="button" className="quiet" onClick={notify}>
                 Turn on notifications
               </button>
             )}
-            <button type="button" className="quiet" disabled={busy} onClick={onStop}>
+            <ActionButton className="quiet" blocked={busy} next={card} onAction={onStop}>
               Stop watching
-            </button>
+            </ActionButton>
           </div>
           {notice && <small role="status">{notice}</small>}
         </>
@@ -98,20 +101,25 @@ export function PriceWatchCard({ trip, saved, onStart, onCheck, onStop, onNotify
 }
 
 function WatchForm({ disabled, onStart }: { disabled: boolean; onStart: PriceWatchProps["onStart"] }) {
-  function submit(event: FormEvent<HTMLFormElement>) {
+  const [problem, setProblem] = useState<string | null>(null);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (disabled) return;
     const data = new FormData(event.currentTarget);
-    onStart({
+    setProblem(null);
+    const refusal = await onStart({
       target: Number(data.get("target")),
       every: data.get("every") === "week" ? "week" : "day",
       time: String(data.get("time")),
     });
+    setProblem(refusal);
   }
 
   return (
     <form className="details" onSubmit={submit}>
       <label>
-        Tell me at or below (€)
+        Tell me at or below (€ per traveller)
         <input name="target" type="number" min={1} step="any" required />
       </label>
       <label>
@@ -125,9 +133,14 @@ function WatchForm({ disabled, onStart }: { disabled: boolean; onStart: PriceWat
         At
         <input name="time" type="time" defaultValue="08:00" required />
       </label>
-      <button type="submit" disabled={disabled}>
+      <button type="submit" aria-disabled={disabled}>
         Watch the price
       </button>
+      {problem && (
+        <small className="error" role="alert">
+          {problem}
+        </small>
+      )}
     </form>
   );
 }

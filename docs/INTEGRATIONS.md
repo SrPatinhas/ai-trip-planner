@@ -61,6 +61,7 @@ Runs the app, the agent, the LLM and voice. Workers AI is connected through a bi
 - Searches have daily limits too, so visitors cannot use up the Duffel, LiteAPI and AI Gateway accounts. They are listed in `src/domain/limits.ts`.
 - The Workers Paid plan continues past the limit at $0.011 per 1,000 Neurons.
 - A voice call uses at least 700 Neurons a minute, so the free plan covers about two full five-minute calls a day.
+- Logs are kept by Cloudflare. They leave out the address of each request, because it has the browser ID that opens a trip.
 - AI calls made while developing locally also use this allowance.
 
 ## 2. Cloudflare Web Search
@@ -105,6 +106,7 @@ A working token returns a `data` list. A wrong one returns `errors`.
 
 - Flights from "Duffel Airways" (code `ZZ`) are invented, including prices and times.
 - The app must refuse any token that does not start with `duffel_test_`.
+- **To confirm with a real token:** Duffel documents that a search can be used for one order. The app searches again after a refused or cancelled order. Check this, and the error codes in `src/providers/duffel.ts`, with one test booking and cancellation.
 - **To confirm in PR 5:** the quick start pays for orders with the account balance. Check that the test account has a test balance.
 
 ## 4. LiteAPI (stays)
@@ -134,6 +136,7 @@ A working key returns a list of places.
 - Sandbox payments use the test card `4242 4242 4242 4242`, any future date and any 3 digits.
 - Do not add a payment card to the account. That is what unlocks a production key.
 - The app must refuse any key that does not start with `sand_` or `sandbox_`.
+- **To confirm with a real key:** which errors mean that the booking may still exist (`readBookingError` in `src/providers/liteapi.ts`), and the refund in the answer to a cancellation.
 - Searches use two adults to a room and Portuguese guests, because prices can depend on nationality. Both are constants in `src/providers/liteapi.ts`.
 
 ## 5. SerpApi (live flight prices)

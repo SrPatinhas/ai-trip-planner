@@ -1,8 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { DAILY_LIMITS, type Limited, MAX_WATCHES } from "../domain/limits";
 
-const EVERYONE = "everyone";
-
 /** Counts what all visitors use in a day. There is one instance, so the totals are exact. */
 export class UsageLimits extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
@@ -10,6 +8,15 @@ export class UsageLimits extends DurableObject<Env> {
     ctx.storage.sql.exec(
       "CREATE TABLE IF NOT EXISTS usage (day TEXT, what TEXT, who TEXT, count INTEGER, PRIMARY KEY (day, what, who))",
     );
+    // Apart from the browsers' counts, so that no name that a browser picks can reach the totals.
+    ctx.storage.sql.exec(
+      "CREATE TABLE IF NOT EXISTS totals (day TEXT, what TEXT, count INTEGER, PRIMARY KEY (day, what))",
+    );
+    // An older version kept them under this name.
+    ctx.storage.sql.exec(
+      "INSERT OR IGNORE INTO totals (day, what, count) SELECT day, what, count FROM usage WHERE who = 'everyone'",
+    );
+    ctx.storage.sql.exec("DELETE FROM usage WHERE who = 'everyone'");
     ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS watches (who TEXT PRIMARY KEY, until TEXT)");
     // Added later, to tell a watch from the one that replaced it.
     const columns = ctx.storage.sql.exec<{ name: string }>("SELECT name FROM pragma_table_info('watches')").toArray();
@@ -44,33 +51,34 @@ export class UsageLimits extends DurableObject<Env> {
   take(what: Limited, browserId: string, day = new Date().toISOString().slice(0, 10)): boolean {
     const { sql } = this.ctx.storage;
     sql.exec("DELETE FROM usage WHERE day < ?", day);
-    const used = (who: string) =>
-      sql
-        .exec<{ count: number }>("SELECT count FROM usage WHERE day = ? AND what = ? AND who = ?", day, what, who)
-        .toArray()[0]?.count ?? 0;
+    sql.exec("DELETE FROM totals WHERE day < ?", day);
+    const count = (query: string, ...values: string[]) =>
+      sql.exec<{ count: number }>(query, ...values).toArray()[0]?.count ?? 0;
+    const byBrowser = count("SELECT count FROM usage WHERE day = ? AND what = ? AND who = ?", day, what, browserId);
+    const byEveryone = count("SELECT count FROM totals WHERE day = ? AND what = ?", day, what);
 
     const { browser, total } = DAILY_LIMITS[what];
-    if (used(browserId) >= browser || used(EVERYONE) >= total) return false;
-    for (const who of [browserId, EVERYONE]) {
-      sql.exec(
-        "INSERT INTO usage VALUES (?, ?, ?, 1) ON CONFLICT DO UPDATE SET count = count + 1",
-        day,
-        what,
-        who,
-      );
-    }
+    if (byBrowser >= browser || byEveryone >= total) return false;
+    sql.exec(
+      "INSERT INTO usage VALUES (?, ?, ?, 1) ON CONFLICT DO UPDATE SET count = count + 1",
+      day,
+      what,
+      browserId,
+    );
+    sql.exec("INSERT INTO totals VALUES (?, ?, 1) ON CONFLICT DO UPDATE SET count = count + 1", day, what);
     return true;
   }
 
   /** Returns one unit that was taken on that day for something that never happened. */
   giveBack(what: Limited, browserId: string, day: string): void {
-    this.ctx.storage.sql.exec(
-      "UPDATE usage SET count = count - 1 WHERE day = ? AND what = ? AND who IN (?, ?) AND count > 0",
+    const { sql } = this.ctx.storage;
+    sql.exec(
+      "UPDATE usage SET count = count - 1 WHERE day = ? AND what = ? AND who = ? AND count > 0",
       day,
       what,
       browserId,
-      EVERYONE,
     );
+    sql.exec("UPDATE totals SET count = count - 1 WHERE day = ? AND what = ? AND count > 0", day, what);
   }
 
   /** Deletes what is kept for one browser. The totals for everyone stay. */

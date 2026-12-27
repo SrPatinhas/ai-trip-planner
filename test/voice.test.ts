@@ -161,6 +161,55 @@ describe("voice calls", () => {
     second.socket.close();
   });
 
+  it("goes on with the same call after a short break", async () => {
+    const { agent } = await withSpeech(crypto.randomUUID());
+    await runInDurableObject(agent, async (instance: TripAgent) => {
+      vi.useFakeTimers();
+      const taken: string[] = [];
+      const usage = { take: async (what: string) => Boolean(taken.push(what)), giveBack: async () => {} };
+      vi.spyOn(instance as unknown as { usage: unknown }, "usage", "get").mockReturnValue(usage);
+      const end = vi.spyOn(instance, "forceEndCall").mockImplementation(() => {});
+      const [first, second, third] = ["a", "b", "c"].map((id) => ({ id }) as Parameters<TripAgent["onCallStart"]>[0]);
+      await instance.beforeCallStart(first!);
+      instance.onCallStart(first!);
+      vi.advanceTimersByTime(60_000);
+      await instance.onClose(first!, 1006, "", false);
+
+      vi.advanceTimersByTime(10_000);
+      expect(await instance.beforeCallStart(second!)).toBe(true);
+      expect(taken).toEqual(["calls"]);
+      instance.onCallStart(second!);
+      // Its time did not start again.
+      vi.advanceTimersByTime((MAX_CALL_MINUTES - 1) * 60_000 - 10_000);
+      expect(end).toHaveBeenCalledWith(second);
+      instance.onCallEnd(second!);
+
+      expect(await instance.beforeCallStart(third!)).toBe(true);
+      expect(taken).toEqual(["calls", "calls"]);
+      instance.onCallEnd(third!);
+    });
+  });
+
+  it("ignores typed messages of the voice library, which skip the limits", async () => {
+    const name = crypto.randomUUID();
+    const { agent } = await withSpeech(name);
+    const browser = await connect(name);
+    const before = await stateOf(agent);
+    browser.socket.send(JSON.stringify({ type: "text_message", text: "from Lisbon to Rome" }));
+    // The next message is only answered after the first one was read.
+    browser.send("start_call");
+    await browser.reaches("listening");
+    expect((await stateOf(agent)).messages).toEqual(before.messages);
+    await runInDurableObject(agent, (instance: TripAgent) => {
+      expect(instance.getConversationHistory()).toEqual([]);
+      instance.saveMessage("user", "a".repeat(50_000));
+      expect(instance.getConversationHistory().at(-1)!.content).toHaveLength(1000);
+    });
+    const closed = new Promise<number>((resolve) => browser.socket.addEventListener("close", ({ code }) => resolve(code)));
+    browser.socket.send("a".repeat(40_000));
+    expect(await closed).toBe(1009);
+  });
+
   it("ends a call at the time limit", async () => {
     const { agent } = await withSpeech(crypto.randomUUID());
     await runInDurableObject(agent, async (instance: TripAgent) => {

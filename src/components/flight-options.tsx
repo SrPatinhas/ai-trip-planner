@@ -9,8 +9,8 @@ interface FlightOptionsProps {
   demo: boolean;
   disabled: boolean;
   waiting: boolean;
-  onSelect: (id: string) => void;
-  onSearch: () => void;
+  onSelect: (id: string) => Promise<string | null>;
+  onSearch: () => Promise<string | null>;
 }
 
 export function FlightOptions({ flights, travellers, demo, ...actions }: FlightOptionsProps) {

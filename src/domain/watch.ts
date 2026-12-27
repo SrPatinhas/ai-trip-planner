@@ -14,6 +14,8 @@ export interface PriceWatch {
   to: string;
   departOn: string;
   returnOn: string;
+  /** The last day of the watch. An older watch has none and runs until the trip. */
+  endsOn?: string;
   /** Notify at or below this price for one traveller, in euros. */
   target: number;
   every: "day" | "week";
@@ -48,6 +50,9 @@ export const NOT_SAVED =
 
 export const NOT_REPORTED =
   "I can't watch prices yet, because I don't know whether this browser saves the trip. Try again in a moment.";
+
+/** A watch ends after this long, so that a trip far away does not keep one of the few places. */
+export const MAX_WATCH_DAYS = 60;
 
 export const MAX_HISTORY = 60;
 
