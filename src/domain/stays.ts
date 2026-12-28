@@ -16,16 +16,23 @@ export interface StayOffer {
 }
 
 export type StayQuery = StayWishes &
-  Pick<TripBasics, "destination" | "departOn" | "returnOn" | "travellers">;
+  Pick<TripBasics, "destination" | "travellers"> & {
+    /** The local date on which the flight arrives, which can be a day after it leaves. */
+    checkIn: string;
+    checkOut: string;
+  };
 
-const MAX_OPTIONS = 5;
+export const MAX_STAYS = 5;
 
 /**
  * The price with the fees paid on arrival. Fees in another currency are left
  * out, because exchange rates are never guessed. The page shows them apart.
  */
-const inEuros = ({ price, payAtStay }: StayOffer): number =>
-  payAtStay?.currency === "EUR" ? addUp([price, payAtStay])[0]!.amount : price.amount;
+const inEuros = (offer: StayOffer): number => fullPrice(offer).amount;
+
+/** What the stay costs in its own currency, with the fees on arrival when they can be added up. */
+export const fullPrice = ({ price, payAtStay }: StayOffer): Money =>
+  payAtStay?.currency === price.currency ? addUp([price, payAtStay])[0]! : price;
 
 /** Splits the search results into stays within the nightly budget and the cheapest one overall. */
 export function bestStays(
@@ -37,7 +44,7 @@ export function bestStays(
   return {
     options: sorted
       .filter((offer) => offer.price.currency === "EUR" && inEuros(offer) <= limit)
-      .slice(0, MAX_OPTIONS),
+      .slice(0, MAX_STAYS),
     cheapest: sorted[0] ?? null,
   };
 }

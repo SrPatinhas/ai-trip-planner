@@ -1,5 +1,6 @@
 import { WebSearchError } from "agents/websearch";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { describeStayPrice } from "../src/agent/replies";
 import type { FlightOffer } from "../src/domain/flights";
 import { summarise } from "../src/domain/summary";
 import { bestStays, type StayOffer, type StayQuery } from "../src/domain/stays";
@@ -8,8 +9,8 @@ import { WebTransport } from "../src/providers/transport";
 
 const query: StayQuery = {
   destination: "Rome",
-  departOn: "2027-05-12",
-  returnOn: "2027-05-16",
+  checkIn: "2027-05-12",
+  checkOut: "2027-05-16",
   travellers: 3,
   stayType: "apartment",
   stayArea: "Trastevere",
@@ -157,6 +158,12 @@ describe("WebTransport", () => {
 describe("bestStays", () => {
   const offer = (id: string, amount: number, fees: number) =>
     ({ id, price: { amount, currency: "EUR" }, payAtStay: { amount: fees, currency: "EUR" } }) as StayOffer;
+
+  it("names one price with the fees in it, unless they are in another currency", () => {
+    expect(describeStayPrice(offer("a", 100, 20))).toBe("€120.00 including €20.00 paid there");
+    const inDollars = { ...offer("b", 100, 0), payAtStay: { amount: 20, currency: "USD" } };
+    expect(describeStayPrice(inDollars)).toMatch(/^€100\.00 plus \S*\$20\.00 paid there$/);
+  });
 
   it("counts the fees paid on arrival towards the nightly budget", () => {
     // Four nights at €200 allow €800.

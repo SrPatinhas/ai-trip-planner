@@ -1,11 +1,11 @@
 import { z } from "zod";
 import type { FlightLeg, FlightOffer, FlightQuery } from "../domain/flights";
 import type { BookResult } from "../domain/booking";
-import { samePrice } from "../domain/money";
+import { type Money, samePrice } from "../domain/money";
 import type { Offer, Order, Quote } from "./booking";
 import { messageFor, ProviderError } from "./errors";
 import type { FlightProvider } from "./flights";
-import { HttpError, type RequestOptions, requestJson } from "./http";
+import { HttpError, isRefusal, type RequestOptions, requestJson } from "./http";
 
 const API = "https://api.duffel.com";
 const SUPPLIER_TIMEOUT_MS = 20_000;
@@ -45,7 +45,13 @@ const singleOffer = z.object({
   }),
 });
 const createdOrder = z.object({ data: z.object({ id: z.string(), booking_reference: z.string() }) });
-const cancellation = z.object({ data: z.object({ id: z.string() }) });
+const cancellation = z.object({
+  data: z.object({
+    id: z.string(),
+    refund_amount: z.string().nullish(),
+    refund_currency: z.string().nullish(),
+  }),
+});
 const suggestions = z.object({
   data: z.array(z.object({ iata_code: z.string().nullish(), name: z.string() })),
 });
@@ -95,7 +101,7 @@ export class DuffelFlights implements FlightProvider {
     try {
       ({ data: current } = await this.fetchOffer(offerId));
     } catch (error) {
-      return { status: "failed", problem: messageFor(error, "The offer is no longer available.") };
+      return { status: "failed", problem: messageFor(error, isRefusal(error) ? "The offer is no longer available." : NO_ANSWER) };
     }
     if (!samePrice(toPrice(current), price)) return { status: "price-changed", price: toPrice(current) };
 
@@ -136,22 +142,35 @@ export class DuffelFlights implements FlightProvider {
     }
   }
 
-  async cancel(orderId: string): Promise<void> {
+  async cancel(orderId: string): Promise<Money | null> {
     const url = new URL("/air/order_cancellations", API);
-    const { data } = await this.request(url, cancellation, { body: { data: { order_id: orderId } } });
-    await this.request(new URL(`${url.pathname}/${data.id}/actions/confirm`, API), cancellation, { body: {} });
+    try {
+      const { data } = await this.request(url, cancellation, { body: { data: { order_id: orderId } } });
+      await this.request(new URL(`${url.pathname}/${data.id}/actions/confirm`, API), cancellation, { body: {} });
+      const { refund_amount: amount, refund_currency: currency } = data;
+      return amount && currency ? { amount: Number(amount), currency } : null;
+    } catch (error) {
+      // An earlier try worked, but its answer got lost.
+      if (error instanceof HttpError && error.code === "already_cancelled") return null;
+      throw error;
+    }
   }
 
   /**
-   * Duffel documents 422 and 503 as "nothing was booked". For anything else,
-   * such as a timeout or a 500, the airline may have booked it.
+   * Duffel documents 422 and 503 as "nothing was booked", and it refuses 400,
+   * 401, 403 and 429 before it asks the airline. For anything else, such as a
+   * timeout or a 500, the airline may have booked it.
    */
   private async readBookingError(error: unknown, offerId: string): Promise<BookResult> {
+    // The status and code only. Anything else could repeat what was sent.
+    console.error("Duffel did not book", error instanceof HttpError ? error.message : (error as Error).name);
+    // A refused token.
+    if (error instanceof ProviderError) return { status: "failed", problem: error.message };
     if (!(error instanceof HttpError)) return { status: "unknown" };
-    if (error.status === 503) {
-      return { status: "failed", problem: "The airline isn't answering. Try again later." };
-    }
-    if (error.status !== 422 || ALREADY_BOOKED.has(error.code ?? "")) return { status: "unknown" };
+    if (error.status === 503) return { status: "failed", problem: NO_ANSWER };
+    if (error.status === 429) return { status: "failed", problem: "Duffel is too busy. Try again in a minute." };
+    if ([400, 403].includes(error.status)) return { status: "failed", problem: "Duffel refused the booking." };
+    if (error.status !== 422 || error.code === "duplicate_booking") return { status: "unknown" };
     if (error.code === "price_changed") {
       const found = await this.fetchOffer(offerId).catch(() => null);
       if (found) return { status: "price-changed", price: toPrice(found.data) };
@@ -193,13 +212,13 @@ export class DuffelFlights implements FlightProvider {
   }
 }
 
-const ALREADY_BOOKED = new Set([
-  "duplicate_booking",
-  "order_creation_already_attempted",
-  "offer_request_already_booked",
-]);
+const NO_ANSWER = "The airline isn't answering. Try again later.";
+/** The agent never orders again while an earlier order is in doubt, so these are about one that has ended. */
+const USED_SEARCH = "These flights were already used for a booking. Search again for new ones.";
 const PROBLEMS: Record<string, string> = {
   offer_no_longer_available: "This flight is no longer available.",
+  order_creation_already_attempted: USED_SEARCH,
+  offer_request_already_booked: USED_SEARCH,
   offer_expired: "This offer has expired. Search again for new prices.",
   insufficient_balance: "The Duffel test account has no balance left.",
   invalid_phone_number: "The airline refused the phone number.",

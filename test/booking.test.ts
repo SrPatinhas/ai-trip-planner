@@ -220,6 +220,10 @@ describe("booking a trip", () => {
     };
     const first = await bookFlight();
     await agent.cancelItem(first);
+    // Airlines take one order for each search, so another booking starts with new flights.
+    expect((await stateOf(agent)).flights).toMatchObject({ status: "idle", selectedId: null });
+    await agent.searchAgain("flights");
+    await agent.selectFlight("demo-flight-1", (await stateOf(agent)).flights.searchId);
     const second = await bookFlight();
     expect(second).not.toBe(first);
     await agent.cancelItem(first);
@@ -373,11 +377,22 @@ describe("booking a trip", () => {
     });
   });
 
-  it("lets each attempt book only once", async () => {
-    const agent = await newAgent();
-    expect(await agent.claimAttempt("booking", "flight-1")).toBe(true);
-    expect(await agent.claimAttempt("booking", "flight-1")).toBe(false);
-    expect(await agent.claimAttempt("booking", "flight-2")).toBe(true);
+  it("lets each approval book only once, and nothing without one", async () => {
+    const agent = await tripReady();
+    await agent.startBooking();
+    await reaches(agent, "flight", "approval");
+    const { approvalId } = await itemOf(agent, "flight");
+    const { id } = (await stateOf(agent)).booking!;
+    expect(await agent.claimAttempt(id, approvalId!)).toBe("refused");
+    await inside(agent, async (instance) => {
+      const { booking } = instance.state;
+      const items = booking!.items.map((item) => (item.kind === "flight" ? { ...item, status: "booking" as const } : item));
+      instance.setState({ ...instance.state, booking: { ...booking!, items } });
+      expect(instance.claimAttempt("another-run", approvalId!)).toBe("refused");
+      expect(instance.claimAttempt(id, "another-approval")).toBe("refused");
+      expect(instance.claimAttempt(id, approvalId!)).toBe("claimed");
+      expect(instance.claimAttempt(id, approvalId!)).toBe("repeated");
+    });
   });
 
   it("cannot be approved once the trip is cleared", async () => {

@@ -1,7 +1,8 @@
 import type { FlightOffer } from "../domain/flights";
-import { formatDuration, formatEuros, formatMoney, formatTime, plural } from "../domain/format";
-import type { StayOffer } from "../domain/stays";
+import { formatDate, formatDuration, formatEuros, formatMoney, formatTime, plural } from "../domain/format";
+import { fullPrice, type StayOffer } from "../domain/stays";
 import type { TripSummary } from "../domain/summary";
+import { nights } from "../domain/trip";
 
 /** Text about options, built from search results only, so every price in it is a found one. */
 
@@ -13,8 +14,33 @@ export function describeFlight({ airline, price, outbound, inbound }: FlightOffe
   return `${airline}, ${formatMoney(price)}, ${legs.join("; ")}`;
 }
 
-export function describeStay({ name, price, rating, room, refundable }: StayOffer): string {
-  const parts = [name, formatMoney(price), room, rating && `rated ${rating}`];
+/** One price to compare. Fees in another currency stay apart, because exchange rates are never guessed. */
+export function describeStayPrice(stay: StayOffer): string {
+  const { price, payAtStay } = stay;
+  if (!payAtStay) return formatMoney(price);
+  return payAtStay.currency === price.currency
+    ? `${formatMoney(fullPrice(stay))} including ${formatMoney(payAtStay)} paid there`
+    : `${formatMoney(price)} plus ${formatMoney(payAtStay)} paid there`;
+}
+
+/** What the user approves for a flight. Times are local to each airport. */
+export const flightFacts = ({ outbound, inbound }: FlightOffer): string[] =>
+  [outbound, inbound].map(({ from, to, departAt, arriveAt, stops }) => {
+    const [left, landed] = [departAt.slice(0, 10), arriveAt.slice(0, 10)];
+    const arrival = landed === left ? formatTime(arriveAt) : `${formatDate(landed)}, ${formatTime(arriveAt)}`;
+    return `${formatDate(left)}, ${formatTime(departAt)} from ${from}, to ${to} at ${arrival}, ${stops ? plural(stops, "stop") : "direct"}`;
+  });
+
+/** What the user approves for a stay. */
+export const stayFacts = ({ room, refundable }: StayOffer, dates: { checkIn: string; checkOut: string }): string[] => [
+  `${formatDate(dates.checkIn)} to ${formatDate(dates.checkOut)}, ${plural(nights(dates), "night")}`,
+  room,
+  refundable ? "Refundable" : "Not refundable",
+];
+
+export function describeStay(stay: StayOffer): string {
+  const { name, rating, room, refundable } = stay;
+  const parts = [name, describeStayPrice(stay), room, rating && `rated ${rating}`];
   return [...parts, refundable ? "refundable" : "not refundable"].filter(Boolean).join(", ");
 }
 

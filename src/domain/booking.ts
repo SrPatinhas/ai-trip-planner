@@ -16,16 +16,45 @@ export type ItemStatus =
   | "unknown"
   | "cancelled";
 
+/**
+ * What can follow each status. Messages from the workflow can arrive late or
+ * twice, so anything else is ignored. A booked item only ever gets cancelled.
+ */
+const NEXT: Record<ItemStatus, readonly ItemStatus[]> = {
+  waiting: ["checking", "failed"],
+  checking: ["approval", "failed"],
+  approval: ["booking", "checking", "failed"],
+  // Back to checking when the price changed after the approval.
+  booking: ["booked", "failed", "unknown", "checking"],
+  booked: ["cancelled"],
+  // The provider's answer can still arrive, or the user finds out that nothing was booked.
+  unknown: ["booked", "failed"],
+  failed: [],
+  cancelled: [],
+};
+
+export const canFollow = (from: ItemStatus, to: ItemStatus): boolean => NEXT[from].includes(to);
+
+/** How long the user has to answer a request for approval. */
+export const APPROVAL_MINUTES = 30;
+export const APPROVAL_ENDED = "The time to approve this is over, so it is not booked";
+
 export interface BookingItem {
   kind: ItemKind;
   offerId: string;
   title: string;
+  /** What exactly is approved: times and dates, or the room and its conditions. Older bookings have none. */
+  facts?: string[];
+  /** Collected by the stay on arrival, on top of `price`. */
+  payAtStay?: Money | null;
   price: Money;
   /** The price before it changed, so that the user can compare. */
   previousPrice: Money | null;
   status: ItemStatus;
   /** Names one request for approval, and the booking it led to. A new price or run means a new ID. */
   approvalId: string | null;
+  /** When the request for approval ends, in UTC. */
+  approveBy?: string | null;
   /** The provider's ID, used to cancel. */
   providerId: string | null;
   /** The confirmation code to show. */
@@ -45,6 +74,10 @@ export const isHeld = (booking: Booking | null, kind: ItemKind): boolean =>
   booking?.items.some(
     (item) => item.kind === kind && ["booking", "booked", "unknown"].includes(item.status),
   ) ?? false;
+
+/** An item that the provider neither confirmed nor refused. Nothing else is booked until that is settled. */
+export const unconfirmed = (booking: Booking | null): BookingItem | null =>
+  booking?.items.find(({ status }) => status === "unknown") ?? null;
 
 /** Bookings that exist, or may exist, at the provider and that only this trip has a record of. */
 export const unresolved = (booking: Booking | null): BookingItem[] =>
@@ -67,4 +100,5 @@ export type BookResult =
   | { status: "booked"; id: string; reference: string }
   | { status: "price-changed"; price: Money }
   | { status: "failed"; problem: string }
-  | { status: "unknown" };
+  /** With the provider's ID, when it gave one, to look the booking up. */
+  | { status: "unknown"; id?: string };

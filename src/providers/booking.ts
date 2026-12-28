@@ -30,7 +30,8 @@ export interface BookingProvider {
    * booking, because the caller has to tell those two apart.
    */
   book(token: string, order: Order): Promise<BookResult>;
-  cancel(id: string): Promise<void>;
+  /** Cancels, and returns what the provider pays back when it says so. */
+  cancel(id: string): Promise<Money | null>;
 }
 
 export function bookingProvider(env: Env, kind: ItemKind): BookingProvider {

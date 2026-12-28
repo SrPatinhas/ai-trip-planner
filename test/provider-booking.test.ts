@@ -88,6 +88,12 @@ describe("booking with Duffel", () => {
   it.each([
     [422, "offer_no_longer_available", "failed"],
     [503, "service_unavailable", "failed"],
+    [400, "invalid_request", "failed"],
+    [401, "access_token_not_found", "failed"],
+    [403, "insufficient_permissions", "failed"],
+    [429, "rate_limit_exceeded", "failed"],
+    [422, "offer_request_already_booked", "failed"],
+    [422, "order_creation_already_attempted", "failed"],
     [422, "duplicate_booking", "unknown"],
     [500, "internal_server_error", "unknown"],
     [504, "airline_internal", "unknown"],
@@ -119,9 +125,29 @@ describe("booking with Duffel", () => {
       "POST /air/order_cancellations/ore_1/actions/confirm": () =>
         Response.json({ data: { id: "ore_1" } }),
     });
-    await duffel.cancel("ord_1");
+    expect(await duffel.cancel("ord_1")).toBeNull();
     expect(calls[0]!.body).toEqual({ data: { order_id: "ord_1" } });
     expect(calls).toHaveLength(2);
+  });
+});
+
+describe("cancelling with Duffel", () => {
+  const duffel = new DuffelFlights("duffel_test_example");
+  const refund = { id: "ore_1", refund_amount: "90.20", refund_currency: "EUR" };
+
+  it("says what is paid back", async () => {
+    stub({
+      "POST /air/order_cancellations": () => Response.json({ data: refund }),
+      "POST /air/order_cancellations/ore_1/actions/confirm": () => Response.json({ data: refund }),
+    });
+    expect(await duffel.cancel("ord_1")).toEqual({ amount: 90.2, currency: "EUR" });
+  });
+
+  it("counts an order that is already cancelled as cancelled, and nothing else", async () => {
+    stub({ "POST /air/order_cancellations": failure(422, "already_cancelled") });
+    expect(await duffel.cancel("ord_1")).toBeNull();
+    stub({ "POST /air/order_cancellations": failure(422, "order_not_cancellable") });
+    await expect(duffel.cancel("ord_1")).rejects.toThrow();
   });
 });
 
@@ -157,8 +183,14 @@ describe("booking with LiteAPI", () => {
   it.each([
     [410, 0, "failed"],
     [400, 4002, "failed"],
+    [400, 2014, "unknown"],
+    [400, 5000, "unknown"],
     [400, 4005, "unknown"],
+    [401, 0, "failed"],
+    [401, 5000, "unknown"],
+    [409, 2001, "failed"],
     [409, 0, "unknown"],
+    [429, 0, "failed"],
     [500, 0, "unknown"],
   ])("reads %i with code %i as %s", async (status, code, expected) => {
     stub({ "POST /v3.0/rates/book": () => Response.json({ error: { code } }, { status }) });
@@ -167,7 +199,16 @@ describe("booking with LiteAPI", () => {
 
   it("does not call an unconfirmed booking booked", async () => {
     stub({ "POST /v3.0/rates/book": confirmed("PENDING") });
-    expect(await liteApi.book("pre_1", order)).toEqual({ status: "unknown" });
+    // Its ID is kept, so that the user can look it up.
+    expect(await liteApi.book("pre_1", order)).toEqual({ status: "unknown", id: "bk_1" });
+  });
+
+  it("does not call a booking cancelled when LiteAPI says otherwise", async () => {
+    const answers = (data: unknown) => stub({ "PUT /v3.0/bookings/bk_1": () => Response.json({ data }) });
+    answers({ status: "CANCELLED_WITH_CHARGES", refund_amount: 40, currency: "EUR" });
+    expect(await liteApi.cancel("bk_1")).toEqual({ amount: 40, currency: "EUR" });
+    answers({ status: "CONFIRMED" });
+    await expect(liteApi.cancel("bk_1")).rejects.toThrow(/did not cancel/);
   });
 });
 

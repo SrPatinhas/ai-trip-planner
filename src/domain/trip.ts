@@ -55,7 +55,8 @@ const MAX_BUDGET = 1_000_000;
 /** Fields with free text. The planner repeats them, stores them and sends them to the LLM. */
 const PLACES: readonly DetailField[] = ["origin", "destination", "transportFrom", "stayArea"];
 
-const place = z.string().trim().min(2).max(80);
+const MAX_PLACE_LENGTH = 80;
+const place = z.string().trim().min(2).max(MAX_PLACE_LENGTH);
 const fields = {
   origin: place,
   destination: place,
@@ -119,6 +120,11 @@ export function mergeDetails(
   for (const field of Object.keys(fields) as DetailField[]) {
     const value = changes[field];
     if (value === undefined || value === null || value === "") continue;
+    // Long text is refused before the patterns below read it, because they are slow on it.
+    if (typeof value === "string" && value.trim().length > MAX_PLACE_LENGTH) {
+      found.push(problems[field]);
+      continue;
+    }
     if (PLACES.includes(field) && typeof value === "string" && removePrivateDetails(value, today).removed) {
       found.push("I didn't save a place that had personal details in it.");
       continue;
@@ -158,7 +164,7 @@ const questions: Record<DetailField, string> = {
   origin: "Where are you travelling from?",
   departOn: "What day do you want to leave?",
   returnOn: "What day do you want to come back?",
-  travellers: "How many people are travelling?",
+  travellers: "How many adults are travelling? I can only plan for people of 18 or older.",
   budget: "What is your total budget in euros, for everyone?",
   needsTransport: "Do you need transport to the airport?",
   transportFrom: "Which area or station would you leave for the airport from?",
@@ -231,6 +237,6 @@ export function outdatedBy(before: TripDetails, after: TripDetails) {
   };
 }
 
-export function nights({ departOn, returnOn }: Pick<TripBasics, "departOn" | "returnOn">): number {
-  return Math.round((Date.parse(returnOn) - Date.parse(departOn)) / 86_400_000);
+export function nights({ checkIn, checkOut }: { checkIn: string; checkOut: string }): number {
+  return Math.round((Date.parse(checkOut) - Date.parse(checkIn)) / 86_400_000);
 }

@@ -33,9 +33,11 @@ export function readParty(input: unknown, count: number, departOn: string): Part
   // The parser's own message could repeat personal data in the logs.
   if (!parsed.success) throw new Error(PARTY_PROBLEMS.invalid);
   if (parsed.data.travellers.length !== count) throw new Error(PARTY_PROBLEMS.count);
-  const limit = `${Number(departOn.slice(0, 4)) - 18}${departOn.slice(4)}`;
-  if (parsed.data.travellers.some(({ bornOn }) => bornOn > limit)) {
+  if (parsed.data.travellers.some(({ bornOn }) => !isAdult(bornOn, departOn))) {
     throw new Error(PARTY_PROBLEMS.age);
   }
   return parsed.data;
 }
+
+export const isAdult = (bornOn: string, departOn: string): boolean =>
+  bornOn <= `${Number(departOn.slice(0, 4)) - 18}${departOn.slice(4)}`;

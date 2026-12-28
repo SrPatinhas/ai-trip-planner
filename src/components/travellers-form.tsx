@@ -1,13 +1,29 @@
 import { type FormEvent, useState } from "react";
-import { type Party, partySchema } from "../domain/travellers";
+import { isAdult, type Party, PARTY_PROBLEMS, partySchema } from "../domain/travellers";
 
 interface TravellersFormProps {
   count: number;
+  departOn: string | null;
   saved: Party | null;
   onSave: (party: Party) => void;
 }
 
-export function TravellersForm({ count, saved, onSave }: TravellersFormProps) {
+const FIELDS: Record<string, string> = {
+  title: "title",
+  givenName: "first name",
+  familyName: "last name",
+  gender: "gender",
+  bornOn: "date of birth",
+};
+
+/** Says which field to correct, without repeating what was typed. */
+function problemAt([group, index, field]: PropertyKey[]): string {
+  if (group === "email") return "Check the email address.";
+  if (group === "phone") return "Check the phone number. It starts with + and the country code.";
+  return `Check the ${FIELDS[String(field)] ?? "details"} of traveller ${Number(index) + 1}.`;
+}
+
+export function TravellersForm({ count, departOn, saved, onSave }: TravellersFormProps) {
   const complete = saved?.travellers.length === count;
   const [message, setMessage] = useState<string>();
 
@@ -26,7 +42,10 @@ export function TravellersForm({ count, saved, onSave }: TravellersFormProps) {
       email: read("email"),
       phone: read("phone").replace(/[\s()-]/g, ""),
     });
-    if (!parsed.success) return setMessage("Check the details. The phone number starts with +.");
+    if (!parsed.success) return setMessage(problemAt(parsed.error.issues[0]!.path));
+    if (departOn && parsed.data.travellers.some(({ bornOn }) => !isAdult(bornOn, departOn))) {
+      return setMessage(`${PARTY_PROBLEMS.age} when the trip starts.`);
+    }
     onSave(parsed.data);
     setMessage("Saved.");
   }

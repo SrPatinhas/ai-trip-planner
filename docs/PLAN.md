@@ -11,7 +11,7 @@ A trip planner that a person can talk or type to. It finds the parts of a trip, 
 1. **Trip details.** The agent collects origin, destination, dates, number of travellers and budget. It asks only for what is missing.
 2. **Airport transport.** It asks whether transport is needed and from where, then suggests options with links.
 3. **Flights.** It shows outbound and return options with the total price for all travellers.
-4. **Place to stay.** It asks for the type (hotel, apartment or hostel), area and nightly budget, then searches.
+4. **Place to stay.** It asks for the type (hotel, apartment or hostel), area and nightly budget, then searches from the day the chosen flight lands.
 5. **Trip summary.** One screen shows every item and the total. Any item can be swapped.
 6. **Booking.** For each item, the app rechecks the price, asks for approval, then books it.
 7. **Price watch.** The user picks a schedule and target price, and gets a notification when the price drops.
@@ -55,8 +55,10 @@ A "Clear my data" button deletes both. The page says so only after the server co
 2. Approval is a tap on the screen that shows the item and exact price. A spoken "yes" is not enough. The page is the only thing that offers it, and chat and voice cannot reach it. The server checks the item, the price and that the approval is still open, but it cannot prove that a person tapped: whoever has the trip's random ID can send the same request. That is acceptable only because every booking is a test.
 3. If the price changes after approval, ask again.
 4. A retry must never create a second booking.
-5. If the provider does not say whether it booked, show "not confirmed" and never try again.
-6. If one item fails, stop. Show what is booked, and offer alternatives or cancellation.
+5. If the provider does not say whether it booked, show "not confirmed" and never try again. Nothing else is booked until the user has looked at the provider and says that it was not booked.
+6. A status only moves forward, so a late or repeated message can't reopen a booked item.
+7. A flight search serves one order. After a refused or cancelled one, search again.
+8. If one item fails, stop. Show what is booked, and offer alternatives or cancellation.
 
 ## Decisions
 
@@ -75,7 +77,7 @@ The interface must label test flights and live prices clearly, because they come
 ## Limits
 
 - **Workers AI:** 10,000 free Neurons a day. Listening to a call uses 700 a minute and speaking about 1,360 for every 1,000 characters, so a full five-minute call takes at least 3,500. Calls end after five minutes, with at most ten a day for everyone. More than about two a day needs the paid plan.
-- **SerpApi:** a daily watch uses about 30 searches a month. The demo allows five watches in total, about 150 a month, and leaves the rest for testing.
+- **SerpApi:** a daily watch uses about 30 searches a month. The demo allows five watches in total, about 150 a month, and leaves the rest for testing. A new watch ends after 60 days, so that it does not keep its place for good.
 - **Public demo:** daily limits on searches, messages and call time, for each visitor and for everyone together. Step 2 adds the one for messages: 60 for each browser and 200 in total, about the free Neurons of a day. Step 4 adds those for searches, listed in `src/domain/limits.ts`.
 
 ## Pull requests
@@ -93,6 +95,8 @@ Each row is one pull request. Everything up to PR 6 covers the assignment.
 | 7. Price watch | Schedules, history, notifications | A price drop sends a notification with the tab closed | SerpApi, notification keys |
 | 8. Voice | Call button, live transcript, mute, interruption | A trip can be planned by voice | None new |
 | 9. Submission | Demo link, screenshots, final README and prompt history | A new person can run it from the README | None new |
+
+After the first eight, an [audit](AUDIT.md) of the whole code led to one more pull request with its fixes for the current app. What it found for real bookings and payments is not planned yet.
 
 ## Risks
 

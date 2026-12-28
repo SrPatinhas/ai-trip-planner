@@ -4,7 +4,9 @@ import { getAgentByName } from "agents";
 import { describe, expect, it, vi } from "vitest";
 import type { Reading } from "../src/agent/assistant";
 import { chooseAssistant, type TripAgent } from "../src/agent/trip-agent";
+import { searchedStayDates } from "../src/agent/state";
 import { emptyDetails } from "../src/domain/trip";
+import { DemoStays } from "../src/providers/demo-stays";
 import { DEPART, RETURN } from "./dates";
 
 const browserId = "3f0c1b9e-7a52-4c7e-9d0a-1f2e3d4c5b6a";
@@ -41,6 +43,28 @@ describe("connecting to the trip agent", () => {
 
   it("refuses a guessable name", async () => {
     expect((await open("default")).status).toBe(400);
+  });
+
+  it("reaches a trip only, never an agent inside it", async () => {
+    const reset = `https://trip.test/agents/trip-agent/${browserId}/sub/trip-agent/everyone`;
+    const headers = { Upgrade: "websocket" };
+    expect((await exports.default.fetch(reset, { headers })).status).toBe(404);
+    const byHeader = await open(browserId, { "x-cf-agents-subagent-url": reset });
+    expect(byHeader.status).toBe(404);
+    const doubled = await exports.default.fetch(`https://trip.test//agents/trip-agent/${browserId}/sub/trip-agent/everyone`, { headers });
+    expect(doubled.status).not.toBe(101);
+    expect((await open(`${browserId}?_pk=1`)).status).toBe(101);
+  });
+
+  it("creates nothing for a plain request", async () => {
+    const response = await exports.default.fetch(`https://trip.test/agents/trip-agent/${crypto.randomUUID()}`);
+    expect(response.status).toBe(426);
+  });
+
+  it("keeps other sites from framing the page", async () => {
+    const response = await exports.default.fetch("https://trip.test/");
+    expect(response.headers.get("Content-Security-Policy")).toContain("frame-ancestors 'none'");
+    expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
   });
 
   it("refuses another website", async () => {
@@ -110,6 +134,45 @@ describe("collecting trip details", () => {
     await runInDurableObject(agent, async (instance: TripAgent) => {
       await expect(instance.sendMessage("   ")).rejects.toThrow("Invalid message");
       await expect(instance.sendMessage("a".repeat(1001))).rejects.toThrow("Invalid message");
+    });
+  });
+
+  it("takes a message that is sent again only once", async () => {
+    const agent = await agentFor(crypto.randomUUID());
+    const id = crypto.randomUUID();
+    await agent.sendMessage("from Lisbon to Rome", null, id);
+    const { messages } = await stateOf(agent);
+    expect(await agent.sendMessage("from Lisbon to Rome", null, id)).toBeNull();
+    expect((await stateOf(agent)).messages).toEqual(messages);
+    // Also while the first one is still on its way.
+    const next = crypto.randomUUID();
+    await runInDurableObject(agent, (instance: TripAgent) =>
+      Promise.all([instance.sendMessage("2 people", null, next), instance.sendMessage("2 people", null, next)]),
+    );
+    expect((await stateOf(agent)).messages.filter(({ text }) => text === "2 people")).toHaveLength(1);
+  });
+
+  it("tells the form which fields it refused", async () => {
+    const agent = await agentFor(crypto.randomUUID());
+    const saved = await agent.updateDetails({ origin: " Porto ", destination: "x".repeat(5000), travellers: 99 });
+    expect(saved.refused).toEqual(["destination", "travellers"]);
+    expect(saved.problems.join(" ")).toMatch(/where you're going.*1 to 9 travellers/);
+    expect((await stateOf(agent)).details.origin).toBe("Porto");
+  });
+
+  it("decides what has passed by the date where the user is", async () => {
+    const agent = await agentFor(crypto.randomUUID());
+    await runInDurableObject(agent, async (instance: TripAgent) => {
+      vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-03-01T23:30:00Z") });
+      try {
+        // It is already 2 March in Tokyo.
+        await instance.setTimeZone("Asia/Tokyo", true);
+        expect((await instance.updateDetails({ departOn: "2027-03-02" })).refused).toEqual(["departOn"]);
+        await instance.setTimeZone("America/New_York", true);
+        expect((await instance.updateDetails({ departOn: "2027-03-02" })).refused).toEqual([]);
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 
@@ -317,6 +380,84 @@ describe("planning a trip", () => {
     const { flights, stays } = await stateOf(agent);
     expect(flights.selectedId).toBeNull();
     expect(stays.selectedId).toBe(selectedId);
+  });
+
+  /** Makes the listed flights land on another day. */
+  const land = (agent: Awaited<ReturnType<typeof agentFor>>, id: string, date: string) =>
+    runInDurableObject(agent, (instance: TripAgent) => {
+      const { flights } = instance.state;
+      const options = flights.options.map((option) =>
+        option.id === id ? { ...option, outbound: { ...option.outbound, arriveAt: `${date}T06:10:00` } } : option,
+      );
+      instance.setState({ ...instance.state, flights: { ...flights, options } });
+    });
+  const nextDay = new Date(Date.parse(DEPART) + 86_400_000).toISOString().slice(0, 10);
+
+  it("looks for a stay from the day the flight lands", async () => {
+    const search = vi.spyOn(DemoStays.prototype, "search");
+    try {
+      const agent = await flightsFound();
+      await land(agent, "demo-flight-2", nextDay);
+      await agent.updateDetails({ stayType: "hotel", stayArea: "anywhere", nightlyBudget: 200 });
+      await selectFlight(agent, "demo-flight-2");
+      expect(search.mock.lastCall![0]).toMatchObject({ checkIn: nextDay, checkOut: RETURN });
+      expect(await lastReply(agent)).toMatch(/for 3 nights/);
+
+      // The list keeps its dates when the flight is gone.
+      const { flights, ...rest } = await stateOf(agent);
+      const alone = { ...rest, flights: { ...flights, selectedId: null } };
+      expect(searchedStayDates(alone)).toEqual({ checkIn: nextDay, checkOut: RETURN });
+
+      // A flight that lands on the first day needs the first night too.
+      await agent.sendMessage("the cheapest");
+      await selectFlight(agent, "demo-flight-1");
+      expect(search.mock.lastCall![0]).toMatchObject({ checkIn: DEPART });
+      expect((await stateOf(agent)).stays.selectedId).toBeNull();
+    } finally {
+      search.mockRestore();
+    }
+  });
+
+  it("does not look for a stay when the flight leaves no night", async () => {
+    const agent = await flightsFound();
+    await land(agent, "demo-flight-1", RETURN);
+    await agent.updateDetails({ stayType: "hotel", stayArea: "anywhere", nightlyBudget: 200 });
+    await selectFlight(agent, "demo-flight-1");
+    expect(await lastReply(agent)).toMatch(/no night is left/);
+    expect((await stateOf(agent)).stays.status).toBe("idle");
+  });
+
+  it("says when a choice was not applied", async () => {
+    const agent = await flightsFound();
+    await runInDurableObject(agent, async (instance: TripAgent) => {
+      const read = async (): Promise<Reading> => ({ changes: { travellers: 3 }, pick: 1, watch: null, answer: null });
+      Object.assign(instance, { assistant: { read } });
+      await instance.sendMessage("the first one, but for 3 people");
+      expect(instance.state.flights.selectedId).toBeNull();
+      expect(instance.state.messages.at(-1)!.text).toMatch(/didn't select option 1.*I found 3 flights/);
+    });
+    expect(await agent.selectFlight("demo-flight-1", "an-older-search")).toMatch(/options have changed/);
+  });
+
+  it("goes on with the trip when a message also asks for a price watch", async () => {
+    const agent = await agentFor(crypto.randomUUID());
+    await agent.setTimeZone("Europe/Lisbon", true);
+    await agent.sendMessage(message);
+    await runInDurableObject(agent, async (instance: TripAgent) => {
+      const watch = { target: 100, every: "day" as const, time: "08:00" };
+      const changes = { needsTransport: false, budget: -1 };
+      const read = async (): Promise<Reading> => ({ changes, pick: null, watch, answer: null });
+      Object.assign(instance, { assistant: { read } });
+      await instance.sendMessage("no transport, and watch the price");
+      const [trip, reply] = instance.state.messages.slice(-2).map(({ text }) => text);
+      expect(trip).toMatch(/budget has to be.*I found 3 flights/);
+      expect(reply).toMatch(/I'll check flights/);
+      await instance.stopWatch();
+      // The form shows a refusal next to its button, and nothing when it worked.
+      expect(await instance.startWatch({ ...watch, target: 0 })).toMatch(/price above zero/);
+      expect(await instance.startWatch(watch)).toBeNull();
+      await instance.stopWatch();
+    });
   });
 
   it("replaces the airport links when another flight leaves from another airport", async () => {
