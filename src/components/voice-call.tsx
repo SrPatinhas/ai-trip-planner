@@ -19,13 +19,17 @@ export function VoiceCall({ browserId }: { browserId: string }) {
   const [starting, setStarting] = useState(false);
   /** Whether a call was asked for before the connection was there. */
   const waiting = useRef(false);
+  /** The error on the screen when that call was asked for. It is about an earlier try. */
+  const earlierError = useRef<string | null>(null);
   const active = status !== "idle";
   const inCall = starting || active;
 
   useEffect(() => {
-    if (!starting || (!active && !error)) return;
+    if (!error) earlierError.current = null;
+    const failed = error !== null && error !== earlierError.current;
+    if (!starting || (!active && !failed)) return;
     // A call that could not start must not go on by itself later.
-    if (error) {
+    if (failed) {
       waiting.current = false;
       endCall();
     }
@@ -42,8 +46,12 @@ export function VoiceCall({ browserId }: { browserId: string }) {
   function start() {
     setStarting(true);
     setUsed(true);
-    if (connected) void startCall();
-    else waiting.current = true;
+    if (connected) {
+      void startCall();
+      return;
+    }
+    waiting.current = true;
+    earlierError.current = error;
   }
 
   function end() {
