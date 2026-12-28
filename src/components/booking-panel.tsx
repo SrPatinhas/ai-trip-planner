@@ -210,7 +210,7 @@ function Item({ item, idle, online, hasParty, readParty, onApprove, onDecline, o
           <ActionButton className="quiet" blocked={!idle} next={self} onAction={() => onNotBooked(approvalId)}>
             It was not booked
           </ActionButton>
-          <small>Tap this only after you looked in the provider's dashboard.</small>
+          <small>Tap this only after you, or whoever runs this app, looked in the provider's dashboard.</small>
         </>
       )}
     </li>

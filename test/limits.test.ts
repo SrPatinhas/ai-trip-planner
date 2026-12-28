@@ -44,6 +44,17 @@ describe("message limits", () => {
     expect(await exports.UsageLimits.getByName(name).take("messages", "new", "2027-01-01")).toBe(false);
   });
 
+  it("adds what the older version counted during a rollback", async () => {
+    const name = crypto.randomUUID();
+    const usage = exports.UsageLimits.getByName(name);
+    await usage.take("messages", "a", "2027-01-01");
+    await runInDurableObject(usage, (_instance, { storage }) =>
+      storage.sql.exec("INSERT INTO usage VALUES ('2027-01-01', 'messages', 'everyone', ?)", total - 1),
+    );
+    await evictDurableObject(usage);
+    expect(await exports.UsageLimits.getByName(name).take("messages", "new", "2027-01-01")).toBe(false);
+  });
+
   it("does not call the LLM for new browsers once the total is reached", async () => {
     const usage = exports.UsageLimits.getByName("all-visitors");
     for (let used = 0; used < total; used++) await usage.take("messages", `browser-${used}`);

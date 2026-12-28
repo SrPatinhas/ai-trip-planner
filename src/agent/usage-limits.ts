@@ -12,9 +12,9 @@ export class UsageLimits extends DurableObject<Env> {
     ctx.storage.sql.exec(
       "CREATE TABLE IF NOT EXISTS totals (day TEXT, what TEXT, count INTEGER, PRIMARY KEY (day, what))",
     );
-    // An older version kept them under this name.
+    // An older version kept them under this name. They are added up, because it can run again after a rollback.
     ctx.storage.sql.exec(
-      "INSERT OR IGNORE INTO totals (day, what, count) SELECT day, what, count FROM usage WHERE who = 'everyone'",
+      "INSERT INTO totals (day, what, count) SELECT day, what, count FROM usage WHERE who = 'everyone' ON CONFLICT DO UPDATE SET count = count + excluded.count",
     );
     ctx.storage.sql.exec("DELETE FROM usage WHERE who = 'everyone'");
     ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS watches (who TEXT PRIMARY KEY, until TEXT)");
