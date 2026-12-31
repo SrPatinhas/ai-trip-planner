@@ -1,4 +1,5 @@
 import type { TripState } from "../src/agent/state";
+import { costsOf, dateOptions, viewOf } from "../src/agent/date-options";
 import { selected, stayDates } from "../src/agent/state";
 import type { Money } from "../src/domain/money";
 import { summarise } from "../src/domain/summary";
@@ -35,7 +36,12 @@ function knownAmounts({ details, flights, stays, booking, watch }: TripState, fo
  * message, with the prices of stays that were found but did not fit the budget.
  */
 export function inventedPrices(state: TripState, found: Money[] = []): string[] {
-  const known = new Set(knownAmounts(state, found).map((amount) => amount.toFixed(2)));
+  const options = dateOptions(state).map(({ id }) => viewOf(state, id));
+  const amounts = options.flatMap((view) => [
+    ...knownAmounts(view, found),
+    ...(costsOf(view).totals ?? []).map(({ amount }) => amount),
+  ]);
+  const known = new Set(amounts.map((amount) => amount.toFixed(2)));
   const lastUserMessage = state.messages.findLastIndex(({ role }) => role === "user");
   return state.messages
     .slice(lastUserMessage + 1)

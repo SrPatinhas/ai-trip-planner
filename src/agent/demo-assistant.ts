@@ -1,6 +1,7 @@
 import { namesOtherCurrency } from "../domain/amounts";
 import { ANYWHERE, type DetailChanges, STAY_TYPES } from "../domain/trip";
 import type { Assistant, Reading, ReadingContext } from "./assistant";
+import type { DateRequest } from "./date-options";
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const MONTH =
@@ -30,6 +31,9 @@ export class DemoAssistant implements Assistant {
         new RegExp(`\\b(\\d{1,2})(?= ?(?:to|-|–) ?\\d{1,2} ${MONTH})`, "gi"),
         (_match, day, month) => `${day} ${month}`,
       );
+
+    const other = readDates(text, context);
+    if (other) return { ...onlyChanges({}), dates: other };
 
     // Without the dates, "May 12 to May 16" is not a route.
     const route = text.replace(DATE, ";");
@@ -78,6 +82,8 @@ export class DemoAssistant implements Assistant {
       }
     }
     const choice = context.options.length > 0 ? readPick(text) : null;
+    // Date options are in the order of their letters, so the first one is not the cheapest.
+    if (choice?.isCheapest && /^Option [A-D]\b/.test(context.options[0]!)) return onlyChanges(changes);
     // "The second hotel" chooses from the list. It does not change the kind of stay.
     if (choice) delete changes.stayType;
     return { changes, pick: choice?.pick ?? null, pickKind: choice?.pickKind, watch: null, answer: null };
@@ -90,6 +96,27 @@ const onlyChanges = (changes: DetailChanges): Reading => ({
   watch: null,
   answer: null,
 });
+
+const SHIFT = /\b(?:(a|an|\d+|one|two|three|four|five|six|seven|eight|nine) )?(day|week)s? (later|earlier)\b/i;
+const ASKS_TO_COMPARE = /\b(?:also|compare|add|try|what about|how about|look at|check)\b/i;
+const NAMES_OPTION = /^(?:(?:ok|okay|yes|please|let's|i'll|i want to|i'd like to)[,.!]? )*(?:(?:go|switch|change|move) (?:back )?(?:to|with|for)|choose|take|pick|select|use|back to)? ?(?:the )?(?:date )?option ([a-d])\b[^?]*$/i;
+
+/** Understands "move the trip one week later", "what about 19 to 23 May" and "go back to option A". */
+function readDates(text: string, { today, details }: ReadingContext): DateRequest | null {
+  const letter = NAMES_OPTION.exec(text.replaceAll("’", "'"))?.[1];
+  if (letter) return { action: "choose", letter: letter.toUpperCase() };
+  if (!details.departOn || !details.returnOn) return null;
+  const dates = [...text.matchAll(DATE)].map((match) => toIsoDate(match, today));
+  const shift = SHIFT.exec(text);
+  if (shift && dates.length === 0) {
+    const count = !shift[1] || /^an?$/i.test(shift[1]) ? 1 : toNumber(shift[1])!;
+    const days = count * (/week/i.test(shift[2]!) ? 7 : 1);
+    return { action: "shift", days: /earlier/i.test(shift[3]!) ? -days : days };
+  }
+  const isNew = dates.length === 2 && (dates[0] !== details.departOn || dates[1] !== details.returnOn);
+  if (isNew && ASKS_TO_COMPARE.test(text)) return { action: "add", departOn: dates[0]!, returnOn: dates[1]! };
+  return null;
+}
 
 const ASKS_TO_WATCH = /\b(?:check|watch|monitor|track|tell|let me know|notify|alert|warn|drops?|falls?)\b/i;
 const FLIGHT_PRICE = /\b(?:flights?|fares?|tickets?|prices?|it)\b/i;
@@ -165,7 +192,7 @@ const PICK = new RegExp(
   "i",
 );
 
-function readPick(text: string): Pick<Reading, "pick" | "pickKind"> | null {
+function readPick(text: string): (Pick<Reading, "pick" | "pickKind"> & { isCheapest?: boolean }) | null {
   const match = PICK.exec(text.replaceAll("’", "'").replace(/\s+/g, " "));
   if (!match) return null;
   const kind = new RegExp(`\\b${KINDS}`, "i").exec(text)?.[0].toLowerCase();
@@ -173,7 +200,7 @@ function readPick(text: string): Pick<Reading, "pick" | "pickKind"> | null {
   if (match[2]) return { pick: Number(match[2]), pickKind };
   const word = match[1]!.toLowerCase();
   // Options are sorted by price.
-  return { pick: word === "cheapest" ? 1 : ORDINALS.indexOf(word) + 1, pickKind };
+  return { pick: word === "cheapest" ? 1 : ORDINALS.indexOf(word) + 1, pickKind, isCheapest: word === "cheapest" };
 }
 
 function toNumber(text: string): number | undefined {

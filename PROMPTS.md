@@ -2822,3 +2822,16 @@ The same prompt as in entry 027 led to this pull request too.
 **Outcome**
 
 The four findings on voice mode are fixed. Speech that arrives after "Interrupt" or "Sound off" is no longer heard, the page knows for how long the planner speaks when a part takes long to measure, and a message that was not sent can be sent again or discarded in voice mode too.
+
+## 029: Start the third phase of the redesign
+
+- **Date:** 2026-12-31
+- **Tool:** Claude Code (Claude Opus 5.6)
+
+**Prompt**
+
+> both PRs merged, move to the next phase
+
+**Outcome**
+
+Step R3: up to four date options in one trip, each with its own flights, stays and prices. They can be added, chosen and removed in the chat, by voice and in the planner, and choosing one keeps the others with what was chosen in them. The header shows the destination's flag, and the planner shows a photo with its credit. Voice mode had been merged into the chat's branch and not into `main`, so it got a pull request of its own first.

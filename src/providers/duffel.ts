@@ -53,7 +53,7 @@ const cancellation = z.object({
   }),
 });
 const suggestions = z.object({
-  data: z.array(z.object({ iata_code: z.string().nullish(), name: z.string() })),
+  data: z.array(z.object({ iata_code: z.string().nullish(), iata_country_code: z.string().nullish(), name: z.string() })),
 });
 
 export class DuffelFlights implements FlightProvider {
@@ -185,14 +185,23 @@ export class DuffelFlights implements FlightProvider {
     return found;
   }
 
+  /** The country of the place that a flight search for this name uses, or null. */
+  async countryOf(name: string, signal?: AbortSignal): Promise<string | null> {
+    return (await this.suggest(name, signal))?.iata_country_code ?? null;
+  }
+
   /** Turns "Lisbon" into LIS. A city code covers all of its airports. */
   private async findPlace(name: string, signal?: AbortSignal): Promise<string> {
+    const code = (await this.suggest(name, signal))?.iata_code;
+    if (!code) throw new ProviderError(`I couldn't find an airport for "${name}". Try a nearby city.`);
+    return code;
+  }
+
+  private async suggest(name: string, signal?: AbortSignal) {
     const url = new URL("/places/suggestions", API);
     url.searchParams.set("query", name);
     const { data } = await this.request(url, suggestions, { signal });
-    const code = data.find((place) => place.iata_code)?.iata_code;
-    if (!code) throw new ProviderError(`I couldn't find an airport for "${name}". Try a nearby city.`);
-    return code;
+    return data.find((place) => place.iata_code);
   }
 
   private async request<T>(url: URL, schema: z.ZodType<T>, options: RequestOptions = {}): Promise<T> {

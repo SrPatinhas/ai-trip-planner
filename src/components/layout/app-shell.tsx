@@ -1,6 +1,5 @@
-import { type ReactNode, useCallback, useLayoutEffect, useRef, useState } from "react";
+import { type ComponentProps, type ReactNode, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
-import type { TripState } from "../../agent/state";
 import { usePreference } from "../../lib/preferences";
 import type { PlannerTab } from "../../lib/stage";
 import { useMediaQuery } from "../../lib/use-media-query";
@@ -9,7 +8,7 @@ import { Sidebar, type SidebarContent } from "./sidebar";
 import { TripHeader } from "./trip-header";
 
 interface AppShellProps {
-  trip: Pick<TripState, "details" | "demo">;
+  trip: ComponentProps<typeof TripHeader>["trip"];
   sidebar: SidebarContent;
   /** Whether the user just moved here from another conversation. */
   moved: boolean;
@@ -120,6 +119,7 @@ export function AppShell({ trip, sidebar, moved, notices, modes, chat, planner, 
           menuButtonRef={menuButton}
           modes={modes}
           focus={moved}
+          onDates={() => openPlanner("overview")}
           planner={
             planner
               ? { open: shown, toggle: () => (hasPlanner ? setPinned(!pinned) : setSheet(!sheet)), buttonRef: plannerToggle }
