@@ -2874,3 +2874,16 @@ The review of #20 and #21 posted its last findings just before the merge, so the
 **Outcome**
 
 Step R4b: up to three more places after the first destination, each with its nights, its own list of stays and its own approval and booking. They can be added, changed and removed in the chat, by voice and in the planner. Each stay in a booking has a key of its own, and the existing booking tests pass unchanged. A test with the real services showed that the flight provider can't tell where a town like Siena is, so the stay search looks it up itself.
+
+## 033: The right Florence
+
+- **Date:** 2026-12-31
+- **Tool:** Claude Code (Claude Opus 5.6)
+
+**Prompt**
+
+> both PRs merged, fix the Florence problem then move to R5
+
+**Outcome**
+
+Duffel lists Florence in South Carolina before the one in Italy, and the app took the first answer. Birmingham went to Alabama and Siena to Virginia in the same way. The planner now asks which one is meant, with a button for each. This pull request has only that. The late review findings on the several destinations, and step R5, have their own.

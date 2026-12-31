@@ -3,7 +3,8 @@ import type { Condition, FlightLeg, FlightOffer, FlightQuery, FlightTerms } from
 import type { BookResult } from "../domain/booking";
 import { type Money, samePrice } from "../domain/money";
 import type { Offer, Order, Quote } from "./booking";
-import { messageFor, ProviderError } from "./errors";
+import { messageFor, ProviderError, UnclearPlaceError } from "./errors";
+import { choiceAirportCode, type CityMatch, cityOf, findCity } from "../domain/cities";
 import type { FlightProvider } from "./flights";
 import { HttpError, httpsUrl, isRefusal, type RequestOptions, requestJson } from "./http";
 
@@ -59,7 +60,7 @@ const cancellation = z.object({
   }),
 });
 const suggestions = z.object({
-  data: z.array(z.object({ iata_code: z.string().nullish(), iata_country_code: z.string().nullish(), name: z.string() })),
+  data: z.array(z.object({ iata_code: z.string().nullish(), iata_country_code: z.string().nullish(), name: z.string(), city_name: z.string().nullish(), type: z.string().nullish() })),
 });
 
 export class DuffelFlights implements FlightProvider {
@@ -193,21 +194,38 @@ export class DuffelFlights implements FlightProvider {
 
   /** The country of the place that a flight search for this name uses, or null. */
   async countryOf(name: string, signal?: AbortSignal): Promise<string | null> {
-    return (await this.suggest(name, signal))?.iata_country_code ?? null;
+    return (await this.locate(name, signal))?.country ?? null;
   }
 
   /** Turns "Lisbon" into LIS. A city code covers all of its airports. */
   private async findPlace(name: string, signal?: AbortSignal): Promise<string> {
-    const code = (await this.suggest(name, signal))?.iata_code;
-    if (!code) throw new ProviderError(`I couldn't find an airport for "${name}". Try a nearby city.`);
+    const code = (await this.locate(name, signal))?.code;
+    if (!code) throw new ProviderError(`I couldn't find an airport for "${name}". Try a nearby city, by its English name, or the code of an airport.`);
     return code;
   }
 
-  private async suggest(name: string, signal?: AbortSignal) {
+  /** The one place that this name means, or null when there is none. It fails with a question when it isn't clear. */
+  private async locate(name: string, signal?: AbortSignal): Promise<CityMatch | null> {
+    const code = choiceAirportCode(name);
+    let found = findCity(name, await this.suggest(code ?? name, signal));
+    // Duffel knows no "Birmingham, UK", but it knows Birmingham.
+    if (!code && found.status !== "found" && name.includes(",")) {
+      const again = findCity(name, await this.suggest(cityOf(name), signal));
+      if (again.status !== "none") found = again;
+    }
+    if (found.status === "unsure") throw new UnclearPlaceError(name, found.choices, found.isShared);
+    return found.status === "found" ? found.match : null;
+  }
+
+  private async suggest(name: string, signal?: AbortSignal): Promise<CityMatch[]> {
     const url = new URL("/places/suggestions", API);
     url.searchParams.set("query", name);
     const { data } = await this.request(url, suggestions, { signal });
-    return data.find((place) => place.iata_code);
+    return data.flatMap(({ iata_code, iata_country_code, name: title, city_name, type }) =>
+      iata_code
+        ? [{ code: iata_code, country: iata_country_code ?? null, city: city_name || title, name: title, isCity: type === "city" }]
+        : [],
+    );
   }
 
   private async request<T>(url: URL, schema: z.ZodType<T>, options: RequestOptions = {}): Promise<T> {

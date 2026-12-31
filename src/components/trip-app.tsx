@@ -296,6 +296,11 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
             onChoose: (list: "flights" | "stays", option: string, searchId: string | null) =>
               attempt(() => (list === "flights" ? agent.stub.selectFlight(option, searchId) : agent.stub.selectStay(option, searchId))),
             onSearch: (part: "flights" | "transport" | "stays") => attempt(() => agent.stub.searchAgain(part)),
+            onPlace: (field: "origin" | "destination", name: string) =>
+              attempt(async () => {
+                const { problems, refused } = await agent.stub.updateDetails({ [field]: name });
+                return refused.length > 0 ? problems.join(" ") : null;
+              }),
             onPlanner: openPlanner,
             dates,
             onView,

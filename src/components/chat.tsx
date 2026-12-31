@@ -18,6 +18,7 @@ interface ChatProps {
   /** Both resolve to why nothing was done, or to null. */
   onChoose: (list: "flights" | "stays", id: string, searchId: string | null) => Promise<string | null>;
   onSearch: (part: keyof Searches) => Promise<string | null>;
+  onPlace: (field: "origin" | "destination", name: string) => Promise<string | null>;
   dates: DateActions;
   onView: OnView;
   /** Opens a tab of the trip planner. */
@@ -26,7 +27,7 @@ interface ChatProps {
   children?: ReactNode;
 }
 
-export function Chat({ conversationId, trip, onSend, onChoose, onSearch, onPlanner, onView, dates, children }: ChatProps) {
+export function Chat({ conversationId, trip, onSend, onChoose, onSearch, onPlace, onPlanner, onView, dates, children }: ChatProps) {
   const { messages, busy } = trip;
   const { draft, failed, inBox, change: changeUnsent, retry, discard, say } = useUnsent(conversationId, onSend, messages);
   const scroller = useRef<HTMLDivElement>(null);
@@ -74,6 +75,7 @@ export function Chat({ conversationId, trip, onSend, onChoose, onSearch, onPlann
           busy={busy}
           onSay={(text) => say(text, listId)}
           onSearch={onSearch}
+          onPlace={onPlace}
           onPlanner={onPlanner}
           next={scroller}
         />

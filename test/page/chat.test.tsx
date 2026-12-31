@@ -9,7 +9,7 @@ import { withoutReceived } from "../../src/lib/unsent";
 const nothing = async () => null;
 const noDates = { onAdd: nothing, onChoose: nothing, onPrice: nothing, onRemove: nothing };
 const empty: TripState = { ...initialTripState, messages: [] };
-const idle = { trip: empty, onChoose: async () => null, onSearch: async () => null, onPlanner: () => {}, dates: noDates, onView: nothing };
+const idle = { trip: empty, onChoose: async () => null, onSearch: async () => null, onPlace: async () => null, onPlanner: () => {}, dates: noDates, onView: nothing };
 
 beforeEach(() => {
   // jsdom has no layout, so it can't scroll.

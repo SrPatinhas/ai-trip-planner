@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Photo, Place } from "../domain/place";
 import { DuffelFlights } from "./duffel";
-import { ProviderError } from "./errors";
+import { ProviderError, UnclearPlaceError } from "./errors";
 import { requestJson } from "./http";
 
 export interface PlaceProvider {
@@ -65,7 +65,11 @@ export class LivePlaces implements PlaceProvider {
   }
 
   async find(name: string, signal?: AbortSignal): Promise<Place> {
-    const country = await this.findCountry(name, signal);
+    const country = await this.findCountry(name, signal).catch((error) => {
+      // The flight search asks the user which one they mean.
+      if (error instanceof UnclearPlaceError) return null;
+      throw error;
+    });
     // Without the country, nothing says that an article is about this place.
     const photo = country && (await this.findPhoto(name, country, signal).catch((error) => {
       console.warn("Could not find a photo of the destination", error);

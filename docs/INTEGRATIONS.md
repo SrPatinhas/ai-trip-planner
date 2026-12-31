@@ -138,7 +138,7 @@ A working key returns a list of places.
 - The sandbox allows 5 requests a second.
 - Sandbox payments use the test card `4242 4242 4242 4242`, any future date and any 3 digits.
 - The place search needs the country, which comes from Duffel's lookup of the destination. "Rome" alone finds the one in Georgia, USA. Hotels in another country are left out.
-- Another place in the same trip is looked up in the country of the first destination, and elsewhere only when no place there has exactly that name. LiteAPI answers "Bratislava, Austria" with an embassy and an outlet, so the first answer is not enough. Duffel can't help here: it has no Siena, and its first Florence is in South Carolina.
+- Another place in the same trip is looked up in the country of the first destination, and elsewhere only when no place there has exactly that name. LiteAPI answers "Bratislava, Austria" with an embassy and an outlet, so the first answer is not enough. Duffel can't help here: it has no Siena, and its first Florence is in South Carolina. For the same reason, the flight search asks which place is meant when airports in several countries have the name. It also asks, or finds nothing, when Duffel only has a similar one. `src/domain/cities.ts` decides that.
 - Each place needs a search of its own, and each date option repeats them. Both count for the daily limit.
 - A stay can be cancelled for free until its first policy with a fee starts. LiteAPI gives that time in GMT.
 - Photos are LiteAPI's thumbnails and load from `static.cupid.travel`, which therefore sees the visitor's IP address, but not the page's address. That server dropped about half of the connections in a test on 31 December 2026, so the page tries each photo up to three times.

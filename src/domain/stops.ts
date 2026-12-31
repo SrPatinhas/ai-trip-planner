@@ -1,3 +1,4 @@
+import { cityOf } from "./cities";
 import { formatDateRange, plural } from "./format";
 import { addDays, nights, type TripDetails } from "./trip";
 
@@ -25,7 +26,16 @@ export const FIRST_STAY = "stay";
 export const stayKey = ({ id }: Pick<Stop, "id">): string => `${FIRST_STAY}-${id}`;
 export const stayKeys = ({ stops }: { stops?: Stop[] }): string[] => [FIRST_STAY, ...(stops ?? []).map(stayKey)];
 
-export const samePlace = (a: string | null, b: string | null): boolean => a?.trim().toLowerCase() === b?.trim().toLowerCase();
+const placeName = (place: string): string => place.trim().toLowerCase();
+
+/** A full name match takes priority over a bare city matching a qualified name. */
+export const exactPlace = (a: string, b: string): boolean => placeName(a) === placeName(b);
+
+/** "Florence" is also "Florence, Italy", but not when both name a country and they differ. */
+export function samePlace(a: string | null, b: string | null): boolean {
+  if (!a || !b) return a === b;
+  return exactPlace(a, b) || (!(a.includes(",") && b.includes(",")) && cityOf(placeName(a)) === cityOf(placeName(b)));
+}
 
 export interface StayDates {
   checkIn: string;
