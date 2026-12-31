@@ -225,7 +225,14 @@ export class LiteApiStays implements StayProvider {
       // A stop such as "Bratislava, Slovakia" already says where it is.
       // A stop is mostly in the country of the first destination, but Vienna and Bratislava are not.
       const inside = await ask(withCountry(name, near));
-      place = inside.find((found) => isIn(found, destination, stayArea !== ANYWHERE, near));
+      const local = inside.filter(({ formattedAddress }) => endsWithCountry(formattedAddress ?? "", near));
+      const city = plain(destination);
+      if (stayArea === ANYWHERE) {
+        place = local.find(({ displayName }) => plain(displayName ?? "") === city);
+      } else {
+        const inCity = local.filter(({ formattedAddress }) => addressHasCity(formattedAddress ?? "", city, near));
+        place = inCity.find(({ displayName }) => plain(displayName ?? "") === plain(stayArea)) ?? inCity[0];
+      }
       place ??= (await ask(name))[0];
     } else {
       // "Rome" alone finds the one in Georgia, USA.
@@ -283,21 +290,16 @@ function readBookingError(error: unknown): BookResult {
 
 const plain = (text: string): string => text.normalize("NFD").replace(/\p{M}/gu, "").trim().toLowerCase();
 
-/** A comma-separated locality can look like "56126 Pisa PI" or "Pisa (PI)". */
-const addressLocality = (part: string): string => plain(part.trim()
-  .replace(/^(?:[A-Z]{2}-)?\d{4,6}\s+/, "")
-  .replace(/\s+\d{4,6}(?:-\d{4})?$/, "")
+/** The city in one part of an address, such as "56126 Pisa PI", "Pisa (PI)" or "Cambridge CB2 1TN". */
+const addressLocality = (part: string, country: string): string => plain(part.trim()
+  .replace(/^(?:[A-Z]{2}-)?\d[\d-]*\s+/, "")
+  // Only for the UK, so that no other place name loses a word.
+  .replace(country === "GB" ? /\s+(?:\d[\d-]*|(?:[A-Z]{1,2}\d[A-Z\d]?|GIR)\s*\d[A-Z]{2})$/i : /\s+\d[\d-]*$/, "")
   .replace(/\s+(?:[A-Z]{2}|\([A-Z]{2}\))$/, ""));
 
-/** Whether the search found this name in this country, and not something that only resembles it. */
-const isIn = ({ displayName, formattedAddress }: FoundPlace, city: string, isArea: boolean, country: string): boolean => {
-  if (!formattedAddress || !endsWithCountry(formattedAddress, country)) return false;
-  // "Near the Duomo" is no name to compare, but its address has the city.
-  const locality = plain(city);
-  return isArea
-    ? formattedAddress.split(",").slice(0, -1).some((part) => addressLocality(part) === locality)
-    : plain(displayName ?? "") === locality;
-};
+/** Whether the address is in this city, and not only in a street or a town with a similar name. */
+const addressHasCity = (address: string, city: string, country: string): boolean =>
+  address.split(",").some((part) => addressLocality(part, country) === city);
 
 /** Two adults to a room, so five travellers get three rooms. */
 function rooms(travellers: number): { adults: number }[] {

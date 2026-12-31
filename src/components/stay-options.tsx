@@ -6,6 +6,7 @@ import { addUp } from "../domain/money";
 import { sharedCountry, type StayOffer } from "../domain/stays";
 import { FIRST_STAY } from "../domain/stops";
 import { nights } from "../domain/trip";
+import type { BookingLock } from "./booking-lock";
 import type { CompareRow } from "./compare-table";
 import { ListControls, type OnView } from "./list-controls";
 import { OptionList } from "./option-list";
@@ -19,6 +20,7 @@ interface StayOptionsProps {
   waiting: boolean;
   onSelect: (id: string) => Promise<string | null>;
   onSearch: () => Promise<string | null>;
+  lock?: BookingLock | null;
   onView: OnView;
 }
 

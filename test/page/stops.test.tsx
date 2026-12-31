@@ -1,6 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import { itemsToBook } from "../../src/agent/booking-items";
 import { initialTripState, noChoice, type TripState } from "../../src/agent/state";
 import { BookingPanel } from "../../src/components/booking-panel";
 import { OptionCards } from "../../src/components/chat/option-cards";
@@ -12,7 +13,8 @@ import { stageOf } from "../../src/lib/stage";
 
 const money = (amount: number) => ({ amount, currency: "EUR" });
 const stay = (id: string, amount: number, country = "IT") => ({ id, name: "Casa", address: null, rating: null, room: "Room", price: money(amount), payAtStay: money(5), refundable: false, country });
-const flight = { id: "f", airline: "Demo Air", price: money(100), outbound: { from: "LIS", to: "FCO", arriveAt: "2027-05-12T10:00:00" }, inbound: {}, expiresAt: "2099-01-01T00:00:00Z" };
+const leg = (from: string, to: string, day: string) => ({ from, to, departAt: `${day}T07:00:00`, arriveAt: `${day}T10:00:00`, durationMinutes: 180, stops: 0 });
+const flight = { id: "f", airline: "Demo Air", price: money(100), outbound: leg("LIS", "FCO", "2027-05-12"), inbound: leg("FCO", "LIS", "2027-05-16"), expiresAt: "2099-01-01T00:00:00Z" };
 const found = (options: object[], selectedId: string | null, dates: string[]) => ({ ...noChoice, status: "ready", options, selectedId, searchId: `search ${dates[0]}`, inputs: JSON.stringify(["", ...dates]) });
 const trip = {
   ...initialTripState,
@@ -105,9 +107,12 @@ describe("the stays of several places", () => {
     const panel = { saved: true, online: true, onStart: nothing, onApprove: nothing, onDecline: nothing, onCancel: nothing, onNotBooked: nothing };
     const { rerender } = render(<BookingPanel trip={trip} {...panel} />);
     expect(screen.queryByRole("button", { name: "Book this trip" })).toBeNull();
-    const item = (key: string, kind: string, title: string, status: string) => ({ key, kind, title, status, price: money(1), approvalId: key });
-    const booking = { id: "b", running: false, items: [item("flight", "flight", "Flight", "booked"), item("stay", "stay", "Casa, Rome", "booked"), item("stay-b1", "stay", "Casa, Florence", "failed")] };
-    rerender(<BookingPanel trip={{ ...chosen, booking } as unknown as TripState} {...panel} />);
+    const booking = {
+      id: "b",
+      running: false,
+      items: itemsToBook(chosen).map((item) => ({ ...item, status: item.key === "stay-b1" ? "failed" as const : "booked" as const, approvalId: item.key! })),
+    };
+    rerender(<BookingPanel trip={{ ...chosen, booking }} {...panel} />);
     expect(screen.getByRole("listitem", { name: "Casa, Rome: Booked (test)" })).toBeTruthy();
     expect(screen.getByRole("listitem", { name: "Casa, Florence: Not booked" })).toBeTruthy();
     // One stay is still missing, so the rest can be booked.

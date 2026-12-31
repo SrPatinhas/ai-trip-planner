@@ -67,7 +67,32 @@ async function approve(agent: Agent, kind: "flight" | "stay") {
   await agent.approveItem(approvalId!, price, party);
 }
 
+async function expireSelectedFlight(agent: Agent) {
+  await inside(agent, async (instance) => {
+    const { flights } = instance.state;
+    const options = flights.options.map((option) =>
+      option.id === flights.selectedId ? { ...option, expiresAt: "2020-01-01T00:00:00Z" } : option,
+    );
+    instance.setState({ ...instance.state, flights: { ...flights, options } });
+  });
+}
+
 describe("booking a trip", () => {
+  it("refuses to start an expired flight without using a booking from the daily limit", async () => {
+    const agent = await tripReady();
+    await expireSelectedFlight(agent);
+    await inside(agent, async (instance) => {
+      const usage = exports.UsageLimits.getByName("all-visitors");
+      const bookings = () => runInDurableObject(usage, (_usage, { storage }) =>
+        storage.sql.exec("SELECT count FROM usage WHERE who = ? AND what = 'bookings'", instance.name).toArray(),
+      );
+      const before = await bookings();
+      expect(await instance.startBooking()).toBe("The flight's price has expired. Search for flights again to get a current one.");
+      expect(instance.state.booking).toBeNull();
+      expect(await bookings()).toEqual(before);
+    });
+  });
+
   it("books each item after its own approval", async () => {
     const agent = await tripReady();
     await agent.startBooking();
@@ -156,6 +181,7 @@ describe("booking a trip", () => {
     expect((await stateOf(agent)).details.travellers).toBe(2);
 
     await agent.selectStay("demo-stay-3", (await stateOf(agent)).stays.searchId);
+    await expireSelectedFlight(agent);
     await agent.startBooking();
     await approve(agent, "stay");
     await reaches(agent, "stay", "booked");
@@ -344,11 +370,7 @@ describe("booking a trip", () => {
     await approve(agent, "flight");
     await approve(agent, "stay");
     await stops(agent);
-    await inside(agent, async (instance) => {
-      const { flights } = instance.state;
-      const options = flights.options.map((option) => ({ ...option, expiresAt: "2020-01-01T00:00:00Z" }));
-      instance.setState({ ...instance.state, flights: { ...flights, options } });
-    });
+    await expireSelectedFlight(agent);
     await agent.selectStay("demo-stay-3", (await stateOf(agent)).stays.searchId);
     expect((await stateOf(agent)).messages.at(-1)!.text).toMatch(/left/);
   });

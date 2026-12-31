@@ -95,8 +95,7 @@ import {
   describeStay,
   describeStayPrice,
   describeSummary,
-  flightFacts,
-  stayFacts,
+  EXPIRED_FLIGHT_PRICE,
   stopsNote,
 } from "./replies";
 import {
@@ -131,6 +130,7 @@ import {
   unclearPlace,
   withoutOutdated,
 } from "./state";
+import { itemsToBook } from "./booking-items";
 
 const PRIVATE =
   "I removed personal details from your message. You don't need to share them in the chat.";
@@ -151,15 +151,6 @@ const RUN_PREFIX = "booking-run:";
 const MAX_TEXT_FRAME = 32_768;
 /** How long a call that lost its connection can go on as the same one. */
 const RESUME_MS = 60_000;
-
-const newItem = {
-  previousPrice: null,
-  status: "waiting",
-  approvalId: null,
-  providerId: null,
-  reference: null,
-  problem: null,
-} as const;
 
 /**
  * How long to wait before checking what a restart cut off, in seconds. A
@@ -687,20 +678,17 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
   async startBooking(): Promise<string | null> {
     this.assertSaved();
     return this.work(async () => {
-      const { flights, details, booking } = this.state;
-      const flight = selected(flights);
-      if (booking?.running || !flight || !isComplete(this.state)) throw new Error("There is nothing to book");
+      const { booking } = this.state;
+      if (booking?.running || !isComplete(this.state)) throw new Error("There is nothing to book");
       const open = unconfirmed(booking);
       if (open) return this.refuse(`First settle the ${itemName(open)}. ${UNKNOWN_RESULT} ${SETTLE_FIRST}`);
 
-      const stays = chosenStays(this.state);
-      const { items } = summarise({ flight, stays, budget: details.budget });
-      const waiting = items.filter(({ key }) => !isHeld(booking, key)).map(({ key, kind, title, price, payAtStay }): BookingItem => {
-        const stay = stays.find((candidate) => candidate.key === key);
-        const facts = stay ? stayFacts(stay.offer, searchedStayDates(atStay(this.state, key)) ?? stayDates(this.state, key)!) : flightFacts(flight);
-        return { ...newItem, key, kind, place: stay?.place, title, facts, payAtStay, offerId: stay?.offer.id ?? flight.id, price };
-      });
+      const waiting = itemsToBook(this.state);
       if (waiting.length === 0) throw new Error("Everything is booked");
+      const flight = selected(this.state.flights);
+      if (waiting.some(({ kind }) => kind === "flight") && flight && Date.parse(flight.expiresAt) <= Date.now()) {
+        return this.refuse(EXPIRED_FLIGHT_PRICE);
+      }
       const day = this.today();
       if (!(await this.mayUse("bookings"))) return this.refuse(limitMessage("bookings"));
 

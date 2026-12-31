@@ -1,4 +1,6 @@
 import type { Money } from "./money";
+import { FIRST_STAY, stayKeys, type Stop } from "./stops";
+import type { DetailField } from "./trip";
 
 export const ITEM_KINDS = ["flight", "stay"] as const;
 export type ItemKind = (typeof ITEM_KINDS)[number];
@@ -49,6 +51,8 @@ export interface BookingItem {
   title: string;
   /** What exactly is approved: times and dates, or the room and its conditions. Older bookings have none. */
   facts?: string[];
+  /** What the search said about changing and cancelling it. */
+  terms?: string;
   /** Collected by the stay on arrival, on top of `price`. */
   payAtStay?: Money | null;
   price: Money;
@@ -81,6 +85,23 @@ export const itemName = ({ kind, place }: Pick<BookingItem, "kind" | "place">): 
 export const heldItems = (booking: Booking | null): BookingItem[] =>
   booking?.items.filter(({ status }) => ["booking", "booked", "unknown"].includes(status)) ?? [];
 export const isHeld = (booking: Booking | null, key: string): boolean => heldItems(booking).some((item) => itemKey(item) === key);
+
+/** The details that a flight and a stay were booked with. The planner refuses to change them. */
+const BOOKED_WITH: Record<ItemKind, readonly DetailField[]> = {
+  flight: ["origin", "destination", "departOn", "returnOn", "travellers"],
+  stay: ["destination", "departOn", "returnOn", "travellers"],
+};
+export function lockedFields({ booking, stops }: { booking: Booking | null; stops: Stop[] }): DetailField[] {
+  const items = heldItems(booking);
+  const fields = new Set(items.flatMap(({ kind }) => BOOKED_WITH[kind]));
+  const keys = new Set(items.map(itemKey));
+  if (keys.has(FIRST_STAY)) fields.add("stayArea");
+  if (stayKeys({ stops }).every((key) => keys.has(key))) {
+    fields.add("stayType");
+    fields.add("nightlyBudget");
+  }
+  return [...fields];
+}
 
 /** An item that the provider neither confirmed nor refused. Nothing else is booked until that is settled. */
 export const unconfirmed = (booking: Booking | null): BookingItem | null =>

@@ -4,12 +4,13 @@ import { cn } from "@/lib/utils";
 import { initialTripState, placeOf, selected, stayOf, TRIP_DELETED, type TripState } from "../agent/state";
 import { stayKeys } from "../domain/stops";
 import type { SavedDetails, TripAgent } from "../agent/trip-agent";
-import { APPROVAL_ENDED, CLEAR_PROBLEMS, TRIP_NOT_SAVED, unresolved } from "../domain/booking";
+import { APPROVAL_ENDED, CLEAR_PROBLEMS, heldItems, lockedFields, TRIP_NOT_SAVED, unresolved } from "../domain/booking";
 import { PARTY_PROBLEMS } from "../domain/travellers";
 import { type DetailChanges, emptyDetails, hasStayWishes, missingForFlights } from "../domain/trip";
 import { type Conversation, type ConversationSummary, forgetTrip, keepTrip } from "../lib/browser-id";
 import { subscribeToPush, unsubscribeFromPush } from "../lib/notifications";
 import { type PlannerTab, stageOf } from "../lib/stage";
+import { lockOn } from "./booking-lock";
 import { BookingPanel } from "./booking-panel";
 import { Chat } from "./chat";
 import { type DateActions, DateOptions } from "./date-options";
@@ -189,6 +190,8 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
     return answered && !refusal;
   }
 
+  const cancelItem = (approvalId: string) => attempt(() => agent.stub.cancelItem(approvalId));
+
   /** `released` names the bookings that the user chose to leave behind. */
   async function deleteTrip(released: string[] = []) {
     clearedHere.current = true;
@@ -326,7 +329,7 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
                   onStart={() => attempt(() => agent.stub.startBooking())}
                   onApprove={(id, price, party) => attempt(() => agent.stub.approveItem(id, price, party))}
                   onDecline={(id) => attempt(() => agent.stub.declineItem(id))}
-                  onCancel={(id) => attempt(() => agent.stub.cancelItem(id))}
+                  onCancel={cancelItem}
                   onNotBooked={(id) => attempt(() => agent.stub.confirmNotBooked(id))}
                 />
                 <TripOverview trip={trip} />
@@ -336,6 +339,8 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
                 <DetailsForm
                   details={trip.details}
                   disabled={trip.busy}
+                  locked={lockedFields(trip)}
+                  held={heldItems(trip.booking)}
                   onSave={saveDetails}
                 />
                 <TransportLinks transport={trip.transport} />
@@ -351,6 +356,7 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
                   waiting={missingForFlights(trip.details) === null}
                   onSelect={(id) => attempt(() => agent.stub.selectFlight(id, trip.flights.searchId))}
                   onSearch={() => attempt(() => agent.stub.searchAgain("flights"))}
+                  lock={lockOn(trip, "flight", online, cancelItem)}
                 />
                 <PriceWatchCard
                   trip={trip}
@@ -374,6 +380,7 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
                     waiting={selected(trip.flights) !== null && hasStayWishes(trip.details)}
                     onSelect={(id) => attempt(() => agent.stub.selectStay(id, stayOf(trip, key).searchId))}
                     onSearch={() => attempt(() => agent.stub.searchAgain("stays", key))}
+                    lock={lockOn(trip, key, online, cancelItem)}
                   />
                 ))}
                 <EmptyTab>Places to stay appear here after you choose a flight.</EmptyTab>

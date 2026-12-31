@@ -135,21 +135,19 @@ export function findCity(name: string, matches: CityMatch[]): FoundCity {
     // "New York City" is New York, but nothing says where the "London" in "London Ontario" is.
     const isPartial = index === tests.length - 1 && !fits.some(({ city }) => names.some((one) => simple(`${city} city`) === one));
     if (unverifiedQualifier || isPartial) {
-      const choices = choicesFrom(fits.filter((match) => isOnlyOne(match, open)));
-      return choices.length > 0 ? { status: "unsure", isShared: false, choices } : { status: "none" };
+      return clarify(fits.filter((match) => isOnlyOne(match, open)), false);
     }
     // Lisboa is Lisbon when nothing else was found. But Grenada and Granada are two places.
     if (index === 1 && (new Set(open.map(({ country }) => country)).size > 1 || names.some(isCountryName))) {
-      return { status: "unsure", isShared: false, choices: choicesFrom(fits) };
+      return clarify(fits, false);
     }
     if (main || (new Set(fits.map(({ country }) => country)).size === 1 && fits.every((match) => isOnlyOne(match, fits)))) {
       return { status: "found", match: main ?? fits[0]! };
     }
-    return { status: "unsure", isShared: true, choices: choicesFrom(fits) };
+    return clarify(fits, true);
   }
   // Duffel answers "Crete" with Kalamazoo. Only names that start alike are worth a question.
-  const choices = choicesFrom(open.filter(({ city }) => simple(city).slice(0, 3) === wanted.slice(0, 3)));
-  return choices.length > 0 ? { status: "unsure", isShared: false, choices } : { status: "none" };
+  return clarify(open.filter(({ city }) => simple(city).slice(0, 3) === wanted.slice(0, 3)), false);
 }
 
 /** Oregon and Maine both have a Portland, and "Portland, United States" would not tell them apart. */
@@ -164,6 +162,12 @@ const choicesFrom = (matches: CityMatch[]): string[] =>
     if (!country) return [];
     return [withCountry(isOnlyOne(match, matches) ? city : `${city} (${code})`, country)];
   }))].slice(0, MAX_CHOICES);
+
+/** A question with these choices, or nothing found when there is none to offer. */
+function clarify(matches: CityMatch[], isShared: boolean): FoundCity {
+  const choices = choicesFrom(matches);
+  return choices.length > 0 ? { status: "unsure", isShared, choices } : { status: "none" };
+}
 
 const choiceCountry = (choice: string): string => simple(choice.slice(choice.lastIndexOf(",") + 1));
 const countryAliases = (land: string): string[] =>

@@ -25,6 +25,21 @@ describe("the place that a name means", () => {
     ]);
   });
 
+  it("keeps airports in same-country namesakes distinct in the question and the answer", () => {
+    const portland = [airport("Portland", "US", "PDX"), airport("Portland", "US", "PWM"), airport("Portland", "AU", "PTJ")];
+    const choices = ["Portland (PDX), United States", "Portland (PWM), United States", "Portland, Australia"];
+    expect(findCity("Portland", portland)).toEqual({ status: "unsure", isShared: true, choices });
+    expect(codeOf("Portland, United States", portland)).toEqual(choices.slice(0, 2));
+    expect(chosenCity("United States", choices)).toBeNull();
+    expect(chosenCity("PWM", choices)).toBe(choices[1]);
+    expect(codeOf(choices[1]!, portland)).toBe("PWM");
+  });
+
+  it("does not ask an empty question when the only close match lacks a country", () => {
+    const matches = [{ ...airport("Lisbon", "PT", "LIS"), country: null }, airport("Luanda", "AO", "LAD")];
+    expect(findCity("Lisboa", matches)).toEqual({ status: "none" });
+  });
+
   it("is clear once the country is there, however it is written", () => {
     expect(codeOf("Florence, Italy", FLORENCE)).toBe("FLR");
     expect(codeOf("Florence Italy", FLORENCE)).toBe("FLR");
@@ -187,6 +202,14 @@ describe("a trip to a name that several countries have", () => {
     expect((await state()).messages.at(-1)!.text).toBe("There is more than one Florence. Do you mean “Florence, United States” or “Florence, Italy”?");
     await agent.updateDetails({ destination: "Florence, Italy" });
     expect(routes).toEqual(["FLR"]);
+  });
+
+  it("searches Duffel by the selected airport code for same-country namesakes", async () => {
+    const { agent, routes, state } = await start("Portland", [airport("Portland", "US", "PDX"), airport("Portland", "US", "PWM"), airport("Portland", "AU", "PTJ")]);
+    expect(routes).toEqual([]);
+    expect((await state()).flights.unclear?.choices).toContain("Portland (PWM), United States");
+    await agent.updateDetails({ destination: "Portland (PWM), United States" });
+    expect(routes).toEqual(["PWM"]);
   });
 
   it("keeps another destination named in a reply and searches for flights there", async () => {

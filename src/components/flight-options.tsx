@@ -2,6 +2,7 @@ import { flightTerms, flightTermsSaid } from "../agent/replies";
 import { selected, shownFlights, type TripState } from "../agent/state";
 import type { FlightLeg, FlightOffer } from "../domain/flights";
 import { formatDate, formatDuration, formatMoney, formatTime, plural } from "../domain/format";
+import type { BookingLock } from "./booking-lock";
 import type { CompareRow } from "./compare-table";
 import { ListControls, type OnView } from "./list-controls";
 import { OptionList } from "./option-list";
@@ -13,6 +14,7 @@ interface FlightOptionsProps {
   waiting: boolean;
   onSelect: (id: string) => Promise<string | null>;
   onSearch: () => Promise<string | null>;
+  lock?: BookingLock | null;
   onView: OnView;
 }
 
