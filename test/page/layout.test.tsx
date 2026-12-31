@@ -79,14 +79,25 @@ describe("the trip planner", () => {
     expect((await screen.findByRole<HTMLInputElement>("textbox", { name: "Note" })).value).toBe("aisle");
   });
 
-  it("keeps what was typed when the window gets smaller and larger again", async () => {
+  it("moves focus to the Trip button on resize and keeps the draft", async () => {
     render(shell());
     await userEvent.type(screen.getByLabelText("Note"), "Rome");
     act(() => setWidth(820));
-    await userEvent.click(screen.getByRole("button", { name: "Show the trip planner" }));
+    const tripButton = screen.getByRole("button", { name: "Show the trip planner" });
+    expect(document.activeElement).toBe(tripButton);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await userEvent.keyboard("{Enter}");
     expect((await screen.findByRole<HTMLInputElement>("textbox", { name: "Note" })).value).toBe("Rome");
     act(() => setWidth(1440));
     expect(screen.getByRole<HTMLInputElement>("textbox", { name: "Note" }).value).toBe("Rome");
+  });
+
+  it("does not take focus from outside the planner when the window narrows", () => {
+    render(shell());
+    const sidebarToggle = screen.getByRole("button", { name: "Collapse the sidebar" });
+    sidebarToggle.focus();
+    act(() => setWidth(820));
+    expect(document.activeElement).toBe(sidebarToggle);
   });
 
   it("opens the tab of the next step, also when the user left that tab", async () => {

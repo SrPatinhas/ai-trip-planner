@@ -1,5 +1,5 @@
 import { CalendarDays, Menu, PanelRightClose, PanelRightOpen, Users } from "lucide-react";
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import type { TripState } from "../../agent/state";
 import { formatDateRange, plural } from "../../domain/format";
 import { Badge } from "../ui/badge";
@@ -9,7 +9,7 @@ interface TripHeaderProps {
   trip: Pick<TripState, "details" | "demo">;
   /** Opens the conversations on a small screen. Left out when the sidebar is always there. */
   onMenu?: () => void;
-  planner: { open: boolean; toggle: () => void };
+  planner: { open: boolean; toggle: () => void; buttonRef: Ref<HTMLButtonElement> };
 }
 
 export const tripTitle = ({ destination }: TripState["details"]): string => destination ?? "New trip";
@@ -29,6 +29,7 @@ export function TripHeader({ trip, onMenu, planner }: TripHeaderProps) {
       )}
       <h1 className="min-w-0 flex-1 truncate text-xl leading-9 font-semibold sm:text-2xl sm:leading-9">{tripTitle(details)}</h1>
       <Button
+        ref={planner.buttonRef}
         variant="outline"
         aria-expanded={planner.open}
         aria-label={planner.open ? "Hide the trip planner" : "Show the trip planner"}
