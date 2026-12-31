@@ -1,40 +1,48 @@
-import { Send } from "lucide-react";
-import { type FormEvent, type ReactNode, useEffect, useRef } from "react";
-import { type ChatMessage, MAX_MESSAGE_LENGTH } from "../agent/state";
-import { cn } from "@/lib/utils";
+import { type ReactNode, useEffect, useRef } from "react";
+import { openList, type Searches, type TripState } from "../agent/state";
+import { quickActions } from "../lib/quick-actions";
+import type { PlannerTab } from "../lib/stage";
 import { type UnsentMessage, useUnsent } from "../lib/unsent";
-import { Hint } from "./section";
+import { Composer } from "./chat/composer";
+import { Message, Working } from "./chat/message";
+import { OptionCards } from "./chat/option-cards";
+import { QuickActions } from "./chat/quick-actions";
 import { Button } from "./ui/button";
-import { Input } from "./ui/input";
 
 interface ChatProps {
   conversationId: string;
-  messages: ChatMessage[];
-  busy: boolean;
-  /** Names the list that the user is choosing from. A choice only counts for that list. */
-  listId: string | null;
-  /** Resolves to false when the message could not be sent. */
+  trip: TripState;
+  /** Resolves to false when the message could not be sent. `listId` names the open list, because a choice only counts for that one. */
   onSend: (text: string, listId: string | null, id: string) => Promise<boolean>;
+  /** Both resolve to why nothing was done, or to null. */
+  onChoose: (list: "flights" | "stays", id: string, searchId: string | null) => Promise<string | null>;
+  onSearch: (part: keyof Searches) => Promise<string | null>;
+  /** Opens a tab of the trip planner. */
+  onPlanner: (tab: PlannerTab) => void;
   /** The voice controls, shown above the message box. */
   children?: ReactNode;
 }
 
-export function Chat({ conversationId, messages, busy, listId, onSend, children }: ChatProps) {
+export function Chat({ conversationId, trip, onSend, onChoose, onSearch, onPlanner, children }: ChatProps) {
+  const { messages, busy } = trip;
   const [{ draft, failed, returned }, changeUnsent] = useUnsent(conversationId);
-  const list = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
   const lastId = messages.at(-1)?.id;
+  const list = openList(trip);
+  const listId = list && trip[list].searchId;
 
   useEffect(() => {
-    if (lastId || failed.length) list.current?.scrollTo({ top: list.current.scrollHeight });
-  }, [lastId, failed.length]);
+    if (lastId || failed.length) scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
+  }, [lastId, failed.length, listId]);
 
-  async function submit(event: FormEvent) {
-    event.preventDefault();
+  async function submit() {
     const text = draft.trim();
     if (!text || busy) return;
     changeUnsent((now) => ({ ...now, draft: "", returned: undefined }));
-    await send(returned?.text === text ? returned : { id: crypto.randomUUID(), text, listId });
+    await send(returned?.text === text ? returned : newMessage(text));
   }
+
+  const newMessage = (text: string): UnsentMessage => ({ id: crypto.randomUUID(), text, listId });
 
   async function send(message: UnsentMessage) {
     if (await onSend(message.text, message.listId, message.id)) return;
@@ -49,24 +57,21 @@ export function Chat({ conversationId, messages, busy, listId, onSend, children 
 
   return (
     <section className="flex min-h-0 flex-1 flex-col" aria-label="Chat">
-      <div className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain" ref={list}>
-        <ol className="mx-auto flex max-w-3xl flex-col gap-3 px-4 py-5 sm:px-6" aria-live="polite">
+      <div
+        ref={scroller}
+        // Gets the focus when a button in the chat goes away. The message box would open the keyboard of a phone.
+        tabIndex={-1}
+        role="group"
+        aria-label="Messages"
+        className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain -outline-offset-2"
+      >
+        <ol className="mx-auto flex max-w-3xl flex-col gap-4 px-4 py-5 sm:px-6" aria-live="polite">
           {messages.map(({ id, role, text }) => (
-            <li
-              key={id}
-              className={cn(
-                "max-w-[85%] rounded-xl px-4 py-2.5 wrap-anywhere",
-                role === "user" ? "self-end bg-accent" : "self-start border bg-card",
-              )}
-            >
-              <span className="sr-only">{role === "user" ? "You: " : "Planner: "}</span>
-              {text}
-            </li>
+            <Message key={id} role={role} text={text} />
           ))}
-          {busy && (
-            <li className="self-start rounded-xl border bg-card px-4 py-2.5 text-muted-foreground">Working on it…</li>
-          )}
+          {busy && <Working />}
         </ol>
+        {list && <OptionCards trip={trip} list={list} onChoose={onChoose} onDetails={() => onPlanner(list)} next={scroller} />}
         {failed.length > 0 && (
           <div className="mx-auto grid max-w-3xl gap-3 px-4 pb-5 sm:px-6">
             {failed.map((message) => (
@@ -76,7 +81,7 @@ export function Chat({ conversationId, messages, busy, listId, onSend, children 
                 role="group"
                 aria-label="Message not sent"
               >
-                <p className="basis-full wrap-anywhere">
+                <p className="basis-full whitespace-pre-wrap wrap-anywhere">
                   <strong>Not sent:</strong> {message.text}
                 </p>
                 <Button
@@ -97,27 +102,22 @@ export function Chat({ conversationId, messages, busy, listId, onSend, children 
           </div>
         )}
       </div>
-      <div className="mx-auto grid w-full max-w-3xl gap-3 px-4 pb-4 sm:px-6">
+      <div className="mx-auto grid w-full max-w-3xl gap-3 px-4 pt-1 pb-4 sm:px-6">
+        <QuickActions
+          actions={quickActions(trip)}
+          busy={busy}
+          onSay={(text) => send(newMessage(text))}
+          onSearch={onSearch}
+          onPlanner={onPlanner}
+          next={scroller}
+        />
         {children}
-        <form className="flex gap-2" onSubmit={submit}>
-          <label className="sr-only" htmlFor="message">
-            Message
-          </label>
-          <Input
-            id="message"
-            className="h-11"
-            value={draft}
-            maxLength={MAX_MESSAGE_LENGTH}
-            placeholder="Lisbon to Rome, 12 to 16 May, 2 people, €900"
-            autoComplete="off"
-            onChange={({ target }) => changeUnsent((now) => ({ ...now, draft: target.value }))}
-          />
-          <Button type="submit" size="lg" aria-disabled={busy || !draft.trim()}>
-            <Send aria-hidden />
-            Send
-          </Button>
-        </form>
-        <Hint>Please leave out names, birth dates and contact details.</Hint>
+        <Composer
+          draft={draft}
+          busy={busy}
+          onDraft={(text) => changeUnsent((now) => ({ ...now, draft: text }))}
+          onSubmit={submit}
+        />
       </div>
     </section>
   );

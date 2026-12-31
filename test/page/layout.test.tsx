@@ -8,7 +8,7 @@ import { AppShell } from "../../src/components/layout/app-shell";
 import { PlannerPanel } from "../../src/components/layout/planner-panel";
 import type { SidebarContent } from "../../src/components/layout/sidebar";
 import { type Conversation, MAX_CONVERSATIONS } from "../../src/lib/browser-id";
-import { type Stage, stageOf } from "../../src/lib/stage";
+import { type PlannerTab, type Stage, stageOf } from "../../src/lib/stage";
 import { setWidth } from "./setup";
 
 const trip: TripState = {
@@ -34,18 +34,17 @@ const sidebar: SidebarContent = {
   onSettings: () => {},
 };
 
-/** Counts the presses of the next step, as the app does. */
+/** The chat has a button for the next step, as in the app. */
 function Shell({ stage, content }: { stage: Stage; content?: Partial<SidebarContent> }) {
-  const [asked, setAsked] = useState(0);
+  const [asked, setAsked] = useState<{ tab: PlannerTab }>();
   return (
     <AppShell
     trip={trip}
-    stage={stage}
     sidebar={{ ...sidebar, ...content }}
     moved={false}
     notices={null}
-    onNextStep={() => setAsked(asked + 1)}
-    chat={<p>The chat</p>}
+    onTab={(tab) => setAsked({ tab })}
+    chat={(open) => <button key={stage.action} onClick={() => open(stage.tab)}>{stage.action ?? "The chat"}</button>}
     planner={<PlannerPanel stage={stage} asked={asked} overview={<input aria-label="Note" />} flights={<button>A flight</button>} stays="Stays" />}
     />
   );
@@ -137,6 +136,16 @@ describe("the trip planner", () => {
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Approve the flight" }));
     await userEvent.click(screen.getByRole("button", { name: "Approve the flight" }));
     expect((await screen.findByRole<HTMLInputElement>("textbox", { name: "Note" })).value).toBe("aisle");
+  });
+
+  it("leaves the focus on the Trip button when the step that opened it is done", async () => {
+    setWidth(390);
+    const { rerender } = render(shell({ tab: "overview", action: "Approve the flight" }));
+    await userEvent.click(screen.getByRole("button", { name: "Approve the flight" }));
+    await screen.findByRole("textbox", { name: "Note" });
+    rerender(shell());
+    await userEvent.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Show the trip planner" })));
   });
 
   it("moves focus to the Trip button on resize and keeps the draft", async () => {

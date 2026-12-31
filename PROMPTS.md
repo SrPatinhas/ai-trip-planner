@@ -2764,3 +2764,18 @@ This approved a plan: first two fixes from a security review of this pull reques
 **Outcome**
 
 `main` is merged into this branch, and the nine findings of the review are fixed: limits of a trip that is linked late, conversations that another tab changes, messages that fail while another conversation is open, and deleting everything. The chat and voice mode follow in their own pull requests.
+
+## 025: Start the second phase of the redesign
+
+- **Date:** 2026-12-31
+- **Tool:** Claude Code (Claude Opus 5.6)
+
+**Prompt**
+
+The same prompt as in entry 024 led to this pull request too.
+
+> there is a merge conflict in the PR15 and a review from coderabbit, so fix it to merge and move to the next phase
+
+**Outcome**
+
+Step R2a: the open list as cards in the chat, quick actions, and a message box that grows. The way that a choice or a booking works did not change. Voice mode follows in its own pull request (R2b).
