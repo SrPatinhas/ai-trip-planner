@@ -109,6 +109,22 @@ describe("the experiences", () => {
     expect(screen.getByText(/no longer goes there on those days/)).toBeTruthy();
   });
 
+  it.each([["IT", null], [null, "IT"]] as const)(
+    "keeps matching experiences when the country changes from %s to %s",
+    (before, after) => {
+      const searchedVisit = { ...visit, country: before };
+      const trip = {
+        ...withAdded({ visit: searchedVisit }),
+        stays: { ...booked.stays, options: [{ ...stay, country: after }] },
+        experiences: { ...booked.experiences, visit: searchedVisit },
+      };
+      render(<><Summary trip={trip} /><Experiences trip={trip} {...actions} /></>);
+      expect(screen.getByText("Estimated total").nextSibling!.textContent).toBe("€360.00");
+      expect(screen.queryByText(/no longer goes there on those days/)).toBeNull();
+      expect(titles()).toEqual(["Tour 1", "Tour 2"]);
+    },
+  );
+
   it("excludes saved experiences and search results when only the stop's country changes", () => {
     const trip = { ...withAdded(), stays: { ...booked.stays, options: [{ ...stay, country: "US" }] } };
     render(<><Summary trip={trip} /><Experiences trip={trip} {...actions} /></>);

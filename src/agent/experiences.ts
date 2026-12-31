@@ -22,7 +22,8 @@ export const visitsOf = (trip: Places): (Visit & { key: string })[] =>
 /** Whether the trip still goes there then. It can change after a booking is cancelled. */
 export const isOnTrip = (trip: Places, visit: Visit): boolean =>
   visitsOf(trip).some(({ place, country, from, to }) =>
-    country === visit.country && exactPlace(place, visit.place) && from <= visit.from && visit.to <= to,
+    (country === null || visit.country == null || country === visit.country) &&
+    exactPlace(place, visit.place) && from <= visit.from && visit.to <= to,
   );
 
 /** The added experiences that count for the trip as it is now. */
