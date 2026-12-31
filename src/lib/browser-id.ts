@@ -77,8 +77,8 @@ export async function openBrowser(): Promise<Browser> {
   }
 }
 
-/** Opens a new conversation, or one that nobody has used yet. Does nothing when the list is full. */
-export const startConversation = (): Promise<void> =>
+/** Opens a new conversation, or one that nobody has used yet. Returns its ID, or undefined when the list is full. */
+export const startConversation = (): Promise<string | undefined> =>
   change((list) => {
     const unused = list.find(({ usedAt }) => usedAt === null);
     if (unused) return { list, openId: unused.id };
@@ -88,11 +88,13 @@ export const startConversation = (): Promise<void> =>
   });
 
 /** Remembers which conversation to open after a refresh. */
-export const rememberOpen = (id: string): Promise<void> => change((list) => ({ list, openId: list.find((conversation) => conversation.id === id)?.id }));
+export async function rememberOpen(id: string): Promise<void> {
+  await change((list) => ({ list, openId: list.find((conversation) => conversation.id === id)?.id }));
+}
 
 /** Updates what the list shows. A new message or another trip counts as use. */
-export const describeConversation = (id: string, summary: ConversationSummary, used: boolean): Promise<void> =>
-  change((list) => ({
+export async function describeConversation(id: string, summary: ConversationSummary, used: boolean): Promise<void> {
+  await change((list) => ({
     list: list.map((conversation) => {
       if (conversation.id !== id) return conversation;
       const keys = Object.keys(summary) as (keyof ConversationSummary)[];
@@ -100,6 +102,7 @@ export const describeConversation = (id: string, summary: ConversationSummary, u
       return same ? conversation : { ...conversation, ...summary, usedAt: used ? Date.now() : conversation.usedAt };
     }),
   }));
+}
 
 /**
  * Notes which trip a saved ID opens. A new trip can start under the same ID
@@ -140,18 +143,36 @@ export async function forgetTrip(id: string, tripId: string): Promise<void> {
   }
 }
 
-/** Deletes everything that this browser keeps for the app. Throws when something is left behind. */
-export async function forgetEverything(): Promise<void> {
-  const clearLocalStorage = async () => {
-    for (const key of Object.keys(localStorage)) {
-      if (key.startsWith("trip-planner:")) localStorage.removeItem(key);
-    }
-  };
-  // One that fails must not keep the other from being cleaned up.
-  const results = await Promise.allSettled([withStore(async (store) => void store.clear()), clearLocalStorage()]);
-  const failures = results.flatMap((result) => (result.status === "rejected" ? [result.reason] : []));
-  if (failures.length > 0) throw new AggregateError(failures, "Could not clear this browser");
+/**
+ * Deletes everything that this browser keeps for the app, once its trips are
+ * gone. Returns false, and deletes nothing, when there is a trip left, such as
+ * one that another tab started in the meantime: without its ID, nobody could
+ * delete it from the server. A conversation that was never opened has no trip.
+ * Throws when something is left behind.
+ */
+export async function forgetEverything(): Promise<boolean> {
+  try {
+    const cleared = await withStore(async (store) => {
+      if ((await readList(store)).some(({ tripId }) => tripId !== undefined)) return false;
+      store.clear();
+      return true;
+    });
+    if (!cleared) return false;
+  } catch (error) {
+    // The traveller details are the most private part, so they go anyway.
+    forgetPreferences();
+    throw error;
+  }
+  forgetPreferences();
   tellOtherTabs();
+  return true;
+}
+
+/** Deletes the traveller details and settings. It also works in a browser that can't save trips. */
+export function forgetPreferences(): void {
+  for (const key of Object.keys(localStorage)) {
+    if (key.startsWith("trip-planner:")) localStorage.removeItem(key);
+  }
 }
 
 const CHANGED = "trip-planner:conversations";
@@ -170,18 +191,20 @@ function tellOtherTabs(): void {
   channel.close();
 }
 
-/** Changes the list in one transaction. Without `openId`, the open conversation stays the same. */
+/** Changes the list in one transaction and returns `openId`. Without it, the open conversation stays the same. */
 async function change(
   action: (list: Conversation[]) => { list: Conversation[]; openId?: string },
-): Promise<void> {
-  await withStore(async (store) => {
+): Promise<string | undefined> {
+  const chosen = await withStore(async (store) => {
     const before = await readList(store);
     const { list, openId } = action(before);
     store.put(list, CONVERSATIONS);
     if (openId) store.put(openId, OPEN);
     else if (list.length === 0) store.delete(OPEN);
+    return openId;
   });
   tellOtherTabs();
+  return chosen;
 }
 
 /** The saved list. A trip from a version without a list is its first entry, so that no trip is lost. */

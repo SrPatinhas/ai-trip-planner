@@ -31,11 +31,13 @@ export class UsageLimits extends DurableObject<Env> {
 
   /**
    * Moves what one trip used to the browser that owns it. The browser only says
-   * so once it is connected, and the trip can be used before that.
+   * so once it is connected, and the trip can be used before that. Returns
+   * false when both have a price watch. The trip then keeps its place under its
+   * own name, because its watch still runs, and has to end the watch first.
    */
-  adopt(trip: string, owner: string): void {
+  adopt(trip: string, owner: string, today = new Date().toISOString().slice(0, 10)): boolean {
     // Moving a count onto itself would delete it.
-    if (trip === owner) return;
+    if (trip === owner) return true;
     const { sql } = this.ctx.storage;
     sql.exec(
       "INSERT INTO usage (day, what, who, count) SELECT day, what, ?, count FROM usage WHERE who = ? ON CONFLICT DO UPDATE SET count = count + excluded.count",
@@ -43,7 +45,11 @@ export class UsageLimits extends DurableObject<Env> {
       trip,
     );
     sql.exec("DELETE FROM usage WHERE who = ?", trip);
+    sql.exec("DELETE FROM watches WHERE until < ?", today);
+    const places = sql.exec<{ who: string }>("SELECT who FROM watches WHERE who = ? OR owner = ?", trip, owner).toArray();
+    if (places.length > 1 && places.some(({ who }) => who === trip)) return false;
     sql.exec("UPDATE watches SET owner = ? WHERE who = ?", owner, trip);
+    return true;
   }
 
   /**

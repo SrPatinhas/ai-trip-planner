@@ -73,7 +73,7 @@ describe("the conversations of a browser", () => {
     await startConversation();
     const { openId } = await openBrowser();
     await rememberOpen(rome);
-    await startConversation();
+    expect(await startConversation()).toBe(openId);
     const after = await openBrowser();
     expect(after.openId).toBe(openId);
     expect(after.conversations).toHaveLength(2);
@@ -82,6 +82,7 @@ describe("the conversations of a browser", () => {
   it("stops at the limit", async () => {
     for (let n = 0; n < MAX_CONVERSATIONS; n++) await use(`Place ${n}`);
     await startConversation();
+    expect(await startConversation()).toBeUndefined();
     expect((await openBrowser()).conversations).toHaveLength(MAX_CONVERSATIONS);
   });
 
@@ -135,12 +136,23 @@ describe("deleting", () => {
     const { owner } = await openBrowser();
     localStorage.setItem("trip-planner:name", "Test");
     localStorage.setItem("other", "stays");
-    await forgetEverything();
+    await forgetTrip(rome, "trip-Rome");
+    // Another tab does this as soon as the list is empty.
+    await openBrowser();
+    expect(await forgetEverything()).toBe(true);
     expect(Object.keys(localStorage)).toEqual(["other"]);
     const next = await openBrowser();
     expect(next.owner).not.toBe(owner);
     expect(next.conversations.map(({ id }) => id)).not.toContain(rome);
   });
+});
+
+it("deletes nothing while there is a trip that another tab started", async () => {
+  const rome = await use("Rome");
+  localStorage.setItem("trip-planner:name", "Test");
+  expect(await forgetEverything()).toBe(false);
+  expect((await openBrowser()).conversations.map(({ id }) => id)).toContain(rome);
+  expect(localStorage.getItem("trip-planner:name")).toBe("Test");
 });
 
 it("still works for this visit when the browser saves nothing", async () => {

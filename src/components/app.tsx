@@ -31,10 +31,13 @@ export function App() {
     });
   }, []);
 
-  if (deletingAll) return <DeleteAll onKeep={() => setDeletingAll(false)} />;
+  if (browser && deletingAll) return <DeleteAll browser={browser} onKeep={() => setDeletingAll(false)} />;
   if (!browser) return <FullPage>Opening your trips…</FullPage>;
 
-  const { owner, conversations, openId, saved } = browser;
+  const { owner, conversations, openId } = browser;
+  const summary = conversations.find(({ id }) => id === openId);
+  /** False also when another tab removed the open conversation. A new trip can start in it, and only this tab knows it. */
+  const saved = browser.saved && summary !== undefined;
 
   function open(id: string) {
     setMoved(true);
@@ -44,8 +47,11 @@ export function App() {
 
   async function start() {
     try {
-      await startConversation();
-      setBrowser(await openBrowser());
+      const started = await startConversation();
+      const next = await openBrowser();
+      // Without one, the list is full. Another tab may have opened yet another conversation.
+      if (!started || !next.saved) return;
+      setBrowser({ ...next, openId: started });
       setMoved(true);
     } catch (error) {
       console.error("Could not start a conversation", error);
@@ -61,14 +67,14 @@ export function App() {
         owner={owner}
         saved={saved}
         moved={moved}
-        summary={conversations.find(({ id }) => id === openId)}
+        summary={summary}
         onDescribe={(summary, used) => void describeConversation(openId, summary, used).catch(console.error)}
         sidebar={{
           conversations,
           openId,
           name,
-          onOpen: open,
-          // Leaving a conversation that this browser can't save would lose it.
+          // Leaving a conversation that isn't saved would lose it.
+          onOpen: saved ? open : undefined,
           onStart: saved ? start : undefined,
           onSettings: () => setSettings(true),
         }}

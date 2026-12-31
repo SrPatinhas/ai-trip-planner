@@ -54,6 +54,7 @@ import {
   type PriceWatch,
   readDrop,
   type WatchRequest,
+  WATCH_ENDED_ELSEWHERE,
   WATCHED_ELSEWHERE,
   watchRequestSchema,
 } from "../domain/watch";
@@ -721,14 +722,23 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
    */
   @callable()
   async setTimeZone(timeZone: string, saved?: boolean, owner?: string): Promise<void> {
-    if (isRandomId(owner)) await this.setOwner(owner);
     if (isTimeZone(timeZone) && timeZone !== this.state.timeZone) this.update({ timeZone });
-    if (typeof saved !== "boolean") return;
-    if (this.state.temporary !== !saved) this.update({ temporary: !saved });
+    if (typeof saved === "boolean") {
+      if (this.state.temporary !== !saved) this.update({ temporary: !saved });
+      if (!saved) await this.dropWatch();
+    }
+    // Last, because it can fail, and the rest must be known by then.
+    if (isRandomId(owner)) await this.setOwner(owner);
+  }
+
+  /** Ends the watch and takes it out of the trip, unless another one replaced it. Returns whether there was one. */
+  private async dropWatch(): Promise<boolean> {
     const { watch } = this.state;
-    if (saved || !watch) return;
+    if (!watch) return false;
     await this.endWatch(watch);
-    if (this.state.watch?.id === watch.id) this.update({ watch: null });
+    if (this.state.watch?.id !== watch.id) return false;
+    this.update({ watch: null });
+    return true;
   }
 
   /** The first browser that says so keeps the trip, so that nobody can move to new limits halfway. */
@@ -736,7 +746,11 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     if (this.state.cleared || this.savedOwner || owner === this.name) return;
     this.savedOwner = owner;
     try {
-      await this.usage.adopt(this.name, owner);
+      if (!(await this.usage.adopt(this.name, owner))) {
+        // Another trip of this browser got the one watch before this trip was known to be of the same browser.
+        if (await this.dropWatch()) this.say("assistant", WATCH_ENDED_ELSEWHERE);
+        if (!(await this.usage.adopt(this.name, owner))) throw new Error("This trip still has a second price watch");
+      }
       // A cleared trip stores nothing new.
       if (!this.state.cleared) await this.ctx.storage.put(OWNER_KEY, owner);
     } catch (error) {

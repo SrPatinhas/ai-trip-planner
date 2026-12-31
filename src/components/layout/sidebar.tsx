@@ -10,8 +10,8 @@ export interface SidebarContent {
   openId: string;
   /** What the user wants to be called, or an empty text. */
   name: string;
-  onOpen: (id: string) => void;
-  /** Left out when this browser can't keep more than one conversation. */
+  /** Both are left out when the open conversation isn't saved, because leaving would lose it. */
+  onOpen?: (id: string) => void;
   onStart?: () => void;
   onSettings: () => void;
 }
@@ -69,6 +69,9 @@ export function Sidebar({ expanded, onToggle, conversations, openId, name, onOpe
       )}
       <nav aria-label="Conversations" className={cn("relative min-h-0 flex-1 overflow-y-auto", expanded && "-mx-1 px-1")}>
         {expanded && <h2 className="pb-2 text-sm font-semibold">Your trips</h2>}
+        {expanded && !onOpen && conversations.some(({ id }) => id !== openId) && (
+          <Hint className="block pb-2">The open trip isn't saved. Delete it before you open another one.</Hint>
+        )}
         <ul className="grid gap-1">
           {listed.map((conversation) => {
             const isOpen = conversation.id === openId;
@@ -79,10 +82,11 @@ export function Sidebar({ expanded, onToggle, conversations, openId, name, onOpe
                   type="button"
                   aria-current={isOpen ? "page" : undefined}
                   title={expanded ? undefined : title}
-                  onClick={() => !isOpen && onOpen(conversation.id)}
+                  aria-disabled={!isOpen && !onOpen}
+                  onClick={() => !isOpen && onOpen?.(conversation.id)}
                   className={cn(
-                    "flex cursor-pointer items-center gap-3 rounded-lg text-left",
-                    isOpen ? "bg-accent" : "hover:bg-muted",
+                    "flex items-center gap-3 rounded-lg text-left",
+                    isOpen ? "bg-accent" : onOpen ? "hover:bg-muted" : "cursor-not-allowed",
                     expanded ? "w-full p-3" : "size-11 justify-center",
                   )}
                 >

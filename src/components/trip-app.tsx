@@ -41,7 +41,7 @@ interface TripAppProps {
   id: string;
   /** The browser's own ID, for the daily limits. */
   owner: string;
-  /** False when the browser refused to save its conversations. */
+  /** False when the browser refused to save this conversation, or another tab removed it. */
   saved: boolean;
   /** Whether the user just moved here from another conversation. */
   moved: boolean;
@@ -54,8 +54,9 @@ interface TripAppProps {
 
 /** One conversation with its trip. */
 export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescribe, sidebar }: TripAppProps) {
-  /** Turns false when another tab removed this conversation. */
-  const [saved, setSaved] = useState(listSaved);
+  /** Whether another tab removed this conversation, which this tab can find out before the list does. */
+  const [removed, setRemoved] = useState(false);
+  const saved = listSaved && !removed;
   const [online, setOnline] = useState(false);
   /** Whether this trip was cleared, here or in another tab. It never goes back to "none". */
   const [deletion, setDeletion] = useState<"none" | "running" | "confirmed">("none");
@@ -116,7 +117,7 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
     const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
     const kept = saved && (await keepTrip(id, tripId));
     // Another tab has cleaned up this ID in the meantime.
-    if (saved && !kept) setSaved(false);
+    if (saved && !kept) setRemoved(true);
     else await agent.stub.setTimeZone(timeZone, kept, owner);
   }
 

@@ -3,6 +3,7 @@ import { exports } from "cloudflare:workers";
 import { getAgentByName } from "agents";
 import { describe, expect, it, vi } from "vitest";
 import type { TripAgent } from "../src/agent/trip-agent";
+import { UsageLimits } from "../src/agent/usage-limits";
 import { DAILY_LIMITS } from "../src/domain/limits";
 import { DEPART, RETURN } from "./dates";
 
@@ -74,6 +75,36 @@ describe("several conversations in one browser", () => {
     await first.stopWatch();
     expect(await second.startWatch(request)).toBeNull();
     await second.stopWatch();
+  });
+
+  it("can watch prices when the browser could not be linked, and end with one watch once it is", async () => {
+    const owner = crypto.randomUUID();
+    const request = { target: 100, every: "day", time: "08:00" } as const;
+    const names = [crypto.randomUUID(), crypto.randomUUID()];
+    const [late, linked] = await Promise.all(names.map((name) => agentFor(name)));
+    await late!.updateDetails(trip);
+    await linked!.updateDetails(trip);
+    await linked!.setTimeZone("UTC", true, owner);
+    const adopt = vi.spyOn(UsageLimits.prototype, "adopt").mockImplementationOnce(() => {
+      throw new Error("no connection");
+    });
+    await runInDurableObject(late!, async (instance: TripAgent) => {
+      await expect(instance.setTimeZone("Europe/Lisbon", true, owner)).rejects.toThrow("no connection");
+      expect(instance.state).toMatchObject({ timeZone: "Europe/Lisbon", temporary: false });
+    });
+    adopt.mockRestore();
+    expect(await late!.startWatch(request)).toBeNull();
+    expect(await linked!.startWatch(request)).toBeNull();
+
+    await late!.setTimeZone("Europe/Lisbon", true, owner);
+    expect(await watches(owner)).toEqual([{ who: names[1] }]);
+    expect(await watches(names[0]!)).toEqual([]);
+    await runInDurableObject(late!, (instance: TripAgent) => {
+      expect(instance.state.watch).toBeNull();
+      expect(instance.state.messages.at(-1)!.text).toMatch(/stopped watching the price here/);
+    });
+    expect(await late!.startWatch(request)).toMatch(/already watching a price in another trip/);
+    await linked!.stopWatch();
   });
 
   it("keep the count of a trip that names itself as its owner", async () => {

@@ -1,7 +1,8 @@
 import { Send } from "lucide-react";
-import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useRef } from "react";
 import { type ChatMessage, MAX_MESSAGE_LENGTH } from "../agent/state";
 import { cn } from "@/lib/utils";
+import { type UnsentMessage, useUnsent } from "../lib/unsent";
 import { Hint } from "./section";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
@@ -18,29 +19,8 @@ interface ChatProps {
   children?: ReactNode;
 }
 
-interface Message {
-  /** Stays the same when it is sent again, so that the agent takes it once. */
-  id: string;
-  text: string;
-  listId: string | null;
-}
-
-interface Unsent {
-  draft: string;
-  failed: Message[];
-}
-
-/** What was not sent yet in each conversation, kept while another one is open. */
-const unsent = new Map<string, Unsent>();
-
 export function Chat({ conversationId, messages, busy, listId, onSend, children }: ChatProps) {
-  const [draft, setDraft] = useState(() => unsent.get(conversationId)?.draft ?? "");
-  /** Messages that failed while the user was already typing the next one. */
-  const [failed, setFailed] = useState<Message[]>(() => unsent.get(conversationId)?.failed ?? []);
-  /** A failed message that went back to the message box. */
-  const returned = useRef<Message>(undefined);
-  const latestDraft = useRef(draft);
-  latestDraft.current = draft;
+  const [{ draft, failed, returned }, changeUnsent] = useUnsent(conversationId);
   const list = useRef<HTMLDivElement>(null);
   const lastId = messages.at(-1)?.id;
 
@@ -48,35 +28,24 @@ export function Chat({ conversationId, messages, busy, listId, onSend, children 
     if (lastId || failed.length) list.current?.scrollTo({ top: list.current.scrollHeight });
   }, [lastId, failed.length]);
 
-  const open = useRef(true);
-  useEffect(() => {
-    open.current = true;
-    return () => void (open.current = false);
-  }, []);
-  useEffect(() => void unsent.set(conversationId, { draft, failed }), [conversationId, draft, failed]);
-
   async function submit(event: FormEvent) {
     event.preventDefault();
     const text = draft.trim();
     if (!text || busy) return;
-    setDraft("");
-    await send(returned.current?.text === text ? returned.current : { id: crypto.randomUUID(), text, listId });
+    changeUnsent((now) => ({ ...now, draft: "", returned: undefined }));
+    await send(returned?.text === text ? returned : { id: crypto.randomUUID(), text, listId });
   }
 
-  async function send(message: Message) {
-    returned.current = undefined;
+  async function send(message: UnsentMessage) {
     if (await onSend(message.text, message.listId, message.id)) return;
-    if (!open.current) {
-      // The user went to another conversation in the meantime.
-      const { draft = "", failed = [] } = unsent.get(conversationId) ?? {};
-      return void unsent.set(conversationId, { draft, failed: [...failed, message] });
-    }
-    if (latestDraft.current) return setFailed((others) => [...others, message]);
-    returned.current = message;
-    setDraft(message.text);
+    // The user may have typed the next one, or gone to another conversation and back.
+    changeUnsent((now) =>
+      now.draft ? { ...now, failed: [...now.failed, message] } : { ...now, draft: message.text, returned: message },
+    );
   }
 
-  const dismiss = (index: number) => setFailed((all) => all.filter((_message, at) => at !== index));
+  const dismiss = ({ id }: UnsentMessage) =>
+    changeUnsent((now) => ({ ...now, failed: now.failed.filter((message) => message.id !== id) }));
 
   return (
     <section className="flex min-h-0 flex-1 flex-col" aria-label="Chat">
@@ -100,9 +69,9 @@ export function Chat({ conversationId, messages, busy, listId, onSend, children 
         </ol>
         {failed.length > 0 && (
           <div className="mx-auto grid max-w-3xl gap-3 px-4 pb-5 sm:px-6">
-            {failed.map((message, index) => (
+            {failed.map((message) => (
               <div
-                key={index}
+                key={message.id}
                 className="flex flex-wrap gap-2 rounded-xl border bg-card p-3"
                 role="group"
                 aria-label="Message not sent"
@@ -114,13 +83,13 @@ export function Chat({ conversationId, messages, busy, listId, onSend, children 
                   variant="outline"
                   disabled={busy}
                   onClick={() => {
-                    dismiss(index);
+                    dismiss(message);
                     void send(message);
                   }}
                 >
                   Try again
                 </Button>
-                <Button variant="outline" onClick={() => dismiss(index)}>
+                <Button variant="outline" onClick={() => dismiss(message)}>
                   Discard
                 </Button>
               </div>
@@ -141,7 +110,7 @@ export function Chat({ conversationId, messages, busy, listId, onSend, children 
             maxLength={MAX_MESSAGE_LENGTH}
             placeholder="Lisbon to Rome, 12 to 16 May, 2 people, €900"
             autoComplete="off"
-            onChange={(event) => setDraft(event.target.value)}
+            onChange={({ target }) => changeUnsent((now) => ({ ...now, draft: target.value }))}
           />
           <Button type="submit" size="lg" aria-disabled={busy || !draft.trim()}>
             <Send aria-hidden />

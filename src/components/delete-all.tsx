@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { type BookingItem, CLEAR_PROBLEMS, unresolved } from "../domain/booking";
 import { plural } from "../domain/format";
 import { type ConnectedTrip, connectTrip } from "../lib/all-trips";
-import { forgetEverything, forgetTrip, getPushOwner, openBrowser } from "../lib/browser-id";
+import { type Browser, forgetEverything, forgetPreferences, forgetTrip, getPushOwner, openBrowser } from "../lib/browser-id";
 import { unsubscribeFromPush } from "../lib/notifications";
 import { BookingsLeft } from "./bookings-left";
 import { FullPage } from "./full-page";
@@ -18,23 +18,30 @@ type Step =
 const focusOnMount = (node: HTMLElement | null) => node?.focus();
 
 /** Deletes every trip and everything else that this browser and the server keep. It replaces the page. */
-export function DeleteAll({ onKeep }: { onKeep: () => void }) {
+export function DeleteAll({ browser, onKeep }: { browser: Browser; onKeep: () => void }) {
   const [step, setStep] = useState<Step>({ name: "checking" });
   const [attempt, setAttempt] = useState(0);
   /** Once something is deleted, going back would open a trip that is gone. */
   const [started, setStarted] = useState(false);
+  /** Whether another tab started a trip while the others were being deleted. */
+  const [another, setAnother] = useState(false);
+  const gone = useRef(new Set<string>());
   const connected = useRef<ConnectedTrip[]>([]);
 
   useEffect(() => {
     let current = true;
     const check = async () => {
-      const { conversations } = await openBrowser();
-      const results = await Promise.allSettled(conversations.map(({ id }) => connectTrip(id)));
+      // A browser that saves nothing would come up with a new trip, instead of the open one.
+      const latest = browser.saved ? await openBrowser() : browser;
+      const ids = new Set((latest.saved ? latest : browser).conversations.map(({ id }) => id));
+      // Another tab may have taken the open one off the list, and a new trip can have started in it.
+      if (!gone.current.has(browser.openId)) ids.add(browser.openId);
+      const results = await Promise.allSettled([...ids].map((id) => connectTrip(id)));
       const trips = results.flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));
       if (!current) return trips.forEach(({ close }) => close());
       connected.current = trips;
       const items = trips.flatMap(({ state }) => state.booking?.items ?? []);
-      if (trips.length < conversations.length) {
+      if (trips.length < ids.size) {
         setStep({ name: "stopped", problem: "I can't reach all your trips. Check your connection and try again." });
       } else if (items.some(({ status }) => status === "booking")) {
         setStep({ name: "stopped", problem: `${CLEAR_PROBLEMS.booking}.` });
@@ -56,7 +63,8 @@ export function DeleteAll({ onKeep }: { onKeep: () => void }) {
     const results = await Promise.allSettled(
       trips.map(async ({ id, state, delete: remove }) => {
         await remove(unresolved(state.booking).map(({ approvalId }) => approvalId!));
-        await forgetTrip(id, state.tripId);
+        gone.current.add(id);
+        if (browser.saved) await forgetTrip(id, state.tripId);
       }),
     );
     const failures = results.filter(({ status }) => status === "rejected");
@@ -68,9 +76,11 @@ export function DeleteAll({ onKeep }: { onKeep: () => void }) {
       });
     }
     try {
-      const notified = await getPushOwner();
-      if (typeof notified === "string") await unsubscribeFromPush(notified);
-      await forgetEverything();
+      if (!browser.saved) forgetPreferences();
+      else if (!(await forgetSaved())) {
+        setAnother(true);
+        return checkAgain();
+      }
       location.reload();
     } catch (error) {
       console.error(error);
@@ -81,6 +91,23 @@ export function DeleteAll({ onKeep }: { onKeep: () => void }) {
       });
     }
   }
+
+  /** Returns false when another tab has started a trip in the meantime. */
+  async function forgetSaved(): Promise<boolean> {
+    const notified = await getPushOwner();
+    const { conversations } = await openBrowser();
+    const isLeft = conversations.some(({ tripId }) => tripId === notified);
+    if (typeof notified === "string" && !isLeft) await unsubscribeFromPush(notified);
+    return forgetEverything();
+  }
+
+  function checkAgain() {
+    setStep({ name: "checking" });
+    setAttempt((times) => times + 1);
+  }
+
+  // Without a saved list, only this page knows the trip, so it can't load again.
+  const leave = started && browser.saved ? () => location.reload() : onKeep;
 
   if (step.name === "checking" || step.name === "deleting") {
     return (
@@ -102,15 +129,8 @@ export function DeleteAll({ onKeep }: { onKeep: () => void }) {
           {step.problem}
         </p>
         <div className="flex flex-wrap gap-2">
-          <Button
-            onClick={() => {
-              setStep({ name: "checking" });
-              setAttempt(attempt + 1);
-            }}
-          >
-            Try again
-          </Button>
-          <Button variant="outline" onClick={started ? () => location.reload() : onKeep}>
+          <Button onClick={checkAgain}>Try again</Button>
+          <Button variant="outline" onClick={leave}>
             {started ? "Go back to the app" : "Keep my data"}
           </Button>
         </div>
@@ -124,13 +144,14 @@ export function DeleteAll({ onKeep }: { onKeep: () => void }) {
       <h1 className="text-xl font-semibold" tabIndex={-1} ref={focusOnMount}>
         Delete all your data?
       </h1>
+      {another && <p>Another tab started a trip in the meantime. The trips from before are deleted.</p>}
       <p>
         This deletes {plural(trips.length, "trip")}, your traveller details and your settings, here and on the server.
         It can't be undone.
       </p>
       {bookings.length > 0 && <BookingsLeft bookings={bookings} />}
       <div className="flex flex-wrap gap-2">
-        <Button onClick={onKeep}>Keep my data</Button>
+        <Button onClick={leave}>{started ? "Keep the rest" : "Keep my data"}</Button>
         <Button variant="outline" onClick={() => deleteAll(trips)}>
           Delete everything
         </Button>

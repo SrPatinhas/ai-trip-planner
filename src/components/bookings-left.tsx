@@ -8,7 +8,7 @@ export const BookingsLeft = ({ bookings }: { bookings: BookingItem[] }) => (
       you need.
     </p>
     <ul className="grid w-full gap-3">
-      {bookings.map(({ kind, title, status, reference, approvalId }) => (
+      {bookings.map(({ kind, title, status, reference, providerId, approvalId }) => (
         <li key={approvalId ?? kind} className="rounded-lg border bg-secondary p-3">
           <strong>{title}</strong>
           <p>
@@ -16,6 +16,7 @@ export const BookingsLeft = ({ bookings }: { bookings: BookingItem[] }) => (
               ? `Confirmation code: ${reference}`
               : "Not confirmed. It may be booked, so check it in the provider's dashboard."}
           </p>
+          {status !== "booked" && providerId && <p className="wrap-anywhere">The provider calls it {providerId}.</p>}
         </li>
       ))}
     </ul>
