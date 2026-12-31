@@ -112,6 +112,17 @@ it("understands the country as the answer", () => {
   expect(chosenCity("let us go to Italy", florence)).toBe("Florence, Italy");
 });
 
+it("is not chosen by a question, a refusal or another city", () => {
+  const florence = ["Florence, United States", "Florence, Italy"];
+  for (const answer of ["Is Italy warm?", "not Italy", "to Rome, Italy", "from Milan, Italy", "Italy?"]) expect(chosenCity(answer, florence)).toBeNull();
+  for (const answer of ["Italy", "Yes, the one in Italy please.", "I meant Florence, Italy", "It's Italy"]) expect(chosenCity(answer, florence)).toBe("Florence, Italy");
+});
+
+it("does not take a similar name for the place when there are others", () => {
+  expect(codeOf("Grenada", [airport("St. George's", "GD", "GND", "Maurice Bishop International Airport"), airport("Granada", "ES", "GRX")])).toEqual(["Granada, Spain"]);
+  expect(codeOf("Sevilla", [airport("Seville", "ES", "SVQ")])).toBe("SVQ");
+});
+
 describe("a trip to a name that several countries have", () => {
   afterEach(() => vi.unstubAllGlobals());
 
@@ -156,6 +167,14 @@ describe("a trip to a name that several countries have", () => {
     await runInDurableObject(agent, (instance: TripAgent) => void Object.assign(instance, { assistant: { read } }));
     await agent.sendMessage("Actually let's go to Rome, Italy instead");
     expect((await state()).details.destination).toBe("Rome, Italy");
+  });
+
+  it("does not take the country for the other end of the trip", async () => {
+    const { agent, state } = await start();
+    const read = async () => ({ changes: { origin: "Italy" }, pick: null, watch: null, answer: null });
+    await runInDurableObject(agent, (instance: TripAgent) => void Object.assign(instance, { assistant: { read } }));
+    await agent.sendMessage("the one in Italy");
+    expect((await state()).details).toMatchObject({ origin: "Lisbon", destination: "Florence, Italy" });
   });
 
   it("takes the country as the answer in the chat", async () => {

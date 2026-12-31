@@ -97,6 +97,8 @@ export function findCity(name: string, matches: CityMatch[]): FoundCity {
     const fits = open.filter(test);
     if (fits.length === 0) continue;
     const main = fits.find(({ isCity }) => isCity);
+    // Lisboa is Lisbon when nothing else was found. But Grenada and Granada are two places.
+    if (index === 1 && new Set(open.map((match) => match.country)).size > 1) return { status: "unsure", isShared: false, choices: choicesFrom(fits) };
     // "New York City" is New York, but nothing says where the "London" in "London Ontario" is.
     const isPartial = index === tests.length - 1 && !fits.some(({ city }) => names.some((one) => simple(`${city} city`) === one));
     if (unverifiedQualifier || isPartial) {
@@ -131,7 +133,10 @@ export function isChoiceCountry(value: string, choice: string): boolean {
   return name === land || countryAliases(land).includes(name);
 }
 
-/** The one choice that an answer names, such as "Italy" or "the one in the UK". */
+/** Words that can stand around an answer without changing it. */
+const FILLERS = new Set("a an and actually city definitely for go going i id im in is it its let like lets mean meant of ok okay one please sorry thanks that the to us want would yes".split(" "));
+
+/** The one choice that an answer names, such as "Italy" or "the one in the UK". Anything more, as in "Is Italy warm?", is no answer. */
 export function chosenCity(answer: string, choices: string[]): string | null {
   const said = ` ${simple(answer)} `;
   const isSaid = (name: string) => said.includes(` ${name} `);
@@ -141,5 +146,9 @@ export function chosenCity(answer: string, choices: string[]): string | null {
     const land = choiceCountry(choice);
     return isSaid(land) || countryAliases(land).some((alias) => alias === "us" ? saysUS : isSaid(alias));
   });
-  return named.length === 1 ? named[0]! : null;
+  const [choice] = named;
+  if (!choice || named.length > 1 || answer.includes("?")) return null;
+  const land = choiceCountry(choice);
+  const expected = new Set([...FILLERS, ...[cityOf(choice), land, ...countryAliases(land)].flatMap((name) => simple(name).split(" "))]);
+  return simple(answer).split(" ").every((word) => expected.has(word)) ? choice : null;
 }

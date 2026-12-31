@@ -416,7 +416,8 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       ) {
         const other = open.field === "origin" ? "destination" : "origin";
         // The answer alone names no other end of the trip.
-        if (checked.changes[other] && meant.endsWith(`, ${checked.changes[other]}`)) delete checked.changes[other];
+        const said = checked.changes[other];
+        if (typeof said === "string" && isChoiceCountry(said, meant)) delete checked.changes[other];
         checked.changes[open.field] = meant;
       }
       const before = this.state;
