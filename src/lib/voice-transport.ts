@@ -35,8 +35,9 @@ export class SpeechTransport implements VoiceTransport {
   private inner: VoiceTransport | null = null;
   private sound = true;
   private serverStatus = "idle";
-  /** From an interrupt or the end of a call until the server confirms it. Speech that arrives in between was stopped. */
-  private dropping = false;
+  private interrupted = false;
+  /** Drop speech after hanging up until the server confirms the call ended. */
+  private endingCall = false;
   private playing = false;
   /** What is planned to play, on the page's clock in seconds. The client plays each part right after the one before. */
   private parts: { start: number; levels: number[] }[] = [];
@@ -89,8 +90,8 @@ export class SpeechTransport implements VoiceTransport {
   sendJSON(data: Record<string, unknown>): void {
     // The client stops the speech itself when the user talks over it or hangs up.
     if (data.type === "interrupt" || data.type === "end_call") this.forget();
-    // An answer can also start just after hanging up.
-    if (data.type === "end_call" || (data.type === "interrupt" && this.serverStatus === "speaking")) this.dropping = true;
+    if (data.type === "end_call") this.endingCall = true;
+    if (data.type === "interrupt" && this.serverStatus === "speaking") this.interrupted = true;
     this.inner?.sendJSON(data);
   }
 
@@ -122,7 +123,7 @@ export class SpeechTransport implements VoiceTransport {
     if (typeof data === "string") {
       this.read(data);
       this.onmessage?.(data);
-    } else if (this.sound && !this.dropping) {
+    } else if (this.sound && !this.interrupted && !this.endingCall) {
       this.pass(data);
     }
   }
@@ -148,7 +149,8 @@ export class SpeechTransport implements VoiceTransport {
 
   private reset(): void {
     this.serverStatus = "idle";
-    this.dropping = false;
+    this.interrupted = false;
+    this.endingCall = false;
   }
 
   /** The messages after which the client stops playing. */
@@ -161,7 +163,8 @@ export class SpeechTransport implements VoiceTransport {
     }
     if (message.type === "status") {
       this.serverStatus = message.status ?? "idle";
-      if (this.serverStatus !== "speaking") this.dropping = false;
+      if (this.serverStatus !== "speaking") this.interrupted = false;
+      if (message.status === "idle") this.endingCall = false;
     }
     const stops =
       message.type === "playback_interrupt" ||

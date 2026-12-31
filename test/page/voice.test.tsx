@@ -254,15 +254,18 @@ describe("SpeechTransport", () => {
     }
   });
 
-  it("drops speech that arrives after hanging up, until the next call", async () => {
+  it("drops speech after hanging up even if another answer starts before idle", async () => {
     const { transport, heard, receive } = connect();
     const parts = () => heard.mock.calls.filter(([data]) => data instanceof ArrayBuffer).length;
     await receive({ type: "status", status: "speaking" });
     transport.sendJSON({ type: "end_call" });
     await receive(speech);
     expect(parts()).toBe(0);
+    await receive({ type: "status", status: "thinking" });
+    await receive({ type: "status", status: "speaking" });
+    await receive(speech);
+    expect(parts()).toBe(0);
     await receive({ type: "status", status: "idle" });
-    await receive({ type: "status", status: "listening" });
     await receive({ type: "status", status: "speaking" });
     await receive(speech);
     expect(parts()).toBe(1);
