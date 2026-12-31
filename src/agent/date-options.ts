@@ -1,4 +1,4 @@
-import { fullPrice, type StayOffer } from "../domain/stays";
+import { allPrices, fullPrice, type StayOffer } from "../domain/stays";
 import type { FlightOffer } from "../domain/flights";
 import { formatDateRange, formatMoney } from "../domain/format";
 import { heldItems } from "../domain/booking";
@@ -114,7 +114,7 @@ export function costsOf(option: Priced, now = Date.now()): Costs {
   return {
     flight,
     stays,
-    totals: flight && stays ? addUp([flight.price, ...stays.flatMap(({ price, payAtStay }) => (payAtStay ? [price, payAtStay] : [price]))]) : null,
+    totals: flight && stays ? addUp([flight.price, ...stays.flatMap(allPrices)]) : null,
     chosen: Boolean(ownFlight) && all.every((choice) => selected(choice)),
     expired: flight !== null && Date.parse(flight.expiresAt) <= now,
   };

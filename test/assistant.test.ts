@@ -281,6 +281,15 @@ describe("requests about other dates", () => {
     }
   });
 
+  it("reads places with small words in their name, and what else the message asks", async () => {
+    expect((await read("Add Rio de Janeiro for 1 night")).stops).toEqual([{ action: "set", destination: "Rio de Janeiro", nights: 1 }]);
+    expect(await read("Move the trip one week later, then 1 night in Florence")).toMatchObject({
+      dates: { action: "shift", days: 7 },
+      stops: [{ destination: "Florence", nights: 1 }],
+    });
+    expect(await read("Add Florence for 1 night; show all flights")).toMatchObject({ view: { list: "flights", all: true }, stops: [{ destination: "Florence" }] });
+  });
+
   it("does not take a wish for a route", async () => {
     expect((await read("I want to return later.")).changes).toEqual({});
     expect((await read("I want to return two days later.")).changes).toEqual({});

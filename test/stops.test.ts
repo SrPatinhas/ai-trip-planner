@@ -151,6 +151,60 @@ describe("a trip with several places", () => {
     });
   });
 
+  it("keeps the route apart from the other places", async () => {
+    const { agent, state, add } = await start();
+    await add("Florence", 2);
+    for (const field of ["destination", "origin"]) {
+      const { problems, refused } = await agent.updateDetails({ [field]: "Florence, Italy" });
+      expect(problems.join()).toMatch(/Florence is already one of the other places/);
+      expect(refused).toEqual([field]);
+    }
+    expect((await state()).details).toMatchObject({ origin: "Lisbon", destination: "Rome" });
+    expect(await add("Florence", 1)).toBeNull();
+    // The start stays Lisbon, so Lisbon can't become the destination either.
+    expect(await add("Paris", 1)).toBeNull();
+    await agent.updateDetails({ origin: "Paris", destination: "Lisbon" });
+    expect((await state()).details.origin).not.toBe((await state()).details.destination);
+  });
+
+  it("keeps the route when rejecting one endpoint would leave both the same", async () => {
+    const { agent, state, add } = await start();
+    expect(await add("Paris", 1)).toBeNull();
+    const { problems, refused } = await agent.updateDetails({ origin: "Paris", destination: "lisbon" });
+    expect(problems.join()).toMatch(/Paris is already one of the other places/);
+    expect(problems.join()).toMatch(/start and the destination can't be the same/);
+    expect(refused).toEqual(["origin", "destination"]);
+    expect((await state()).details).toMatchObject({ origin: "Lisbon", destination: "Rome" });
+  });
+
+  it("keeps a valid new origin when the destination was empty and the proposed one is a stop", async () => {
+    const { agent, state, add } = await start();
+    expect(await add("Paris", 1)).toBeNull();
+    await agent.updateDetails({ origin: "Rome" });
+    expect((await state()).details).toMatchObject({ origin: "Rome", destination: null });
+
+    const { problems, refused } = await agent.updateDetails({ origin: "Porto", destination: "Paris" });
+    expect(problems.join()).toMatch(/Paris is already one of the other places/);
+    expect(refused).toEqual(["destination"]);
+    expect((await state()).details).toMatchObject({ origin: "Porto", destination: null });
+  });
+
+  it("searches again for the first place without a stay, and leaves a later list alone", async () => {
+    const { agent, state, add, flight } = await start();
+    await add("Florence", 2);
+    await flight();
+    const key = stayKey((await state()).stops[0]!);
+    await runInDurableObject(agent, (instance: TripAgent) => {
+      const { stays, moreStays } = instance.state;
+      const failed = { ...stays, status: "failed" as const, options: [], problem: "No answer" };
+      instance.setState({ ...instance.state, stays: failed, moreStays: { ...moreStays, [key]: { ...stays, searchId: "later" } } });
+    });
+    await agent.searchAgain("stays");
+    const after = await state();
+    expect(after.stays.status).toBe("ready");
+    expect(stayOf(after, key).searchId).toBe("later");
+  });
+
   it("adds the country to a stop, and looks there again", async () => {
     const { state, add, flight, stay } = await start();
     await add("Florence", 2);

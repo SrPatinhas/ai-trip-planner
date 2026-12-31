@@ -38,11 +38,11 @@ export class DemoAssistant implements Assistant {
 
     const { stops, rest } = readStops(text, context);
     if (stops.length > 0) {
-      const { changes: others } = await this.read(rest, context);
+      const { changes: others, dates, view } = await this.read(rest, context);
       // What is left of the sentence is no answer to the last question.
       const asked = context.asked;
       if (asked && others[asked] === rest.trim()) delete others[asked];
-      return { ...onlyChanges(others), stops };
+      return { ...onlyChanges(others), stops, ...(dates && { dates }), ...(view && { view }) };
     }
 
     const other = readDates(text, context);
@@ -155,8 +155,8 @@ function readDates(text: string, { today, details }: ReadingContext): DateReques
 }
 
 const COUNT = "(\\d+|an?|one|two|three|four|five|six|seven|eight|nine)";
-/** A name starts with a capital letter, so "add breakfast" is no place. */
-const NAME = "(\\p{Lu}[\\p{L}'-]*(?: \\p{Lu}[\\p{L}'-]*)*)";
+/** A name starts with a capital letter, so "add breakfast" is no place. Small words can join two, as in "Rio de Janeiro". */
+const NAME = "(\\p{Lu}[\\p{L}'-]*(?:(?: (?:de|di|da|do|dos|del|della|la|las|le|les|los|el|of|the|am|sur|upon)){0,2} \\p{Lu}[\\p{L}'-]*)*)";
 const NIGHTS_IN = new RegExp(`,?(?: ?(?:[Aa]nd|[Tt]hen|[Aa]lso))* ?\\b${COUNT} nights? in ${NAME}`, "gu");
 const ADD = new RegExp(`^(?:[Pp]lease )?(?:[Aa]dd|[Aa]lso (?:visit|stay in)) ${NAME}(?: for ${COUNT} nights?)?`, "u");
 const REMOVE = new RegExp(`^(?:[Pp]lease )?(?:[Rr]emove|[Dd]rop|[Ss]kip) ${NAME}`, "u");

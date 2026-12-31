@@ -603,8 +603,8 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     if (!["flights", "transport", "stays"].includes(part)) throw new Error("Unknown search");
     if (stay !== undefined && !stayKeys(this.state).includes(stay)) throw new Error("Unknown stay");
     return this.work(async () => {
-      const failed = stayKeys(this.state).find((key) => stayOf(this.state, key).status === "failed");
-      const key = stay ?? openStay(this.state) ?? failed ?? FIRST_STAY;
+      // Without a name, it is the one that the chat asks about next.
+      const key = stay ?? stayKeys(this.state).find((candidate) => !selected(stayOf(this.state, candidate))) ?? FIRST_STAY;
       const locked = part === "transport" ? null : this.lockedReason(part === "stays" ? key : "flight");
       if (locked) return this.refuse(locked);
       this.reset(part, key);
@@ -1360,7 +1360,20 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     const before = this.state.details;
     // The dates of a booked trip stay, also once the trip has started.
     const booked = this.datesLocked();
-    const { details, problems } = mergeDetails(before, changes, this.tripToday(), booked !== null);
+    // Checked first, so that what is left still gets the check for the same start and destination.
+    const allowed = { ...changes };
+    const taken: string[] = [];
+    for (const field of ["origin", "destination"] as const) {
+      const place = changes[field];
+      const stop = typeof place === "string" && this.state.stops.find(({ destination }) => samePlace(destination, place.trim()));
+      if (!stop) continue;
+      delete allowed[field];
+      taken.push(`${stop.destination} is already one of the other places in your trip. Remove it there first.`);
+    }
+    const { details, problems } = mergeDetails(before, allowed, this.tripToday(), booked !== null);
+    problems.push(...taken);
+    // What was left out can make both ends the same. Then the route stays as it was.
+    if (taken.length > 0 && before.destination && !details.destination) Object.assign(details, { origin: before.origin, destination: before.destination });
     const same = this.state.alternatives.find(
       ({ departOn, returnOn }) => departOn === details.departOn && returnOn === details.returnOn,
     );

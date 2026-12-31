@@ -53,6 +53,16 @@ describe("the place that a name means", () => {
     expect(codeOf("Heathrow", [airport("London", "GB", "LHR", "Heathrow Airport")])).toBe("LHR");
   });
 
+  it("uses the named airport and asks about an unrecognised region even when the city has a code", () => {
+    const london = [city("London", "GB", "LON"), airport("London", "GB", "LHR", "Heathrow Airport"), airport("London", "CA", "YXU")];
+    expect(codeOf("London Heathrow", london)).toBe("LHR");
+    expect(findCity("London Ontario", london)).toEqual({
+      status: "unsure",
+      isShared: false,
+      choices: ["London, United Kingdom", "London, Canada"],
+    });
+  });
+
   it("is never just the most similar one", () => {
     expect(findCity("Siena", [airport("Staunton", "US", "SHD", "Shenandoah Valley Regional Airport"), airport("Johor Bahru", "MY", "JHB", "Senai International Airport")])).toEqual({ status: "none" });
     expect(findCity("Bali", [airport("Edremit", "TR", "EDO", "Balıkesir Koca Seyit Airport"), airport("Balikpapan", "ID", "BPN")])).toEqual({
@@ -96,6 +106,12 @@ it("keeps the airport codes when the city and country are shared", () => {
   expect(chosenCity("PWM please", choices)).toBe(choices[1]);
   expect(codeOf(choices[1]!, portlands)).toBe("PWM");
   expect(codeOf(choices[1]!, portlands.slice(0, 1))).toBeNull();
+});
+
+it("does not offer an ambiguous city label when only one of its airport codes matches", () => {
+  const portland = [airport("Portland", "US", "PWM"), airport("Portland", "US", "PDX")];
+  expect(findCity("PDX, Oregon", portland)).toEqual({ status: "none" });
+  expect(codeOf("PDX", portland)).toBe("PDX");
 });
 
 it("knows the countries by the names that people and providers use", () => {
@@ -144,7 +160,8 @@ describe("a trip to a name that several countries have", () => {
       if (url.pathname === "/places/suggestions") {
         const query = url.searchParams.get("query");
         const found = query === "Lisbon" ? [airport("Lisbon", "PT", "LIS")]
-          : query === "Rome, Italy" ? [airport("Rome", "IT", "FCO")]
+          : (query === "Rome" || query === "Rome, Italy") ? [airport("Rome", "IT", "FCO")]
+          : (query === "Milan" || query === "Milan, Italy") ? [airport("Milan", "IT", "MXP")]
           : destination === "Portland" && query !== "Portland" ? suggestions.filter(({ code }) => code === query)
           : suggestions;
         return Response.json({ data: found.map((one) => ({ iata_code: one.code, iata_country_code: one.country, name: one.name, city_name: one.city, type: "airport" })) });
@@ -172,12 +189,20 @@ describe("a trip to a name that several countries have", () => {
     expect(routes).toEqual(["FLR"]);
   });
 
-  it("keeps another city that the user names instead", async () => {
-    const { agent, state } = await start();
-    const read = async () => ({ changes: { destination: "Rome, Italy" }, pick: null, watch: null, answer: null });
+  it("keeps another destination named in a reply and searches for flights there", async () => {
+    const { agent, routes, state } = await start();
+    await agent.sendMessage("to Rome, Italy");
+    expect((await state()).details.destination).toBe("Rome");
+    expect(routes).toEqual(["FCO"]);
+  });
+
+  it.each(["Milan", "Milan, Italy"])("does not use the country of a new origin as the destination answer (%s)", async (origin) => {
+    const { agent, routes, state } = await start();
+    const read = async () => ({ changes: { origin }, pick: null, watch: null, answer: null });
     await runInDurableObject(agent, (instance: TripAgent) => void Object.assign(instance, { assistant: { read } }));
-    await agent.sendMessage("Actually let's go to Rome, Italy instead");
-    expect((await state()).details.destination).toBe("Rome, Italy");
+    await agent.sendMessage("from Milan, Italy");
+    expect((await state()).details).toMatchObject({ origin, destination: "Florence" });
+    expect(routes).toEqual([]);
   });
 
   it("does not take the country for the other end of the trip", async () => {

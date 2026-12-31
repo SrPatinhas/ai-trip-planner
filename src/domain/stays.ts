@@ -42,6 +42,9 @@ export type StayQuery = StayWishes &
  */
 const inEuros = (offer: StayOffer): number => fullPrice(offer).amount;
 
+/** What the user pays for it now and on arrival, each in its own currency. */
+export const allPrices = ({ price, payAtStay }: StayOffer): Money[] => (payAtStay ? [price, payAtStay] : [price]);
+
 /** What the stay costs in its own currency, with the fees on arrival when they can be added up. */
 export const fullPrice = ({ price, payAtStay }: StayOffer): Money =>
   payAtStay?.currency === price.currency ? addUp([price, payAtStay])[0]! : price;
