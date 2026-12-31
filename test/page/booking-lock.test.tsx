@@ -1,13 +1,14 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { itemsToBook } from "../../src/agent/booking-items";
 import { initialTripState, noChoice, type TripState } from "../../src/agent/state";
 import { lockOn } from "../../src/components/booking-lock";
 import { BookingPanel } from "../../src/components/booking-panel";
 import { DetailsForm } from "../../src/components/details-form";
 import { FlightOptions } from "../../src/components/flight-options";
 import { Stops } from "../../src/components/stops";
-import { lockedFields } from "../../src/domain/booking";
+import { heldItems, lockedFields } from "../../src/domain/booking";
 import { saveParty } from "../../src/lib/party";
 
 type Items = NonNullable<TripState["booking"]>["items"];
@@ -26,7 +27,7 @@ const trip = {
   stays: found([stay], "s"),
 } as unknown as TripState;
 const flightItem = { key: "flight", kind: "flight", offerId: "A", title: "LIS to FCO and back, Air A", price: money(100), status: "booked", approvalId: "approve-1", reference: "CODE1", terms: "No refunds" };
-const stayItem = { key: "stay", kind: "stay", offerId: "s", title: "Casa", price: money(200), status: "booked", approvalId: "approve-2", reference: "CODE2" };
+const stayItem = { ...itemsToBook(trip).find(({ key }) => key === "stay")!, status: "booked", approvalId: "approve-2", reference: "CODE2" };
 const withItems = (...items: object[]): TripState => ({ ...trip, booking: { id: "b", running: false, items: items as Items } });
 const nothing = async () => null;
 const panel = { saved: true, online: true, onStart: nothing, onApprove: nothing, onDecline: nothing, onNotBooked: nothing, onCancel: nothing };
@@ -51,13 +52,23 @@ describe("the review before a booking", () => {
   });
 
   it("shows what is left after one item failed, and a new choice in its place", () => {
-    const failed = { ...stayItem, status: "failed", problem: "It was sold out." };
+    const failed = { ...itemsToBook(trip).find(({ key }) => key === "stay"), status: "failed", problem: "It was sold out." };
     const { rerender } = render(<BookingPanel trip={withItems(flightItem, failed)} {...panel} />);
     expect(names()).toEqual(["LIS to FCO and back, Air A: Booked (test)", "Casa: Not booked"]);
     expect(screen.getByText("1 of 2 booked")).toBeTruthy();
     expect(screen.getByText("Left to book").nextSibling!.textContent).toContain("€200.00");
     rerender(<BookingPanel trip={{ ...withItems(flightItem, failed), stays: found([{ ...stay, id: "t", name: "Villa" }], "t") as unknown as TripState["stays"] }} {...panel} />);
     expect(names()).toEqual(["LIS to FCO and back, Air A: Booked (test)", "Villa: Selected"]);
+  });
+
+  it("shows a fresh review when a search reuses an offer ID and price for other dates", () => {
+    const last = itemsToBook(trip).find(({ key }) => key === "stay")!;
+    const state = withItems(flightItem, { ...last, status: "failed" });
+    const { rerender } = render(<BookingPanel trip={state} {...panel} />);
+    expect(names()).toContain("Casa: Not booked");
+    rerender(<BookingPanel trip={{ ...state, stays: { ...state.stays, inputs: JSON.stringify(["", "2027-06-01", "2027-06-06"]) } }} {...panel} />);
+    const item = screen.getByRole("listitem", { name: "Casa: Selected" });
+    expect(item.textContent).toContain("5 nights");
   });
 
   it("starts nothing with a flight whose price has expired", async () => {
@@ -77,7 +88,7 @@ describe("a booked item", () => {
     const item = within(screen.getByRole("listitem", { name: /Air A/ }));
     await userEvent.click(item.getByRole("button", { name: "Cancel this booking" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Cancel the flight?" });
-    for (const text of ["CODE1", "No refunds", "may keep part of the price", "Nothing else is cancelled: the stay stays as booked", "land on the same day"]) expect(dialog.textContent).toContain(text);
+    for (const text of ["CODE1", "No refunds", "may keep part of the price", "The stay stays as booked", "land on the same day"]) expect(dialog.textContent).toContain(text);
     await waitFor(() => expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Keep it" })));
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
@@ -103,6 +114,28 @@ describe("a booked item", () => {
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("listitem", { name: "Casa: Cancelled" })));
   });
 
+  it("keeps the flight list focused when cancelling resets it before the reply", async () => {
+    let settle = (_: null) => {};
+    const onCancel = () => new Promise<null>((resolve) => (settle = resolve));
+    const state = withItems(flightItem, { ...stayItem, status: "unknown" });
+    const list = (of: TripState) => <FlightOptions trip={of} waiting onSelect={nothing} onSearch={nothing} onView={nothing} lock={lockOn(of, "flight", true, onCancel)} />;
+    const { rerender } = render(list(state));
+    await userEvent.click(screen.getByRole("button", { name: "Search again" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toContain("The stay stays unconfirmed and unchanged");
+    expect(dialog.textContent).not.toContain("stay stays as booked");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Yes, cancel it" }));
+    const reset = { ...withItems({ ...flightItem, status: "cancelled" }), busy: true, flights: noChoice };
+    rerender(list(reset));
+    expect(screen.getByRole("alertdialog")).toBeTruthy();
+    settle(null);
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    const search = () => within(screen.getByRole("region", { name: "Flights" })).getByRole("button", { name: "Search" });
+    await waitFor(() => expect(document.activeElement).toBe(search()));
+    rerender(list({ ...reset, busy: false }));
+    expect(document.activeElement).toBe(search());
+  });
+
   it("can be compared with others, but is not replaced by a tap", async () => {
     const onSelect = vi.fn(nothing);
     const onSearch = vi.fn(nothing);
@@ -126,11 +159,20 @@ describe("a booked item", () => {
     expect(screen.getByText(/may be booked. Settle it/)).toBeTruthy();
   });
 
+  it("locks all stay wishes when the only stay is unconfirmed and directs the user to Booking", () => {
+    const state = withItems({ ...stayItem, status: "unknown" });
+    render(<DetailsForm details={state.details} disabled={false} locked={lockedFields(state)} held={heldItems(state.booking)} onSave={async () => null} />);
+    expect(screen.getByText(/Settle the unconfirmed result under Booking/)).toBeTruthy();
+    expect(screen.getByLabelText("Place to stay").hasAttribute("disabled")).toBe(true);
+    expect((screen.getByLabelText("Area") as HTMLInputElement).readOnly).toBe(true);
+    expect((screen.getByLabelText("Most per night (€)") as HTMLInputElement).readOnly).toBe(true);
+  });
+
   it("locks its place and the details that it was booked with", async () => {
     const stops = [{ id: "b1", destination: "Florence", area: "anywhere", nights: 1 }];
     const state = { ...withItems({ ...stayItem, key: "stay-b1", place: "Florence" }), stops };
     const onSave = vi.fn(async () => ({ problems: [], refused: [] }));
-    render(<><Stops trip={state} onStop={nothing} /><DetailsForm details={state.details} disabled={false} locked={lockedFields(state.booking)} onSave={onSave} /></>);
+    render(<><Stops trip={state} onStop={nothing} /><DetailsForm details={state.details} disabled={false} locked={lockedFields(state)} held={heldItems(state.booking)} onSave={onSave} /></>);
     expect(screen.getByText(/This stay is booked/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Remove Florence" })).toBeNull();
     await userEvent.type(screen.getByLabelText("To"), "Paris");

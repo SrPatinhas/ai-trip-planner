@@ -4,7 +4,7 @@ import type { BookResult } from "../domain/booking";
 import { type Money, samePrice } from "../domain/money";
 import type { Offer, Order, Quote } from "./booking";
 import { messageFor, ProviderError, UnclearPlaceError } from "./errors";
-import { type CityMatch, cityOf, findCity } from "../domain/cities";
+import { type CityMatch, choiceAirport, cityOf, findCity } from "../domain/cities";
 import type { FlightProvider } from "./flights";
 import { HttpError, httpsUrl, isRefusal, type RequestOptions, requestJson } from "./http";
 
@@ -206,9 +206,10 @@ export class DuffelFlights implements FlightProvider {
 
   /** The one place that this name means, or null when there is none. It fails with a question when it isn't clear. */
   private async locate(name: string, signal?: AbortSignal): Promise<CityMatch | null> {
-    let found = findCity(name, await this.suggest(name, signal));
+    const airport = choiceAirport(name);
+    let found = findCity(name, await this.suggest(airport ?? name, signal));
     // Duffel knows no "Birmingham, UK", but it knows Birmingham.
-    if (found.status !== "found" && name.includes(",")) {
+    if (!airport && found.status !== "found" && name.includes(",")) {
       const again = findCity(name, await this.suggest(cityOf(name), signal));
       if (again.status !== "none") found = again;
     }

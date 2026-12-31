@@ -68,6 +68,9 @@ export type FoundCity =
   | { status: "none" };
 
 const MAX_CHOICES = 3;
+const AIRPORT_CHOICE = /^(.+) \(([A-Z]{3})\), [^,]+$/;
+/** Airport code carried by a clarification label, such as "Portland (PWM), United States". */
+export const choiceAirport = (label: string): string | undefined => label.match(AIRPORT_CHOICE)?.[2];
 
 /**
  * Picks the place that a name means. The provider's first answer is often a
@@ -76,6 +79,11 @@ const MAX_CHOICES = 3;
  */
 export function findCity(name: string, matches: CityMatch[]): FoundCity {
   const inCountry = matches.filter(({ country }) => country && endsWithCountry(name, country) && simple(name) !== simple(countryName(country)));
+  const airport = name.match(AIRPORT_CHOICE);
+  if (airport) {
+    const match = inCountry.find(({ code, city }) => code === airport[2] && simple(city) === simple(airport[1]!));
+    return match ? { status: "found", match } : { status: "none" };
+  }
   const open = inCountry.length > 0 ? inCountry : matches;
   const wanted = simple(name);
   const names = [wanted, simple(cityOf(name))];
@@ -98,29 +106,36 @@ export function findCity(name: string, matches: CityMatch[]): FoundCity {
     if (fits.length === 0) continue;
     const main = fits.find(({ isCity }) => isCity);
     // Lisboa is Lisbon when nothing else was found. But Grenada and Granada are two places.
-    if (index === 1 && new Set(open.map((match) => match.country)).size > 1) return { status: "unsure", isShared: false, choices: choicesFrom(fits) };
+    if (index === 1 && new Set(open.map((match) => match.country)).size > 1) return clarify(fits, false);
     // "New York City" is New York, but nothing says where the "London" in "London Ontario" is.
     const isPartial = index === tests.length - 1 && !fits.some(({ city }) => names.some((one) => simple(`${city} city`) === one));
     if (unverifiedQualifier || isPartial) {
-      const choices = choicesFrom(fits.filter((match) => isOnlyOne(match, fits)));
-      return choices.length > 0 ? { status: "unsure", isShared: false, choices } : { status: "none" };
+      return clarify(fits.filter((match) => isOnlyOne(match, fits)), false);
     }
-    if (main || new Set(fits.map((match) => match.country)).size === 1) return { status: "found", match: main ?? fits[0]! };
-    return { status: "unsure", isShared: true, choices: choicesFrom(fits) };
+    if (main || (new Set(fits.map((match) => match.country)).size === 1 && fits.every((match) => isOnlyOne(match, fits)))) {
+      return { status: "found", match: main ?? fits[0]! };
+    }
+    return clarify(fits, true);
   }
   // Duffel answers "Crete" with Kalamazoo. Only names that start alike are worth a question.
-  const choices = choicesFrom(open.filter(({ city }) => simple(city).slice(0, 3) === wanted.slice(0, 3)));
-  return choices.length > 0 ? { status: "unsure", isShared: false, choices } : { status: "none" };
+  return clarify(open.filter(({ city }) => simple(city).slice(0, 3) === wanted.slice(0, 3)), false);
 }
 
 /** Oregon and Maine both have a Portland, and "Portland, United States" would not tell them apart. */
 const isOnlyOne = ({ city, country }: CityMatch, all: CityMatch[]): boolean => {
-  const same = all.filter((other) => other.city === city && other.country === country);
-  return same.length === 1 || same.some(({ isCity }) => isCity);
+  const same = all.filter((other) => simple(other.city) === simple(city) && other.country === country);
+  return new Set(same.map(({ code }) => code)).size === 1 || same.some(({ isCity }) => isCity);
 };
 
-const choicesFrom = (matches: CityMatch[]): string[] =>
-  [...new Set(matches.filter(({ country }) => country).map(({ city, country }) => withCountry(city, country!)))].slice(0, MAX_CHOICES);
+function clarify(matches: CityMatch[], isShared: boolean): FoundCity {
+  const labels = matches.flatMap((match) => {
+    const { city, country, code } = match;
+    if (!country) return [];
+    return [withCountry(isOnlyOne(match, matches) ? city : `${city} (${code})`, country)];
+  });
+  const choices = [...new Set(labels)].slice(0, MAX_CHOICES);
+  return choices.length > 0 ? { status: "unsure", isShared, choices } : { status: "none" };
+}
 
 const choiceCountry = (choice: string): string => simple(choice.slice(choice.lastIndexOf(",") + 1));
 const countryAliases = (land: string): string[] =>
@@ -143,6 +158,8 @@ export function chosenCity(answer: string, choices: string[]): string | null {
   // "Let us go" is not the United States.
   const saysUS = /\b(?:US|U\.S\.)(?![\p{L}\p{N}_])/u.test(answer);
   const named = choices.filter((choice) => {
+    const airport = choiceAirport(choice);
+    if (airport) return isSaid(simple(airport));
     const land = choiceCountry(choice);
     return isSaid(land) || countryAliases(land).some((alias) => alias === "us" ? saysUS : isSaid(alias));
   });

@@ -31,6 +31,15 @@ export function itemsToBook(trip: TripState): BookingItem[] {
     });
 }
 
+/** Whether the last attempt shows the same offer and terms as the current choice. */
+function sameReview(a: BookingItem, b: BookingItem): boolean {
+  return a.offerId === b.offerId && a.title === b.title &&
+    (a.place ?? null) === (b.place ?? null) && a.terms === b.terms &&
+    samePrice(a.price, b.price) &&
+    (a.payAtStay && b.payAtStay ? samePrice(a.payAtStay, b.payAtStay) : !a.payAtStay && !b.payAtStay) &&
+    a.facts?.length === b.facts?.length && (a.facts?.every((fact, index) => fact === b.facts?.[index]) ?? true);
+}
+
 /** One item for each part of the trip: what is booked or was tried, or else what is chosen now. */
 export function reviewItems(trip: TripState): { item: BookingItem; isDraft: boolean }[] {
   const items = trip.booking?.items ?? [];
@@ -42,7 +51,7 @@ export function reviewItems(trip: TripState): { item: BookingItem; isDraft: bool
     const old = items.find((item) => itemKey(item) === key);
     const draft = drafts.find((item) => itemKey(item) === key);
     // The result of the last try stays on screen until something else is chosen.
-    if (!draft || (old && old.offerId === draft.offerId && samePrice(old.price, draft.price))) return old ? [tried(old)] : [];
+    if (!draft || (old && sameReview(old, draft))) return old ? [tried(old)] : [];
     return [{ item: draft, isDraft: true }];
   });
   // A place that has left the trip can still have a booking to look at.

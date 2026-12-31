@@ -205,7 +205,14 @@ export class LiteApiStays implements StayProvider {
     if (near && !destination.includes(",")) {
       // A stop is mostly in the country of the first destination, but Vienna and Bratislava are not.
       const inside = await ask(withCountry(name, near));
-      place = inside.find((found) => isIn(found, destination, stayArea !== ANYWHERE, near));
+      const local = inside.filter(({ formattedAddress }) => endsWithCountry(formattedAddress ?? "", near));
+      const city = plain(destination);
+      if (stayArea === ANYWHERE) {
+        place = local.find(({ displayName }) => plain(displayName ?? "") === city);
+      } else {
+        const inCity = local.filter(({ formattedAddress }) => addressHasCity(formattedAddress ?? "", city));
+        place = inCity.find(({ displayName }) => plain(displayName ?? "") === plain(stayArea)) ?? inCity[0];
+      }
       place ??= (await ask(name))[0];
     } else {
       // "Rome" alone finds the one in Georgia, USA.
@@ -263,10 +270,9 @@ function readBookingError(error: unknown): BookResult {
 
 const plain = (text: string): string => text.normalize("NFD").replace(/\p{M}/gu, "").trim().toLowerCase();
 
-/** Whether the search found this name in this country, and not something that only resembles it. */
-const isIn = ({ displayName, formattedAddress }: FoundPlace, city: string, isArea: boolean, country: string): boolean =>
-  // "Near the Duomo" is no name to compare, but its address has the city.
-  (isArea ? plain(formattedAddress ?? "").includes(plain(city)) : plain(displayName ?? "") === plain(city)) && endsWithCountry(formattedAddress ?? "", country);
+/** Match a city component, allowing for a numeric postal code before or after it. */
+const addressHasCity = (address: string, city: string): boolean =>
+  address.split(",").some((part) => plain(part).replace(/^\d[\d-]*\s+|\s+\d[\d-]*$/g, "") === city);
 
 /** Two adults to a room, so five travellers get three rooms. */
 function rooms(travellers: number): { adults: number }[] {

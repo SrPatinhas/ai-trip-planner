@@ -49,12 +49,21 @@ export const lockSaid = ({ item }: BookingLock): string => {
 
 function effects({ item, others }: BookingLock): string[] {
   const isFlight = item.kind === "flight";
-  const kept = new Intl.ListFormat("en").format(others.map((other) => `the ${itemName(other)}`));
+  const unchanged = (status: BookingItem["status"], description: string) => {
+    const items = others.filter((other) => other.status === status);
+    const names = new Intl.ListFormat("en").format(items.map((other) => `the ${itemName(other)}`));
+    return items.length > 0 ? [`${names[0]!.toUpperCase()}${names.slice(1)} ${items.length === 1 ? "stays" : "stay"} ${description}.`] : [];
+  };
+  const firstStay = others.find((other) => itemKey(other) === FIRST_STAY);
   return [
     "The provider may keep part of the price, or all of it.",
     isFlight ? "The flights that were found go too. You search again and choose a new one." : "You can then choose another place to stay from the list.",
-    ...(kept ? [`Nothing else is cancelled: ${kept} ${others.length > 1 ? "stay" : "stays"} as booked.`] : []),
-    ...(isFlight && others.some((other) => itemKey(other) === FIRST_STAY) ? ["A new flight has to land on the same day, because that stay is booked from then."] : []),
+    ...unchanged("booked", "as booked"),
+    ...unchanged("unknown", "unconfirmed and unchanged"),
+    ...unchanged("booking", "unchanged while the booking is in progress"),
+    ...(isFlight && firstStay ? [firstStay.status === "booked"
+      ? "A new flight has to land on the same day, because that stay is booked from then."
+      : "While the first stay is locked, a new flight has to land on the same day."] : []),
     "A new booking needs your approval again, and its price can differ.",
   ];
 }

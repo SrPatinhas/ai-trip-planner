@@ -75,7 +75,7 @@ export function OptionList<Option extends { id: string }>({
   }
 
   // A search normally starts by itself. This is for one that a restart of the agent cut off.
-  if (choice.status === "idle" && (disabled || !waiting)) return null;
+  if (choice.status === "idle" && !waiting && !isAsking) return null;
 
   return (
     <Section title={title} note={<SourceNote>{note}</SourceNote>} ref={section} tabIndex={-1}>

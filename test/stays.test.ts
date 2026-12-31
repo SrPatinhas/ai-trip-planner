@@ -118,7 +118,11 @@ describe("LiteApiStays", () => {
       // What the real service answers: things that only resemble it.
       "Bratislava, Austria": [{ placeId: "embassy", displayName: "Austrian Embassy", formattedAddress: "Old Town, Slovakia" }, { placeId: "outlet", displayName: "Outlet Bratislava", formattedAddress: "Parndorf, Austria" }],
       Bratislava: [{ placeId: "bratislava", displayName: "Bratislava", formattedAddress: "Slovakia" }],
-      "Santa Croce, Florence, Italy": [{ placeId: "croce", displayName: "Santa Croce", formattedAddress: "Florence, Metropolitan City of Florence, Italy" }],
+      "Downtown, Rome, United States": [
+        { placeId: "wrong-rome", displayName: "Downtown", formattedAddress: "Romeoville, United States" },
+        { placeId: "right-rome", displayName: "Downtown", formattedAddress: "12345 Rome, United States" },
+      ],
+      "Santa Croce, Florence, Italy": [{ placeId: "duomo", displayName: "Piazza del Duomo", formattedAddress: "Florence, Italy" }, { placeId: "croce", displayName: "Santa Croce", formattedAddress: "Florence, Metropolitan City of Florence, Italy" }],
       "near the Duomo, Florence, Italy": [{ placeId: "venice", displayName: "Duomo", formattedAddress: "Venice, Italy" }, { placeId: "duomo", displayName: "Piazza del Duomo", formattedAddress: "Piazza del Duomo, Florence, Italy" }],
       "Cambridge, United Kingdom": [{ placeId: "cambridge", displayName: "Cambridge", formattedAddress: "UK" }],
     };
@@ -141,9 +145,10 @@ describe("LiteApiStays", () => {
     await find("Florence", "IT", "Santa Croce");
     await find("Florence", "IT", "near the Duomo");
     await find("Cambridge", "GB");
+    await find("Rome", "US", "Downtown");
     // A hotel abroad is no mistake here, and its country is passed on for the screen.
     expect(await find("Bratislava", "AT")).toMatchObject([{ country: "SK" }]);
-    expect(searched).toEqual(["siena", "valencia", "croce", "duomo", "cambridge", "bratislava"]);
+    expect(searched).toEqual(["siena", "valencia", "croce", "duomo", "cambridge", "right-rome", "bratislava"]);
     expect(asked.slice(-2)).toEqual(["Bratislava, Austria", "Bratislava"]);
   });
 

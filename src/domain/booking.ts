@@ -1,4 +1,5 @@
 import type { Money } from "./money";
+import { FIRST_STAY, stayKeys, type Stop } from "./stops";
 import type { DetailField } from "./trip";
 
 export const ITEM_KINDS = ["flight", "stay"] as const;
@@ -90,7 +91,17 @@ const BOOKED_WITH: Record<ItemKind, readonly DetailField[]> = {
   flight: ["origin", "destination", "departOn", "returnOn", "travellers"],
   stay: ["destination", "departOn", "returnOn", "travellers"],
 };
-export const lockedFields = (booking: Booking | null): DetailField[] => [...new Set(heldItems(booking).flatMap(({ kind }) => BOOKED_WITH[kind]))];
+export function lockedFields({ booking, stops }: { booking: Booking | null; stops: Stop[] }): DetailField[] {
+  const items = heldItems(booking);
+  const fields = new Set(items.flatMap(({ kind }) => BOOKED_WITH[kind]));
+  const keys = new Set(items.map(itemKey));
+  if (keys.has(FIRST_STAY)) fields.add("stayArea");
+  if (stayKeys({ stops }).every((key) => keys.has(key))) {
+    fields.add("stayType");
+    fields.add("nightlyBudget");
+  }
+  return [...fields];
+}
 
 /** An item that the provider neither confirmed nor refused. Nothing else is booked until that is settled. */
 export const unconfirmed = (booking: Booking | null): BookingItem | null =>

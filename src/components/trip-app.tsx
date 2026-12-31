@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 import { initialTripState, placeOf, selected, stayOf, TRIP_DELETED, type TripState } from "../agent/state";
 import { stayKeys } from "../domain/stops";
 import type { SavedDetails, TripAgent } from "../agent/trip-agent";
-import { APPROVAL_ENDED, CLEAR_PROBLEMS, lockedFields, TRIP_NOT_SAVED, unresolved } from "../domain/booking";
+import { APPROVAL_ENDED, CLEAR_PROBLEMS, heldItems, lockedFields, TRIP_NOT_SAVED, unresolved } from "../domain/booking";
 import { PARTY_PROBLEMS } from "../domain/travellers";
 import { type DetailChanges, emptyDetails, hasStayWishes, missingForFlights } from "../domain/trip";
 import { type Conversation, type ConversationSummary, forgetTrip, keepTrip } from "../lib/browser-id";
@@ -339,7 +339,8 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
                 <DetailsForm
                   details={trip.details}
                   disabled={trip.busy}
-                  locked={lockedFields(trip.booking)}
+                  locked={lockedFields(trip)}
+                  held={heldItems(trip.booking)}
                   onSave={saveDetails}
                 />
                 <TransportLinks transport={trip.transport} />

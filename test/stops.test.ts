@@ -444,8 +444,8 @@ describe("booking several stays", () => {
     const after = await state();
     expect([after.stops, after.stays, after.details]).toEqual([before.stops, before.stays, before.details]);
     // The page locks these fields, and the planner refuses each of them by itself.
-    expect(lockedFields(before.booking).sort()).toEqual(["departOn", "destination", "origin", "returnOn", "travellers"]);
-    for (const change of [{ origin: "Porto" }, { destination: "Paris" }, { departOn: day(1) }, { returnOn: day(5) }, { travellers: 2 }]) {
+    expect(lockedFields(before).sort()).toEqual(["departOn", "destination", "origin", "returnOn", "stayArea", "travellers"]);
+    for (const change of [{ origin: "Porto" }, { destination: "Paris" }, { departOn: day(1) }, { returnOn: day(5) }, { travellers: 2 }, { stayArea: "Trastevere" }]) {
       expect((await agent.updateDetails(change)).refused).toEqual(Object.keys(change));
     }
     // The place without a booking can still get another area.

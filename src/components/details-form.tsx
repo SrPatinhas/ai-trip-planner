@@ -1,5 +1,6 @@
 import { type FormEvent, useState } from "react";
 import type { SavedDetails } from "../agent/trip-agent";
+import type { BookingItem } from "../domain/booking";
 import {
   type DetailChanges,
   type DetailField,
@@ -18,6 +19,7 @@ interface DetailsFormProps {
   disabled: boolean;
   /** What a booking was made with. These can be read, but not changed. */
   locked?: DetailField[];
+  held: BookingItem[];
   /** Resolves to null when the changes could not be sent. */
   onSave: (changes: DetailChanges) => Promise<SavedDetails | null>;
 }
@@ -32,7 +34,7 @@ function read(name: DetailField, text: string): unknown {
   return NUMBERS.includes(name) ? Number(value) : value;
 }
 
-export function DetailsForm({ details, disabled, locked = [], onSave }: DetailsFormProps) {
+export function DetailsForm({ details, disabled, locked = [], held, onSave }: DetailsFormProps) {
   /** Only what the user typed and has not saved. Every other field shows the trip as it is. */
   const [edits, setEdits] = useState<Partial<Record<DetailField, string>>>({});
 
@@ -42,7 +44,6 @@ export function DetailsForm({ details, disabled, locked = [], onSave }: DetailsF
   const field = (name: DetailField) => ({
     name,
     "aria-invalid": refused.includes(name) || undefined,
-    readOnly: locked.includes(name) || undefined,
     value: (locked.includes(name) ? undefined : edits[name]) ?? String(details[name] ?? ""),
     onChange: ({ target }: { target: { value: string } }) =>
       setEdits((current) => ({ ...current, [name]: target.value })),
@@ -73,23 +74,29 @@ export function DetailsForm({ details, disabled, locked = [], onSave }: DetailsF
   return (
     <Section title="Trip details">
       {locked.length > 0 && (
-        <LockNote>Part of the trip is booked, so the route, dates and travellers that it was booked with can't change. Cancel the booking first to change them.</LockNote>
+        <LockNote>
+          {held.some(({ status }) => status === "unknown")
+            ? "Some details are locked. Settle the unconfirmed result under Booking before changing them."
+            : held.some(({ status }) => status === "booking")
+              ? "Some details are locked while a booking is in progress."
+              : "Some details are locked by a confirmed booking. Cancel the booking first to change them."}
+        </LockNote>
       )}
       <form className={FIELDS} onSubmit={submit}>
         <Field label="From">
-          <Input {...field("origin")} maxLength={80} />
+          <Input {...field("origin")} readOnly={locked.includes("origin")} maxLength={80} />
         </Field>
         <Field label="To">
-          <Input {...field("destination")} maxLength={80} />
+          <Input {...field("destination")} readOnly={locked.includes("destination")} maxLength={80} />
         </Field>
         <Field label="Leave">
-          <Input {...field("departOn")} type="date" />
+          <Input {...field("departOn")} readOnly={locked.includes("departOn")} type="date" />
         </Field>
         <Field label="Return">
-          <Input {...field("returnOn")} type="date" />
+          <Input {...field("returnOn")} readOnly={locked.includes("returnOn")} type="date" />
         </Field>
         <Field label="Travellers (18 or older)">
-          <Input {...field("travellers")} type="number" min={1} max={MAX_TRAVELLERS} />
+          <Input {...field("travellers")} readOnly={locked.includes("travellers")} type="number" min={1} max={MAX_TRAVELLERS} />
         </Field>
         <Field label="Total budget (€)">
           <Input {...field("budget")} type="number" min={1} step="any" />
@@ -105,7 +112,7 @@ export function DetailsForm({ details, disabled, locked = [], onSave }: DetailsF
           <Input {...field("transportFrom")} maxLength={80} placeholder="an area or station" />
         </Field>
         <Field label="Place to stay">
-          <NativeSelect {...field("stayType")}>
+          <NativeSelect {...field("stayType")} disabled={locked.includes("stayType")}>
             <NativeSelectOption value="">Not decided</NativeSelectOption>
             {STAY_TYPES.map((type) => (
               <NativeSelectOption key={type}>{type}</NativeSelectOption>
@@ -113,10 +120,10 @@ export function DetailsForm({ details, disabled, locked = [], onSave }: DetailsF
           </NativeSelect>
         </Field>
         <Field label="Area">
-          <Input {...field("stayArea")} maxLength={80} placeholder="anywhere" />
+          <Input {...field("stayArea")} readOnly={locked.includes("stayArea")} maxLength={80} placeholder="anywhere" />
         </Field>
         <Field label="Most per night (€)">
-          <Input {...field("nightlyBudget")} type="number" min={1} step="any" />
+          <Input {...field("nightlyBudget")} readOnly={locked.includes("nightlyBudget")} type="number" min={1} step="any" />
         </Field>
         <Button type="submit" aria-disabled={disabled}>
           Save details
