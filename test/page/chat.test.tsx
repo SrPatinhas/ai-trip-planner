@@ -20,4 +20,5 @@ it("keeps messages that failed inside the part that scrolls, so that the message
   const scroller = card.closest(".overflow-y-auto");
   expect(scroller).not.toBeNull();
   expect(scroller!.contains(box)).toBe(false);
+  expect(Element.prototype.scrollTo).toHaveBeenCalledTimes(1);
 });

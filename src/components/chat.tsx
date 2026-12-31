@@ -36,7 +36,7 @@ export function Chat({ messages, busy, listId, onSend, children }: ChatProps) {
   const lastId = messages.at(-1)?.id;
 
   useEffect(() => {
-    if (lastId) list.current?.scrollTo({ top: list.current.scrollHeight });
+    if (lastId || failed.length) list.current?.scrollTo({ top: list.current.scrollHeight });
   }, [lastId, failed.length]);
 
   async function submit(event: FormEvent) {
