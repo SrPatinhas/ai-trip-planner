@@ -24,7 +24,7 @@ import {
   unresolved,
 } from "../domain/booking";
 import { bestFlights } from "../domain/flights";
-import { chosenCity } from "../domain/cities";
+import { chosenCity, isCoveredBy } from "../domain/cities";
 import { countryName, formatDate, formatDateRange, formatEuros, formatMoney, forSpeech, plural } from "../domain/format";
 import { canView, filtersSaid, type ListName, type ListView, MAX_SHOWN, sortSaid } from "../domain/list-view";
 import { type Limited, limitMessage, MAX_CALL_MINUTES, MAX_WATCHES } from "../domain/limits";
@@ -409,7 +409,8 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       // "Italy" answers which Florence was meant.
       const open = unclearPlace(this.state);
       const meant = open && chosenCity(message, open.choices);
-      if (open && meant) {
+      // "Rome, Italy instead" names another city, and that counts.
+      if (open && meant && isCoveredBy(checked.changes[open.field], meant)) {
         const other = open.field === "origin" ? "destination" : "origin";
         // The answer alone names no other end of the trip.
         if (checked.changes[other] && meant.endsWith(`, ${checked.changes[other]}`)) delete checked.changes[other];
@@ -1327,19 +1328,24 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     const before = this.state.details;
     // The dates of a booked trip stay, also once the trip has started.
     const booked = this.datesLocked();
-    const { details, problems } = mergeDetails(before, changes, this.tripToday(), booked !== null);
+    // Checked first, so that what is left still gets the check for the same start and destination.
+    const allowed = { ...changes };
+    const taken: string[] = [];
+    for (const field of ["origin", "destination"] as const) {
+      const place = changes[field];
+      const stop = typeof place === "string" && this.state.stops.find(({ destination }) => samePlace(destination, place.trim()));
+      if (!stop) continue;
+      delete allowed[field];
+      taken.push(`${stop.destination} is already one of the other places in your trip. Remove it there first.`);
+    }
+    const { details, problems } = mergeDetails(before, allowed, this.tripToday(), booked !== null);
+    problems.push(...taken);
     const same = this.state.alternatives.find(
       ({ departOn, returnOn }) => departOn === details.departOn && returnOn === details.returnOn,
     );
     if (same) {
       Object.assign(details, { departOn: before.departOn, returnOn: before.returnOn });
       problems.push(`Option ${same.letter} already has those dates. Choose it to use them.`);
-    }
-    for (const field of ["origin", "destination"] as const) {
-      const taken = details[field] !== before[field] && this.state.stops.find((stop) => samePlace(stop.destination, details[field]));
-      if (!taken) continue;
-      details[field] = before[field];
-      problems.push(`${taken.destination} is already one of the other places in your trip. Remove it there first.`);
     }
     const outdated = outdatedBy(before, details);
     // Wishes for a stay can still change for the places without a booking.
@@ -1499,11 +1505,12 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       if (!Number.isInteger(count) || count < 1 || count > MAX_STOP_NIGHTS) return refused(`A place can have 1 to ${MAX_STOP_NIGHTS} nights.`);
       changed = {
         id: known?.id ?? crypto.randomUUID().slice(0, 8),
-        destination: known?.destination ?? checked.details.destination,
+        // "Florence, Italy" makes a stop in "Florence" clear.
+        destination: known && (known.destination.includes(",") || !asked.includes(",")) ? known.destination : checked.details.destination,
         area: checked.details.stayArea ?? known?.area ?? ANYWHERE,
         nights: count,
       };
-      if (known && changed.nights === known.nights && changed.area === known.area) return refused(null);
+      if (known && changed.nights === known.nights && changed.area === known.area && changed.destination === known.destination) return refused(null);
       next = known ? stops.map((stop) => (stop === known ? changed! : stop)) : [...stops, changed];
       const crowded = tooManyNights(details, next);
       if (crowded) return refused(crowded);
@@ -1515,7 +1522,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       // What is booked keeps its place, area and nights.
       const [now, then] = [searchedStayDates(atStay(this.state, key)), stayDates(after, key)];
       const isSame = now && then && now.checkIn === then.checkIn && now.checkOut === then.checkOut;
-      const isEdited = changed && stayKey(changed) === key && changed.area !== known?.area;
+      const isEdited = changed && stayKey(changed) === key && (changed.area !== known?.area || changed.destination !== known?.destination);
       if (!isSame || isEdited) return refused(this.lockedReason(key));
     }
     this.update(withFreshAlternatives(withoutOutdated(after)));

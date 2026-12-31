@@ -161,6 +161,10 @@ describe("a trip with several places", () => {
       expect(refused).toEqual([field]);
     }
     expect((await state()).details).toMatchObject({ origin: "Lisbon", destination: "Rome" });
+    // The start stays Lisbon, so Lisbon can't become the destination either.
+    await add("Paris", 1);
+    await agent.updateDetails({ origin: "Paris", destination: "Lisbon" });
+    expect((await state()).details.origin).not.toBe((await state()).details.destination);
     expect(await add("Florence", 1)).toBeNull();
   });
 
@@ -178,6 +182,19 @@ describe("a trip with several places", () => {
     const after = await state();
     expect(after.stays.status).toBe("ready");
     expect(stayOf(after, key).searchId).toBe("later");
+  });
+
+  it("adds the country to a stop, and looks there again", async () => {
+    const { state, add, flight, stay } = await start();
+    await add("Florence", 2);
+    await flight();
+    await stay(FIRST_STAY);
+    const before = await state();
+    const key = stayKey(before.stops[0]!);
+    expect(await add("Florence, Italy")).toBeNull();
+    const after = await state();
+    expect(after.stops).toMatchObject([{ id: before.stops[0]!.id, destination: "Florence, Italy", nights: 2 }]);
+    expect(stayOf(after, key).searchId).not.toBe(stayOf(before, key).searchId);
   });
 
   it("says so before it searches when new dates leave no night for the first place", async () => {
