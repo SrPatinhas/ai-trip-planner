@@ -1,23 +1,26 @@
 import { CalendarDays, Menu, PanelRightClose, PanelRightOpen, Users } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import type { TripState } from "../../agent/state";
-import { formatDateRange, plural } from "../../domain/format";
+import { plural } from "../../domain/format";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { tripDates, tripTitle } from "./sidebar";
 
 interface TripHeaderProps {
   trip: Pick<TripState, "details" | "demo">;
   /** Opens the conversations on a small screen. Left out when the sidebar is always there. */
   onMenu?: () => void;
-  planner: { open: boolean; toggle: () => void };
+  /** Left out until the trip is there. */
+  planner?: { open: boolean; toggle: () => void };
+  /** Whether the user just moved here from another conversation, so that the focus follows. */
+  focus: boolean;
 }
 
-export const tripTitle = ({ destination }: TripState["details"]): string => destination ?? "New trip";
-
-export const tripDates = ({ departOn, returnOn }: TripState["details"]): string | null =>
-  departOn && returnOn ? formatDateRange(departOn, returnOn) : null;
-
-export function TripHeader({ trip, onMenu, planner }: TripHeaderProps) {
+export function TripHeader({ trip, onMenu, planner, focus }: TripHeaderProps) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (focus) heading.current?.focus();
+  }, [focus]);
   const { details, demo } = trip;
   const dates = tripDates(details);
   return (
@@ -27,16 +30,18 @@ export function TripHeader({ trip, onMenu, planner }: TripHeaderProps) {
           <Menu />
         </Button>
       )}
-      <h1 className="min-w-0 flex-1 truncate text-xl leading-9 font-semibold sm:text-2xl sm:leading-9">{tripTitle(details)}</h1>
-      <Button
-        variant="outline"
-        aria-expanded={planner.open}
-        aria-label={planner.open ? "Hide the trip planner" : "Show the trip planner"}
-        onClick={planner.toggle}
-      >
-        {planner.open ? <PanelRightClose /> : <PanelRightOpen />}
-        Trip
-      </Button>
+      <h1 ref={heading} tabIndex={-1} className="outline-none min-w-0 flex-1 truncate text-xl leading-9 font-semibold sm:text-2xl sm:leading-9">{tripTitle(details)}</h1>
+      {planner && (
+        <Button
+          variant="outline"
+          aria-expanded={planner.open}
+          aria-label={planner.open ? "Hide the trip planner" : "Show the trip planner"}
+          onClick={planner.toggle}
+        >
+          {planner.open ? <PanelRightClose /> : <PanelRightOpen />}
+          Trip
+        </Button>
+      )}
       <ul className="flex basis-full flex-wrap gap-2 text-sm">
         <Fact icon={<CalendarDays aria-hidden />}>{dates ?? "No dates yet"}</Fact>
         {details.travellers && <Fact icon={<Users aria-hidden />}>{plural(details.travellers, "traveller")}</Fact>}

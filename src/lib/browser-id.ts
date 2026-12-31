@@ -1,83 +1,195 @@
 const DATABASE = "trip-planner";
 const STORE = "browser";
-const KEY = "id";
-const TRIP = "trip";
+/** The conversation that was opened last. Versions with one trip per browser kept only this one. */
+const OPEN = "id";
+const OWNER = "owner";
+const CONVERSATIONS = "conversations";
 const PUSH_OWNER = "push-owner";
+const PARTY = "trip-planner:party";
 
-export interface BrowserId {
+/** Each one is an agent that a page can connect to. Deleting them all has to stay quick. */
+export const MAX_CONVERSATIONS = 20;
+
+/** What the list shows, so that it doesn't have to connect to every trip. */
+export interface Conversation {
+  /** Names the agent. Anyone who has it can open the trip, so it never goes in an address. */
   id: string;
-  /** False when the browser refused to save the ID, so that a refresh loses the trip. */
+  /** Tells the trip from a later one under the same ID. Missing until the trip was opened. */
+  tripId?: string;
+  destination: string | null;
+  departOn: string | null;
+  returnOn: string | null;
+  lastMessageId: string | null;
+  /** When something last happened, or null for a conversation that nobody has used. */
+  usedAt: number | null;
+}
+
+export type ConversationSummary = Pick<Conversation, "destination" | "departOn" | "returnOn" | "lastMessageId">;
+
+export interface Browser {
+  /** Shared by all conversations, for the daily limits. */
+  owner: string;
+  /** The latest first. */
+  conversations: Conversation[];
+  openId: string;
+  /** False when the browser refused to save anything, so that a refresh loses the trip. */
   saved: boolean;
 }
 
+const newConversation = (id: string = crypto.randomUUID()): Conversation => ({
+  id,
+  destination: null,
+  departOn: null,
+  returnOn: null,
+  lastMessageId: null,
+  usedAt: null,
+});
+
+const latestFirst = (list: Conversation[]) =>
+  list.toSorted((a, b) => (b.usedAt ?? Number.MAX_VALUE) - (a.usedAt ?? Number.MAX_VALUE));
+
 /**
- * A random ID that names this browser's agent. Anyone who has it can open the trip.
+ * The conversations of this browser, with at least one in them.
  *
- * It is kept in IndexedDB, not localStorage, because the browser runs write
+ * They are kept in IndexedDB, not localStorage, because the browser runs write
  * transactions one at a time across tabs. Two tabs that open together
- * therefore always get the same ID.
+ * therefore always get the same first conversation.
  */
-export async function getBrowserId(): Promise<BrowserId> {
+export async function openBrowser(): Promise<Browser> {
   try {
-    const id = await withStore(async (store) => {
-      const saved: unknown = await settled(store.get(KEY));
-      if (typeof saved === "string") return saved;
-      const id = crypto.randomUUID();
-      store.add(id, KEY);
-      return id;
+    const browser = await withStore(async (store) => {
+      const list = await readList(store);
+      const savedOwner: unknown = await settled(store.get(OWNER));
+      const owner = typeof savedOwner === "string" ? savedOwner : crypto.randomUUID();
+      const last: unknown = await settled(store.get(OPEN));
+      const open = list.find(({ id }) => id === last) ?? list[0] ?? newConversation();
+      if (list.length === 0) list.push(open);
+      store.put(owner, OWNER);
+      store.put(list, CONVERSATIONS);
+      store.put(open.id, OPEN);
+      return { owner, conversations: latestFirst(list), openId: open.id };
     });
-    return { id, saved: true };
+    return { ...browser, saved: true };
   } catch (error) {
-    console.warn("This browser could not save its ID", error);
-    return { id: crypto.randomUUID(), saved: false };
+    console.warn("This browser could not save its conversations", error);
+    const conversation = newConversation();
+    return { owner: crypto.randomUUID(), conversations: [conversation], openId: conversation.id, saved: false };
   }
 }
 
+/** Opens a new conversation, or one that nobody has used yet. Does nothing when the list is full. */
+export const startConversation = (): Promise<void> =>
+  change((list) => {
+    const unused = list.find(({ usedAt }) => usedAt === null);
+    if (unused) return { list, openId: unused.id };
+    if (list.length >= MAX_CONVERSATIONS) return { list };
+    const conversation = newConversation();
+    return { list: [...list, conversation], openId: conversation.id };
+  });
+
+/** Remembers which conversation to open after a refresh. */
+export const rememberOpen = (id: string): Promise<void> => change((list) => ({ list, openId: list.find((conversation) => conversation.id === id)?.id }));
+
+/** Updates what the list shows. A new message or another trip counts as use. */
+export const describeConversation = (id: string, summary: ConversationSummary, used: boolean): Promise<void> =>
+  change((list) => ({
+    list: list.map((conversation) => {
+      if (conversation.id !== id) return conversation;
+      const keys = Object.keys(summary) as (keyof ConversationSummary)[];
+      const same = keys.every((key) => conversation[key] === summary[key]);
+      return same ? conversation : { ...conversation, ...summary, usedAt: used ? Date.now() : conversation.usedAt };
+    }),
+  }));
+
 /**
- * Notes which trip the saved ID opens. A new trip can start under the same ID
- * before the tab that cleared the old one has cleaned up. Returns false when
+ * Notes which trip a saved ID opens. A new trip can start under the same ID
+ * before the tab that deleted the old one has cleaned up. Returns false when
  * the ID is no longer saved, so that a refresh would lose this trip.
  */
 export const keepTrip = (id: string, tripId: string): Promise<boolean> =>
   withStore(async (store) => {
-    if ((await settled<unknown>(store.get(KEY))) !== id) return false;
-    store.put(tripId, TRIP);
+    const list = await readList(store);
+    if (!list.some((conversation) => conversation.id === id)) return false;
+    store.put(
+      list.map((conversation) => (conversation.id === id ? { ...conversation, tripId } : conversation)),
+      CONVERSATIONS,
+    );
     return true;
   });
 
 /**
  * Deletes what this browser keeps about one trip. If another tab has already
- * started a new trip, its ID is left alone. Throws when something is left
- * behind. It is safe to call again.
+ * started a new trip under its ID, that one is left alone. The traveller
+ * details stay while there are other trips, because those use them too. Throws
+ * when something is left behind. It is safe to call again.
  */
-export async function clearBrowserData(id: string, tripId: string): Promise<void> {
-  const failures: unknown[] = [];
-  const clearLocalStorage = () => {
-    try {
-      for (const key of Object.keys(localStorage)) {
-        if (key.startsWith("trip-planner:")) localStorage.removeItem(key);
-      }
-    } catch (error) {
-      failures.push(error);
+export async function forgetTrip(id: string, tripId: string): Promise<void> {
+  let last = true;
+  try {
+    await change((list) => {
+      const rest = list.filter((conversation) => {
+        const isOther = conversation.tripId !== undefined && conversation.tripId !== tripId;
+        return conversation.id !== id || isOther;
+      });
+      last = rest.length === 0;
+      return { list: rest, openId: latestFirst(rest)[0]?.id };
+    });
+  } finally {
+    // Also when the list can't be read, because the details are the most private part.
+    if (last) localStorage.removeItem(PARTY);
+  }
+}
+
+/** Deletes everything that this browser keeps for the app. Throws when something is left behind. */
+export async function forgetEverything(): Promise<void> {
+  const clearLocalStorage = async () => {
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith("trip-planner:")) localStorage.removeItem(key);
     }
   };
-
-  try {
-    await withStore(async (store) => {
-      const current: unknown = await settled(store.get(KEY));
-      if (current !== undefined && current !== id) return;
-      const trip: unknown = await settled(store.get(TRIP));
-      // The traveller details may be from the old trip, so they go in any case.
-      clearLocalStorage();
-      if (trip !== undefined && trip !== tripId) return;
-      store.delete(KEY);
-      store.delete(TRIP);
-    });
-  } catch (error) {
-    failures.push(error);
-    clearLocalStorage();
-  }
+  // One that fails must not keep the other from being cleaned up.
+  const results = await Promise.allSettled([withStore(async (store) => void store.clear()), clearLocalStorage()]);
+  const failures = results.flatMap((result) => (result.status === "rejected" ? [result.reason] : []));
   if (failures.length > 0) throw new AggregateError(failures, "Could not clear this browser");
+  tellOtherTabs();
+}
+
+const CHANGED = "trip-planner:conversations";
+
+/** Calls back when the list changes in this tab or in another one. */
+export function onConversationsChange(callback: () => void): () => void {
+  const channel = new BroadcastChannel(CHANGED);
+  channel.onmessage = callback;
+  return () => channel.close();
+}
+
+function tellOtherTabs(): void {
+  // A channel also reaches the other channels of its own page.
+  const channel = new BroadcastChannel(CHANGED);
+  channel.postMessage(null);
+  channel.close();
+}
+
+/** Changes the list in one transaction. Without `openId`, the open conversation stays the same. */
+async function change(
+  action: (list: Conversation[]) => { list: Conversation[]; openId?: string },
+): Promise<void> {
+  await withStore(async (store) => {
+    const before = await readList(store);
+    const { list, openId } = action(before);
+    store.put(list, CONVERSATIONS);
+    if (openId) store.put(openId, OPEN);
+    else if (list.length === 0) store.delete(OPEN);
+  });
+  tellOtherTabs();
+}
+
+/** The saved list. A trip from a version without a list is its first entry, so that no trip is lost. */
+async function readList(store: IDBObjectStore): Promise<Conversation[]> {
+  const saved: unknown = await settled(store.get(CONVERSATIONS));
+  const list = Array.isArray(saved) ? (saved as Conversation[]) : [];
+  const last: unknown = await settled(store.get(OPEN));
+  return typeof last === "string" && !list.some(({ id }) => id === last) ? [...list, newConversation(last)] : list;
 }
 
 /**
@@ -87,7 +199,7 @@ export async function clearBrowserData(id: string, tripId: string): Promise<void
  */
 export const claimPush = (tripId: string): Promise<boolean> =>
   withStore(async (store) => {
-    if ((await settled<unknown>(store.get(TRIP))) !== tripId) return false;
+    if (!(await readList(store)).some((conversation) => conversation.tripId === tripId)) return false;
     store.put(tripId, PUSH_OWNER);
     return true;
   });

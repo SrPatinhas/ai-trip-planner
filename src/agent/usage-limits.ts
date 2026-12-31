@@ -23,28 +23,52 @@ export class UsageLimits extends DurableObject<Env> {
     if (!columns.some(({ name }) => name === "watch")) {
       ctx.storage.sql.exec("ALTER TABLE watches ADD COLUMN watch TEXT NOT NULL DEFAULT ''");
     }
+    // Added when a browser could have several trips. Until then, the trip and the browser had one name.
+    if (!columns.some(({ name }) => name === "owner")) {
+      ctx.storage.sql.exec("ALTER TABLE watches ADD COLUMN owner TEXT NOT NULL DEFAULT ''");
+    }
   }
 
-  /** Reserves one of the places for price watches until a date. A browser has one place at most. */
+  /**
+   * Moves what one trip used to the browser that owns it. The browser only says
+   * so once it is connected, and the trip can be used before that.
+   */
+  adopt(trip: string, owner: string): void {
+    const { sql } = this.ctx.storage;
+    sql.exec(
+      "INSERT INTO usage (day, what, who, count) SELECT day, what, ?, count FROM usage WHERE who = ? ON CONFLICT DO UPDATE SET count = count + excluded.count",
+      owner,
+      trip,
+    );
+    sql.exec("DELETE FROM usage WHERE who = ?", trip);
+    sql.exec("UPDATE watches SET owner = ? WHERE who = ?", owner, trip);
+  }
+
+  /**
+   * Reserves one of the places for price watches until a date. A browser has
+   * one place at most, so it returns "elsewhere" when another of its trips has it.
+   */
   reserveWatch(
-    browserId: string,
+    trip: string,
     until: string,
     today = new Date().toISOString().slice(0, 10),
     watchId = "",
-  ): boolean {
+    owner = trip,
+  ): boolean | "elsewhere" {
     const { sql } = this.ctx.storage;
-    sql.exec("DELETE FROM watches WHERE until < ? OR who = ?", today, browserId);
+    sql.exec("DELETE FROM watches WHERE until < ? OR who = ?", today, trip);
+    if (sql.exec("SELECT who FROM watches WHERE owner = ?", owner).toArray().length > 0) return "elsewhere";
     const { count } = sql.exec<{ count: number }>("SELECT count(*) AS count FROM watches").one();
     if (count >= MAX_WATCHES) return false;
-    sql.exec("INSERT INTO watches (who, until, watch) VALUES (?, ?, ?)", browserId, until, watchId);
+    sql.exec("INSERT INTO watches (who, until, watch, owner) VALUES (?, ?, ?, ?)", trip, until, watchId, owner);
     return true;
   }
 
   /** Frees the place of one watch, or of any watch when none is named. A later watch keeps its place. */
-  releaseWatch(browserId: string, watchId?: string): void {
+  releaseWatch(trip: string, watchId?: string): void {
     const { sql } = this.ctx.storage;
-    if (watchId === undefined) sql.exec("DELETE FROM watches WHERE who = ?", browserId);
-    else sql.exec("DELETE FROM watches WHERE who = ? AND watch IN (?, '')", browserId, watchId);
+    if (watchId === undefined) sql.exec("DELETE FROM watches WHERE who = ?", trip);
+    else sql.exec("DELETE FROM watches WHERE who = ? AND watch IN (?, '')", trip, watchId);
   }
 
   /** Uses one unit and returns true, or returns false when a limit is reached. */
@@ -84,6 +108,6 @@ export class UsageLimits extends DurableObject<Env> {
   /** Deletes what is kept for one browser. The totals for everyone stay. */
   forget(browserId: string): void {
     this.ctx.storage.sql.exec("DELETE FROM usage WHERE who = ?", browserId);
-    this.releaseWatch(browserId);
+    this.ctx.storage.sql.exec("DELETE FROM watches WHERE who = ? OR owner = ?", browserId, browserId);
   }
 }

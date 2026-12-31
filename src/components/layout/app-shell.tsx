@@ -7,15 +7,19 @@ import type { Stage } from "../../lib/stage";
 import { useMediaQuery } from "../../lib/use-media-query";
 import { Button } from "../ui/button";
 import { Sheet, SheetContent, SheetTitle } from "../ui/sheet";
-import { Sidebar } from "./sidebar";
-import { tripDates, TripHeader, tripTitle } from "./trip-header";
+import { Sidebar, type SidebarContent } from "./sidebar";
+import { TripHeader } from "./trip-header";
 
 interface AppShellProps {
-  trip: TripState;
+  trip: Pick<TripState, "details" | "demo">;
   stage: Stage;
+  sidebar: SidebarContent;
+  /** Whether the user just moved here from another conversation. */
+  moved: boolean;
   /** Messages about the page as a whole, above the chat. */
   notices: ReactNode;
   chat: ReactNode;
+  /** Null until the trip is there. */
   planner: ReactNode;
 }
 
@@ -23,7 +27,7 @@ interface AppShellProps {
  * Three columns: conversations, chat and trip. Below 1024 px the trip opens in
  * a sheet, and below 640 px the conversations do too.
  */
-export function AppShell({ trip, stage, notices, chat, planner }: AppShellProps) {
+export function AppShell({ trip, stage, sidebar, moved, notices, chat, planner }: AppShellProps) {
   const hasSidebar = useMediaQuery("(min-width: 40rem)");
   const hasPlanner = useMediaQuery("(min-width: 64rem)");
   const [expanded, setExpanded] = usePreference("sidebar", window.innerWidth >= 1280);
@@ -32,10 +36,6 @@ export function AppShell({ trip, stage, notices, chat, planner }: AppShellProps)
   const [sheet, setSheet] = useState(false);
   const panel = useRef<HTMLElement>(null);
   const shown = hasPlanner ? pinned : sheet;
-  const conversation = {
-    title: tripTitle(trip.details),
-    subtitle: tripDates(trip.details) ?? "Tell the agent where you want to go",
-  };
 
   function openPlanner() {
     if (!hasPlanner) return setSheet(true);
@@ -48,13 +48,20 @@ export function AppShell({ trip, stage, notices, chat, planner }: AppShellProps)
     <div className="flex h-dvh overflow-hidden">
       {hasSidebar ? (
         <aside className={`relative shrink-0 overflow-y-auto border-r bg-secondary ${expanded ? "w-72" : "w-16"}`}>
-          <Sidebar expanded={expanded} onToggle={() => setExpanded(!expanded)} trip={conversation} />
+          <Sidebar expanded={expanded} onToggle={() => setExpanded(!expanded)} {...sidebar} />
         </aside>
       ) : (
         <Sheet open={drawer} onOpenChange={setDrawer}>
           <SheetContent side="left">
             <SheetTitle className="sr-only">Conversations</SheetTitle>
-            <Sidebar expanded trip={conversation} />
+            <Sidebar
+              expanded
+              {...sidebar}
+              onSettings={() => {
+                setDrawer(false);
+                sidebar.onSettings();
+              }}
+            />
           </SheetContent>
         </Sheet>
       )}
@@ -63,7 +70,12 @@ export function AppShell({ trip, stage, notices, chat, planner }: AppShellProps)
         <TripHeader
           trip={trip}
           onMenu={hasSidebar ? undefined : () => setDrawer(true)}
-          planner={{ open: shown, toggle: () => (hasPlanner ? setPinned(!pinned) : setSheet(!sheet)) }}
+          focus={moved}
+          planner={
+            planner
+              ? { open: shown, toggle: () => (hasPlanner ? setPinned(!pinned) : setSheet(!sheet)) }
+              : undefined
+          }
         />
         {notices}
         {chat}
@@ -78,7 +90,7 @@ export function AppShell({ trip, stage, notices, chat, planner }: AppShellProps)
         )}
       </main>
 
-      {hasPlanner ? (
+      {planner === null ? null : hasPlanner ? (
         // Hidden and not removed, so that its forms keep what was typed.
         <aside
           ref={panel}

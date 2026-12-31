@@ -5,18 +5,18 @@ import { openList, selected, TRIP_DELETED, type TripState } from "../agent/state
 import type { SavedDetails, TripAgent } from "../agent/trip-agent";
 import { APPROVAL_ENDED, CLEAR_PROBLEMS, TRIP_NOT_SAVED, unresolved } from "../domain/booking";
 import { PARTY_PROBLEMS } from "../domain/travellers";
-import { type DetailChanges, hasStayWishes, missingForFlights } from "../domain/trip";
-import { type BrowserId, clearBrowserData, getBrowserId, keepTrip } from "../lib/browser-id";
+import { type DetailChanges, emptyDetails, hasStayWishes, missingForFlights } from "../domain/trip";
+import { type Conversation, type ConversationSummary, forgetTrip, keepTrip } from "../lib/browser-id";
 import { subscribeToPush, unsubscribeFromPush } from "../lib/notifications";
 import { stageOf } from "../lib/stage";
 import { BookingPanel } from "./booking-panel";
 import { Chat } from "./chat";
-import { ClearData } from "./clear-data";
+import { DeleteTrip } from "./delete-trip";
 import { DeletedTrip } from "./deleted-trip";
 import { DetailsForm } from "./details-form";
 import { FlightOptions } from "./flight-options";
-import { FullPage } from "./full-page";
 import { AppShell } from "./layout/app-shell";
+import type { SidebarContent } from "./layout/sidebar";
 import { PlannerPanel } from "./layout/planner-panel";
 import { PriceWatchCard } from "./price-watch";
 import { Hint } from "./section";
@@ -36,8 +36,26 @@ const NO_ANSWER = /timed out|connection closed/i;
 /** Messages from the agent that help the user. Anything else is shown as a connection problem. */
 const REFUSALS = new Set<string>([...Object.values(PARTY_PROBLEMS), ...Object.values(CLEAR_PROBLEMS), TRIP_NOT_SAVED, APPROVAL_ENDED]);
 
-export function TripApp() {
-  const [browserId, setBrowserId] = useState<BrowserId>();
+interface TripAppProps {
+  /** Names the agent of this conversation. */
+  id: string;
+  /** The browser's own ID, for the daily limits. */
+  owner: string;
+  /** False when the browser refused to save its conversations. */
+  saved: boolean;
+  /** Whether the user just moved here from another conversation. */
+  moved: boolean;
+  /** What the list knows about the trip, to show until the agent answers. */
+  summary: Conversation | undefined;
+  /** Gets what the list shows, and whether something happened in the trip. */
+  onDescribe: (summary: ConversationSummary, used: boolean) => void;
+  sidebar: SidebarContent;
+}
+
+/** One conversation with its trip. */
+export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescribe, sidebar }: TripAppProps) {
+  /** Turns false when another tab removed this conversation. */
+  const [saved, setSaved] = useState(listSaved);
   const [online, setOnline] = useState(false);
   /** Whether this trip was cleared, here or in another tab. It never goes back to "none". */
   const [deletion, setDeletion] = useState<"none" | "running" | "confirmed">("none");
@@ -47,10 +65,9 @@ export function TripApp() {
   const [error, setError] = useState<string>();
   const agent = useAgent<TripAgent, TripState>({
     agent: "TripAgent",
-    name: browserId?.id,
-    // Wait for the saved ID, so that every tab opens the same agent.
+    name: id,
     // After a deletion, reconnecting would create an empty agent that nobody can find again.
-    enabled: browserId !== undefined && deletion !== "confirmed",
+    enabled: deletion !== "confirmed",
     defaultCallTimeout: ANSWER_TIMEOUT_MS,
     onOpen: () => setOnline(true),
     onClose: () => setOnline(false),
@@ -68,10 +85,6 @@ export function TripApp() {
     },
   });
 
-  useEffect(() => {
-    void getBrowserId().then(setBrowserId);
-  }, []);
-
   const [slow, setSlow] = useState(false);
   const connected = trip !== undefined;
   useEffect(() => {
@@ -82,17 +95,27 @@ export function TripApp() {
 
   const openTrip = trip && !trip.cleared ? trip.tripId : null;
   useEffect(() => {
-    if (!online || !browserId || !openTrip) return;
-    void reportBrowser(browserId, openTrip).catch(console.error);
-  }, [agent, online, browserId, openTrip]);
+    if (!online || !openTrip) return;
+    void reportBrowser(openTrip).catch(console.error);
+  }, [agent, online, saved, openTrip]);
+
+  const destination = trip?.details.destination ?? null;
+  const departOn = trip?.details.departOn ?? null;
+  const returnOn = trip?.details.returnOn ?? null;
+  const lastMessageId = trip?.messages.at(-1)?.id ?? null;
+  const used = destination !== null || (trip?.messages.length ?? 0) > 1;
+  useEffect(() => {
+    if (openTrip && saved) onDescribe({ destination, departOn, returnOn, lastMessageId }, used);
+    // Only what the list shows counts, not a new function from the parent.
+  }, [openTrip, saved, destination, departOn, returnOn, lastMessageId, used]);
 
   /** Tells the agent the time zone, and whether this browser can open this trip again. */
-  async function reportBrowser({ id, saved }: BrowserId, tripId: string) {
+  async function reportBrowser(tripId: string) {
     const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
     const kept = saved && (await keepTrip(id, tripId));
     // Another tab has cleaned up this ID in the meantime.
-    if (saved && !kept) setBrowserId({ id, saved: false });
-    else await agent.stub.setTimeZone(timeZone, kept);
+    if (saved && !kept) setSaved(false);
+    else await agent.stub.setTimeZone(timeZone, kept, owner);
   }
 
   /** Turns notifications on and returns what to tell the user. */
@@ -154,7 +177,7 @@ export function TripApp() {
   }
 
   /** `released` names the bookings that the user chose to leave behind. */
-  async function clearData(released: string[] = []) {
+  async function deleteTrip(released: string[] = []) {
     clearedHere.current = true;
     await run(() => agent.stub.clearData(trip!.tripId, released));
   }
@@ -163,29 +186,43 @@ export function TripApp() {
     if (deletion === "confirmed" && clearedHere.current) void startOver();
   }, [deletion]);
 
-  /** Deletes this browser's copy, then opens a new trip. */
+  /** Deletes this browser's copy, then opens the latest of the other trips, or a new one. */
   async function startOver() {
-    const { id } = browserId!;
     const { tripId } = trip!;
     // One that fails must not keep the other from being cleaned up.
-    const results = await Promise.allSettled([unsubscribeFromPush(tripId), clearBrowserData(id, tripId)]);
+    const results = await Promise.allSettled([unsubscribeFromPush(tripId), forgetTrip(id, tripId)]);
     const failures = results.filter(({ status }) => status === "rejected");
     if (failures.length === 0) return location.reload();
     console.error("Could not clean up this browser", failures);
     setLeftover(true);
   }
 
-  if (!browserId || !trip) {
-    return slow ? (
-      <FullPage>
-        <p role="alert">
-          I can't reach your trip yet, and I'm still trying. Check your connection, or wait a minute and load the page
-          again.
-        </p>
-        <Button onClick={() => location.reload()}>Try again</Button>
-      </FullPage>
-    ) : (
-      <FullPage>Connecting to your trip…</FullPage>
+  if (!trip) {
+    const { destination = null, departOn = null, returnOn = null } = summary ?? {};
+    return (
+      <AppShell
+        trip={{ details: { ...emptyDetails, destination, departOn, returnOn }, demo: false }}
+        stage={{ tab: "overview", action: null }}
+        sidebar={sidebar}
+        moved={moved}
+        notices={null}
+        chat={
+          <div className="m-auto grid max-w-md justify-items-center gap-4 p-6 text-center">
+            {slow ? (
+              <>
+                <p role="alert">
+                  I can't reach this trip yet, and I'm still trying. Check your connection, or wait a minute and load
+                  the page again.
+                </p>
+                <Button onClick={() => location.reload()}>Load the page again</Button>
+              </>
+            ) : (
+              <p role="status">Connecting to your trip…</p>
+            )}
+          </div>
+        }
+        planner={null}
+      />
     );
   }
 
@@ -194,7 +231,7 @@ export function TripApp() {
       <DeletedTrip
         confirmed={deletion === "confirmed"}
         leftover={leftover}
-        onRetry={() => clearData()}
+        onRetry={() => deleteTrip()}
         onStartOver={startOver}
       />
     );
@@ -206,14 +243,16 @@ export function TripApp() {
     <AppShell
       trip={trip}
       stage={stage}
+      sidebar={sidebar}
+      moved={moved}
       notices={
         <>
           {/* The trip stays on screen while the connection is down. */}
           {!online && <Notice role="status">Connection lost. Reconnecting…</Notice>}
-          {!browserId.saved && (
+          {!saved && (
             <Notice role="alert">
               <strong>This browser isn't saving data.</strong> If you refresh or close this page, you lose this trip for
-              good and can no longer delete it. Use "Clear my data" before you leave.
+              good and can no longer delete it. Use "Delete this trip" before you leave.
             </Notice>
           )}
           {trip.demo && (
@@ -225,11 +264,17 @@ export function TripApp() {
         </>
       }
       chat={
-        <Chat messages={trip.messages} busy={trip.busy} listId={list && trip[list].searchId} onSend={send}>
+        <Chat
+          conversationId={id}
+          messages={trip.messages}
+          busy={trip.busy}
+          listId={list && trip[list].searchId}
+          onSend={send}
+        >
           {trip.demo ? (
             <Hint>Voice calls need Workers AI, so they are off in demo mode.</Hint>
           ) : (
-            <VoiceCall browserId={browserId.id} />
+            <VoiceCall browserId={id} />
           )}
         </Chat>
       }
@@ -240,7 +285,7 @@ export function TripApp() {
             <>
               <BookingPanel
                 trip={trip}
-                saved={browserId.saved}
+                saved={saved}
                 online={online}
                 onStart={() => attempt(() => agent.stub.startBooking())}
                 onApprove={(id, price, party) => attempt(() => agent.stub.approveItem(id, price, party))}
@@ -255,7 +300,7 @@ export function TripApp() {
                 onSave={saveDetails}
               />
               <TransportLinks transport={trip.transport} />
-              <ClearData bookings={unresolved(trip.booking)} onClear={clearData} />
+              <DeleteTrip bookings={unresolved(trip.booking)} onDelete={deleteTrip} />
               <Hint>Test bookings only. Nothing is reserved and no money moves.</Hint>
             </>
           }
@@ -272,7 +317,7 @@ export function TripApp() {
               />
               <PriceWatchCard
                 trip={trip}
-                saved={browserId.saved}
+                saved={saved}
                 onStart={(request) => attempt(() => agent.stub.startWatch(request))}
                 onCheck={() => attempt(() => agent.stub.checkPriceNow())}
                 onStop={() => attempt(() => agent.stub.stopWatch())}

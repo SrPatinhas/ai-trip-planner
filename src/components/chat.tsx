@@ -7,6 +7,7 @@ import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 
 interface ChatProps {
+  conversationId: string;
   messages: ChatMessage[];
   busy: boolean;
   /** Names the list that the user is choosing from. A choice only counts for that list. */
@@ -24,10 +25,18 @@ interface Message {
   listId: string | null;
 }
 
-export function Chat({ messages, busy, listId, onSend, children }: ChatProps) {
-  const [draft, setDraft] = useState("");
+interface Unsent {
+  draft: string;
+  failed: Message[];
+}
+
+/** What was not sent yet in each conversation, kept while another one is open. */
+const unsent = new Map<string, Unsent>();
+
+export function Chat({ conversationId, messages, busy, listId, onSend, children }: ChatProps) {
+  const [draft, setDraft] = useState(() => unsent.get(conversationId)?.draft ?? "");
   /** Messages that failed while the user was already typing the next one. */
-  const [failed, setFailed] = useState<Message[]>([]);
+  const [failed, setFailed] = useState<Message[]>(() => unsent.get(conversationId)?.failed ?? []);
   /** A failed message that went back to the message box. */
   const returned = useRef<Message>(undefined);
   const latestDraft = useRef(draft);
@@ -38,6 +47,13 @@ export function Chat({ messages, busy, listId, onSend, children }: ChatProps) {
   useEffect(() => {
     if (lastId) list.current?.scrollTo({ top: list.current.scrollHeight });
   }, [lastId]);
+
+  const open = useRef(true);
+  useEffect(() => {
+    open.current = true;
+    return () => void (open.current = false);
+  }, []);
+  useEffect(() => void unsent.set(conversationId, { draft, failed }), [conversationId, draft, failed]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -50,6 +66,11 @@ export function Chat({ messages, busy, listId, onSend, children }: ChatProps) {
   async function send(message: Message) {
     returned.current = undefined;
     if (await onSend(message.text, message.listId, message.id)) return;
+    if (!open.current) {
+      // The user went to another conversation in the meantime.
+      const { draft = "", failed = [] } = unsent.get(conversationId) ?? {};
+      return void unsent.set(conversationId, { draft, failed: [...failed, message] });
+    }
     if (latestDraft.current) return setFailed((others) => [...others, message]);
     returned.current = message;
     setDraft(message.text);

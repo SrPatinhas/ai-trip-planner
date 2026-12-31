@@ -86,7 +86,7 @@ export const unresolved = (booking: Booking | null): BookingItem[] =>
 /** Why a trip cannot be cleared, in words for the user. */
 export const CLEAR_PROBLEMS = {
   booking: "Wait until the booking is confirmed",
-  unresolved: "This trip has bookings that you haven't seen yet. Check them before you clear it",
+  unresolved: "This trip has bookings that you haven't seen yet. Check them before you delete it",
 } as const;
 
 /** Why nothing is booked before the browser says that it saved its ID. */

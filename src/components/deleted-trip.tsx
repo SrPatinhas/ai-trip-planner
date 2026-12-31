@@ -67,7 +67,7 @@ export function DeletedTrip({ confirmed, leftover, onRetry, onStartOver }: Delet
         variant={leftover ? "outline" : "default"}
         onClick={leftover ? () => location.reload() : onStartOver}
       >
-        Start a new trip
+        Continue
       </Button>
     </FullPage>
   );

@@ -1,0 +1,151 @@
+import "fake-indexeddb/auto";
+import { IDBFactory } from "fake-indexeddb";
+import { beforeEach, describe, expect, it } from "vitest";
+import {
+  claimPush,
+  describeConversation,
+  forgetEverything,
+  forgetTrip,
+  keepTrip,
+  MAX_CONVERSATIONS,
+  openBrowser,
+  rememberOpen,
+  startConversation,
+} from "../../src/lib/browser-id";
+
+const PARTY = "trip-planner:party";
+const summary = (destination: string, lastMessageId = "m1") => ({
+  destination,
+  departOn: null,
+  returnOn: null,
+  lastMessageId,
+});
+/** Starts a conversation and uses it, so that the next one is new too. */
+const use = async (destination: string) => {
+  await startConversation();
+  const { openId } = await openBrowser();
+  await describeConversation(openId, summary(destination), true);
+  await keepTrip(openId, `trip-${destination}`);
+  return openId;
+};
+/** Writes what an older version saved. */
+const saveOld = (values: Record<string, string>) =>
+  new Promise<void>((resolve) => {
+    const opening = indexedDB.open("trip-planner");
+    opening.onupgradeneeded = () => {
+      const store = opening.result.createObjectStore("browser");
+      for (const [key, value] of Object.entries(values)) store.put(value, key);
+    };
+    opening.onsuccess = () => {
+      opening.result.close();
+      resolve();
+    };
+  });
+
+beforeEach(() => {
+  globalThis.indexedDB = new IDBFactory();
+});
+
+describe("the conversations of a browser", () => {
+  it("starts with one, and two tabs get the same", async () => {
+    const [one, two] = await Promise.all([openBrowser(), openBrowser()]);
+    expect(one).toEqual(two);
+    expect(one.conversations).toHaveLength(1);
+    expect(one.owner).not.toBe(one.openId);
+  });
+
+  it("keeps the trip of a version with one trip per browser", async () => {
+    await saveOld({ id: "old-id", trip: "old-trip" });
+    const { conversations, openId } = await openBrowser();
+    expect(openId).toBe("old-id");
+    expect(conversations.map(({ id }) => id)).toEqual(["old-id"]);
+    await startConversation();
+    expect((await openBrowser()).conversations.map(({ id }) => id)).toEqual(["old-id"]);
+    await describeConversation("old-id", summary("Rome"), true);
+    await startConversation();
+    const next = await openBrowser();
+    expect(next.conversations).toHaveLength(2);
+    expect(next.openId).not.toBe("old-id");
+  });
+
+  it("opens the unused conversation again instead of piling up empty ones", async () => {
+    const rome = await use("Rome");
+    await startConversation();
+    const { openId } = await openBrowser();
+    await rememberOpen(rome);
+    await startConversation();
+    const after = await openBrowser();
+    expect(after.openId).toBe(openId);
+    expect(after.conversations).toHaveLength(2);
+  });
+
+  it("stops at the limit", async () => {
+    for (let n = 0; n < MAX_CONVERSATIONS; n++) await use(`Place ${n}`);
+    await startConversation();
+    expect((await openBrowser()).conversations).toHaveLength(MAX_CONVERSATIONS);
+  });
+
+  it("puts the latest used first, and opening one is not use", async () => {
+    const rome = await use("Rome");
+    await new Promise((resolve) => setTimeout(resolve, 2));
+    const paris = await use("Paris");
+    await rememberOpen(rome);
+    await describeConversation(rome, summary("Rome"), true);
+    expect((await openBrowser()).conversations.map(({ id }) => id)).toEqual([paris, rome]);
+    await new Promise((resolve) => setTimeout(resolve, 2));
+    await describeConversation(rome, summary("Rome", "m2"), true);
+    expect((await openBrowser()).conversations.map(({ id }) => id)).toEqual([rome, paris]);
+  });
+
+  it("does not bring a deleted conversation back when it is opened or described late", async () => {
+    const rome = await use("Rome");
+    const paris = await use("Paris");
+    await forgetTrip(rome, "trip-Rome");
+    await rememberOpen(rome);
+    await describeConversation(rome, summary("Rome", "m2"), true);
+    expect((await openBrowser()).conversations.map(({ id }) => id)).toEqual([paris]);
+    expect(await keepTrip(rome, "trip-Rome")).toBe(false);
+    expect(await claimPush("trip-Rome")).toBe(false);
+    expect(await claimPush("trip-Paris")).toBe(true);
+  });
+});
+
+describe("deleting", () => {
+  it("keeps the traveller details and the limits' owner until the last trip goes", async () => {
+    const rome = await use("Rome");
+    const paris = await use("Paris");
+    const { owner } = await openBrowser();
+    localStorage.setItem(PARTY, "{}");
+    await forgetTrip(rome, "trip-Rome");
+    expect(localStorage.getItem(PARTY)).toBe("{}");
+    await forgetTrip(paris, "trip-Paris");
+    expect(localStorage.getItem(PARTY)).toBeNull();
+    expect((await openBrowser()).owner).toBe(owner);
+  });
+
+  it("leaves a new trip alone that started under the same ID", async () => {
+    const rome = await use("Rome");
+    await keepTrip(rome, "newer-trip");
+    await forgetTrip(rome, "trip-Rome");
+    expect((await openBrowser()).conversations.map(({ id }) => id)).toEqual([rome]);
+  });
+
+  it("deletes everything, and only what belongs to the app", async () => {
+    const rome = await use("Rome");
+    const { owner } = await openBrowser();
+    localStorage.setItem("trip-planner:name", "Test");
+    localStorage.setItem("other", "stays");
+    await forgetEverything();
+    expect(Object.keys(localStorage)).toEqual(["other"]);
+    const next = await openBrowser();
+    expect(next.owner).not.toBe(owner);
+    expect(next.conversations.map(({ id }) => id)).not.toContain(rome);
+  });
+});
+
+it("still works for this visit when the browser saves nothing", async () => {
+  globalThis.indexedDB = { open: () => { throw new Error("blocked"); } } as unknown as IDBFactory;
+  const { saved, conversations, openId } = await openBrowser();
+  expect(saved).toBe(false);
+  expect(conversations[0]!.id).toBe(openId);
+});
