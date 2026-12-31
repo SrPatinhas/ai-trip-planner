@@ -1345,19 +1345,24 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     const before = this.state.details;
     // The dates of a booked trip stay, also once the trip has started.
     const booked = this.datesLocked();
-    const { details, problems } = mergeDetails(before, changes, this.tripToday(), booked !== null);
+    // Checked first, so that what is left still gets the check for the same start and destination.
+    const allowed = { ...changes };
+    const taken: string[] = [];
+    for (const field of ["origin", "destination"] as const) {
+      const place = changes[field];
+      const stop = typeof place === "string" && this.state.stops.find(({ destination }) => samePlace(destination, place.trim()));
+      if (!stop) continue;
+      delete allowed[field];
+      taken.push(`${stop.destination} is already one of the other places in your trip. Remove it there first.`);
+    }
+    const { details, problems } = mergeDetails(before, allowed, this.tripToday(), booked !== null);
+    problems.push(...taken);
     const same = this.state.alternatives.find(
       ({ departOn, returnOn }) => departOn === details.departOn && returnOn === details.returnOn,
     );
     if (same) {
       Object.assign(details, { departOn: before.departOn, returnOn: before.returnOn });
       problems.push(`Option ${same.letter} already has those dates. Choose it to use them.`);
-    }
-    for (const field of ["origin", "destination"] as const) {
-      const taken = details[field] !== before[field] && this.state.stops.find((stop) => samePlace(stop.destination, details[field]));
-      if (!taken) continue;
-      details[field] = before[field];
-      problems.push(`${taken.destination} is already one of the other places in your trip. Remove it there first.`);
     }
     const outdated = outdatedBy(before, details);
     // Wishes for a stay can still change for the places without a booking.
