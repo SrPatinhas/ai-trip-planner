@@ -1,4 +1,4 @@
-import { openList, selected, shownList, type Searches, stayOf, type TripState, type WithStays } from "../agent/state";
+import { openList, selected, shownList, type Searches, stayOf, type TripState, unclearPlace, type WithStays } from "../agent/state";
 import { canShift } from "../agent/date-options";
 import { stayKeys } from "../domain/stops";
 import { missingForFlights, missingForStay } from "../domain/trip";
@@ -8,6 +8,7 @@ import { type PlannerTab, stageOf } from "./stage";
 export type QuickAction = { label: string } & (
   | { kind: "say"; text: string }
   | { kind: "search"; part: keyof Searches }
+  | { kind: "place"; field: "origin" | "destination"; name: string }
   | { kind: "planner"; tab: PlannerTab }
 );
 
@@ -35,6 +36,8 @@ export function quickActions(trip: WithStays & Pick<TripState, "details" | "flig
     ];
   }
   if (missing) return [];
+  const unclear = unclearPlace(trip);
+  if (unclear) return unclear.choices.map((name) => ({ kind: "place", label: name, field: unclear.field, name }));
   if (flights.status === "failed") return [search("Search flights again", "flights")];
   // A search starts by itself, unless a restart of the agent cut it off.
   if (flights.status === "idle") return [search("Search flights", "flights")];

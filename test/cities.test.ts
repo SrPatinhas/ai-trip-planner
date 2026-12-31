@@ -1,0 +1,122 @@
+import { env, exports } from "cloudflare:workers";
+import { runInDurableObject } from "cloudflare:test";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { TripAgent } from "../src/agent/trip-agent";
+import { chosenCity, type CityMatch, cityOf, endsWithCountry, findCity, withCountry } from "../src/domain/cities";
+import { samePlace } from "../src/domain/stops";
+import { DEPART, RETURN } from "./dates";
+
+const airport = (city: string, country: string, code: string, name = `${city} Airport`): CityMatch => ({ city, country, code, name, isCity: false });
+const city = (name: string, country: string, code: string): CityMatch => ({ city: name, country, code, name, isCity: true });
+const codeOf = (name: string, matches: CityMatch[]) => {
+  const found = findCity(name, matches);
+  return found.status === "found" ? found.match.code : found.status === "unsure" ? found.choices : null;
+};
+
+// The answers and their order are the ones that Duffel gave on 31 December 2026.
+const FLORENCE = [airport("Florence", "US", "FLO"), airport("Florence", "IT", "FLR", "Amerigo Vespucci Airport"), airport("Florencia", "CO", "FLA")];
+
+describe("the place that a name means", () => {
+  it("is asked for when several countries have it", () => {
+    expect(findCity("Florence", FLORENCE)).toEqual({ status: "unsure", isShared: true, choices: ["Florence, United States", "Florence, Italy"] });
+    expect(codeOf("birmingham", [airport("Birmingham", "US", "BHM"), airport("Birmingham", "GB", "BHX")])).toEqual([
+      "Birmingham, United States",
+      "Birmingham, United Kingdom",
+    ]);
+  });
+
+  it("is clear once the country is there, however it is written", () => {
+    expect(codeOf("Florence, Italy", FLORENCE)).toBe("FLR");
+    expect(codeOf("Florence Italy", FLORENCE)).toBe("FLR");
+    expect(codeOf("Florence, USA", FLORENCE)).toBe("FLO");
+    expect(codeOf("FLR", FLORENCE)).toBe("FLR");
+  });
+
+  it("is the large city, not a small namesake", () => {
+    const paris = [city("Paris", "FR", "PAR"), airport("Paris", "FR", "CDG"), airport("Paros", "GR", "PAS")];
+    expect(codeOf("Paris", paris)).toBe("PAR");
+    expect(codeOf("London", [city("London", "GB", "LON"), airport("London", "CA", "YXU")])).toBe("LON");
+    expect(codeOf("New York City", [city("New York", "US", "NYC"), airport("Newburgh", "US", "SWF")])).toBe("NYC");
+  });
+
+  it("can have other letters, or be the name of an airport or island", () => {
+    expect(codeOf("Lisboa", [airport("Lisbon", "PT", "LIS")])).toBe("LIS");
+    expect(codeOf("Malaga", [airport("Málaga", "ES", "AGP"), airport("Antananarivo", "MG", "TNR")])).toBe("AGP");
+    expect(codeOf("Santorini", [airport("Thira", "GR", "JTR", "Santorini (Thira) International Airport")])).toBe("JTR");
+    expect(codeOf("Heathrow", [airport("London", "GB", "LHR", "Heathrow Airport")])).toBe("LHR");
+  });
+
+  it("is never just the most similar one", () => {
+    expect(findCity("Siena", [airport("Staunton", "US", "SHD", "Shenandoah Valley Regional Airport"), airport("Johor Bahru", "MY", "JHB", "Senai International Airport")])).toEqual({ status: "none" });
+    expect(findCity("Bali", [airport("Edremit", "TR", "EDO", "Balıkesir Koca Seyit Airport"), airport("Balikpapan", "ID", "BPN")])).toEqual({
+      status: "unsure",
+      isShared: false,
+      choices: ["Balikpapan, Indonesia"],
+    });
+    expect(codeOf("Florence, France", FLORENCE)).toEqual(["Florence, United States", "Florence, Italy"]);
+    expect(codeOf("Nowhere", [])).toBeNull();
+  });
+});
+
+it("knows the countries by the names that people and providers use", () => {
+  expect(endsWithCountry("London, UK", "GB")).toBe(true);
+  expect(endsWithCountry("Paris, Texas, USA", "US")).toBe(true);
+  expect(endsWithCountry("Florence", "IT")).toBe(false);
+  expect(withCountry("Florence, Italy", "IT")).toBe("Florence, Italy");
+  expect(withCountry("Florence", "IT")).toBe("Florence, Italy");
+  expect(cityOf("Florence, Italy")).toBe("Florence");
+  expect(samePlace("Florence, Italy", "florence")).toBe(true);
+  expect(samePlace("Florence, Italy", "Florence, United States")).toBe(false);
+});
+
+it("understands the country as the answer", () => {
+  const choices = ["Birmingham, United States", "Birmingham, United Kingdom"];
+  expect(chosenCity("the one in the UK", choices)).toBe("Birmingham, United Kingdom");
+  expect(chosenCity("United States please", choices)).toBe("Birmingham, United States");
+  expect(chosenCity("let us think about it", choices)).toBeNull();
+  expect(chosenCity("the UK, not the USA", choices)).toBeNull();
+});
+
+describe("a trip to a name that several countries have", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** A planner that searches with a pretended Duffel, and what it asked for. */
+  async function start() {
+    const routes: string[] = [];
+    vi.stubGlobal("fetch", async (input: URL | string, init?: RequestInit) => {
+      const url = new URL(input);
+      if (url.pathname === "/places/suggestions") {
+        const isLisbon = url.searchParams.get("query") === "Lisbon";
+        const found = isLisbon ? [airport("Lisbon", "PT", "LIS")] : FLORENCE;
+        return Response.json({ data: found.map((one) => ({ iata_code: one.code, iata_country_code: one.country, name: one.name, city_name: one.city, type: "airport" })) });
+      }
+      if (url.pathname === "/air/offer_requests") {
+        routes.push(JSON.parse(init!.body as string).data.slices[0].destination);
+        return Response.json({ data: { offers: [] } });
+      }
+      return Response.json({});
+    });
+    const agent = exports.TripAgent.getByName(crypto.randomUUID());
+    await runInDurableObject(agent, (instance: TripAgent) => {
+      Object.assign(instance, { env: { ...env, DEMO: "false", DUFFEL_ACCESS_TOKEN: "duffel_test_example" } });
+    });
+    await agent.updateDetails({ origin: "Lisbon", destination: "Florence", departOn: DEPART, returnOn: RETURN, travellers: 1, budget: 900, needsTransport: false });
+    const state = () => runInDurableObject(agent, (instance: TripAgent) => instance.state);
+    return { agent, routes, state };
+  }
+
+  it("searches for no flights before the user says which one", async () => {
+    const { agent, routes, state } = await start();
+    expect(routes).toEqual([]);
+    expect((await state()).messages.at(-1)!.text).toBe("There is more than one Florence. Do you mean “Florence, United States” or “Florence, Italy”?");
+    await agent.updateDetails({ destination: "Florence, Italy" });
+    expect(routes).toEqual(["FLR"]);
+  });
+
+  it("takes the country as the answer in the chat", async () => {
+    const { agent, routes, state } = await start();
+    await agent.sendMessage("Italy");
+    expect((await state()).details).toMatchObject({ origin: "Lisbon", destination: "Florence, Italy" });
+    expect(routes).toEqual(["FLR"]);
+  });
+});

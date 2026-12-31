@@ -1,6 +1,7 @@
 import { CalendarDays, Moon, Users } from "lucide-react";
 import { useState } from "react";
 import { placeOf, tripNights, type TripState } from "../agent/state";
+import { endsWithCountry } from "../domain/cities";
 import { countryName, formatDateRange, plural } from "../domain/format";
 import { nights } from "../domain/trip";
 import { Flag } from "./flag";
@@ -37,7 +38,7 @@ export function TripOverview({ trip }: { trip: TripState }) {
           <Flag country={country} />
           <span className="min-w-0 wrap-anywhere">
             {destination}
-            {country && <span className="font-normal text-muted-foreground">, {countryName(country)}</span>}
+            {country && !endsWithCountry(destination, country) && <span className="font-normal text-muted-foreground">, {countryName(country)}</span>}
           </span>
         </h2>
         {stops.length > 0 && <p>Then {stops.map((stop) => stop.destination).join(", then ")}</p>}

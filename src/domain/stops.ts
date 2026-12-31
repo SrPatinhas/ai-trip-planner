@@ -1,3 +1,4 @@
+import { cityOf } from "./cities";
 import { formatDateRange, plural } from "./format";
 import { addDays, nights, type TripDetails } from "./trip";
 
@@ -25,7 +26,13 @@ export const FIRST_STAY = "stay";
 export const stayKey = ({ id }: Pick<Stop, "id">): string => `${FIRST_STAY}-${id}`;
 export const stayKeys = ({ stops }: { stops?: Stop[] }): string[] => [FIRST_STAY, ...(stops ?? []).map(stayKey)];
 
-export const samePlace = (a: string | null, b: string | null): boolean => a?.trim().toLowerCase() === b?.trim().toLowerCase();
+/** "Florence" is also "Florence, Italy", but not when both name a country and they differ. */
+export function samePlace(a: string | null, b: string | null): boolean {
+  if (!a || !b) return a === b;
+  const [one, other] = [a, b].map((place) => place.trim().toLowerCase());
+  if (one === other) return true;
+  return !(a.includes(",") && b.includes(",")) && cityOf(one!) === cityOf(other!);
+}
 
 export interface StayDates {
   checkIn: string;

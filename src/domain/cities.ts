@@ -1,0 +1,120 @@
+import { countryName } from "./format";
+
+/** An airport, or a city with several, as the flight provider lists it. */
+export interface CityMatch {
+  code: string;
+  /** The code of the country, or null when the provider doesn't say. */
+  country: string | null;
+  /** The city, also for an airport. */
+  city: string;
+  /** What the airport itself is called. */
+  name: string;
+  /** Covers all airports of a city. Only large cities have one. */
+  isCity: boolean;
+}
+
+/** What people and providers write instead of the full name. */
+const ALIASES: Record<string, string[]> = {
+  GB: ["uk", "great britain", "england", "scotland", "wales", "northern ireland"],
+  US: ["usa", "us", "united states of america", "america"],
+  AE: ["uae"],
+  CZ: ["czech republic"],
+  NL: ["holland", "the netherlands"],
+  TR: ["turkey"],
+};
+const LETTERS: Record<string, string> = { ł: "l", ø: "o", ı: "i", ß: "ss", đ: "d", æ: "ae" };
+
+/** Only lower-case letters and digits with single spaces, so that "Málaga" and "malaga" are the same. */
+const simple = (text: string): string =>
+  text
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/\p{M}|['’.]/gu, "")
+    .replace(/[łøıßđæ]/g, (letter) => LETTERS[letter]!)
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+
+const countryNames = (country: string): string[] => [countryName(country), ...(ALIASES[country] ?? [])].map(simple);
+
+/** Whether an address or a place ends with this country: "Florence, Italy", or "London, UK". */
+export const endsWithCountry = (text: string, country: string): boolean =>
+  countryNames(country).some((name) => ` ${simple(text)}`.endsWith(` ${name}`));
+
+/** "Florence" for "Florence, Italy". */
+export const cityOf = (place: string): string => place.split(",")[0]!.trim();
+
+/** Adds the country, unless the place already has it. */
+export const withCountry = (place: string, country: string): string =>
+  endsWithCountry(place, country) ? place : `${place}, ${countryName(country)}`;
+
+/** One letter added, left out or changed, as between Lisboa and Lisbon. */
+function isNearly(a: string, b: string): boolean {
+  if (Math.min(a.length, b.length) < 5 || Math.abs(a.length - b.length) > 1) return false;
+  let start = 0;
+  while (start < a.length && a[start] === b[start]) start++;
+  const [restA, restB] = [a.slice(start), b.slice(start)];
+  return restA.slice(1) === restB.slice(1) || restA.slice(1) === restB || restA === restB.slice(1);
+}
+
+const hasWords = (text: string, words: string): boolean => {
+  const all = new Set(text.split(" "));
+  return words.split(" ").every((word) => all.has(word));
+};
+
+export type FoundCity =
+  | { status: "found"; match: CityMatch }
+  /** `isShared` when several places have this name. Otherwise none has it, and the choices are only similar. */
+  | { status: "unsure"; isShared: boolean; choices: string[] }
+  | { status: "none" };
+
+const MAX_CHOICES = 3;
+
+/**
+ * Picks the place that a name means. The provider's first answer is often a
+ * small airport elsewhere, such as Florence in South Carolina, or only looks
+ * similar. So the user is asked unless one country is left.
+ */
+export function findCity(name: string, matches: CityMatch[]): FoundCity {
+  const inCountry = matches.filter(({ country }) => country && endsWithCountry(name, country) && simple(name) !== simple(countryName(country)));
+  const open = inCountry.length > 0 ? inCountry : matches;
+  const wanted = simple(name);
+  const variants = [wanted, simple(cityOf(name))];
+  const country = inCountry[0]?.country;
+  for (const ending of country ? countryNames(country) : []) {
+    if (wanted.endsWith(` ${ending}`)) variants.push(wanted.slice(0, -ending.length - 1));
+  }
+  // Without its country in the answers, "Florence, France" must not become just any Florence.
+  const names = inCountry.length > 0 || !name.includes(",") ? variants : [wanted];
+
+  const tests: ((match: CityMatch) => boolean)[] = [
+    ({ code, city }) => names.some((one) => one === simple(city) || one === code.toLowerCase()),
+    ({ city }) => names.some((one) => isNearly(one, simple(city))),
+    ({ city, name: airport }) => names.some((one) => hasWords(simple(`${city} ${airport}`), one) || hasWords(one, simple(city))),
+  ];
+  for (const test of tests) {
+    const fits = open.filter(test);
+    if (fits.length === 0) continue;
+    const main = fits.find(({ isCity }) => isCity);
+    if (main || new Set(fits.map((match) => match.country)).size === 1) return { status: "found", match: main ?? fits[0]! };
+    return { status: "unsure", isShared: true, choices: choicesFrom(fits) };
+  }
+  // Duffel answers "Crete" with Kalamazoo. Only names that start alike are worth a question.
+  const choices = choicesFrom(open.filter(({ city }) => simple(city).slice(0, 3) === wanted.slice(0, 3)));
+  return choices.length > 0 ? { status: "unsure", isShared: false, choices } : { status: "none" };
+}
+
+const choicesFrom = (matches: CityMatch[]): string[] =>
+  [...new Set(matches.filter(({ country }) => country).map(({ city, country }) => withCountry(city, country!)))].slice(0, MAX_CHOICES);
+
+/** The one choice that an answer names, such as "Italy" or "the one in the UK". */
+export function chosenCity(answer: string, choices: string[]): string | null {
+  const said = ` ${simple(answer)} `;
+  const isSaid = (name: string) => said.includes(` ${name} `);
+  const named = choices.filter((choice) => {
+    const land = simple(choice.slice(choice.lastIndexOf(",") + 1));
+    const aliases = Object.entries(ALIASES).find(([country]) => simple(countryName(country)) === land)?.[1] ?? [];
+    // "Let us go" is not the United States.
+    return isSaid(land) || aliases.some((alias) => alias !== "us" && isSaid(alias));
+  });
+  return named.length === 1 ? named[0]! : null;
+}

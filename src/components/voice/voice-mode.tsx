@@ -23,6 +23,7 @@ interface VoiceModeProps {
   onSend: Send;
   onChoose: (list: "flights" | "stays", id: string, searchId: string | null) => Promise<string | null>;
   onSearch: (part: keyof Searches) => Promise<string | null>;
+  onPlace: (field: "origin" | "destination", name: string) => Promise<string | null>;
   onPlanner: (tab: PlannerTab) => void;
   dates: DateActions;
   onView: OnView;
@@ -33,7 +34,7 @@ const LINES = 4;
 const LINES_WITH_CARDS = 1;
 
 /** Talking to the planner. Opening it starts no call, because there are only a few a day. */
-export function VoiceMode({ conversationId, trip, onSend, onChoose, onSearch, onPlanner, onView, dates }: VoiceModeProps) {
+export function VoiceMode({ conversationId, trip, onSend, onChoose, onSearch, onPlace, onPlanner, onView, dates }: VoiceModeProps) {
   const call = useCall();
   const { failed, inBox, retry, discard, say } = useUnsent(conversationId, onSend, trip.messages);
   // There is no message box here, so a message that went back to it is shown with the others.
@@ -83,6 +84,7 @@ export function VoiceMode({ conversationId, trip, onSend, onChoose, onSearch, on
           busy={trip.busy}
           onSay={(text) => say(text, shownListId(trip))}
           onSearch={onSearch}
+          onPlace={onPlace}
           onPlanner={onPlanner}
           next={view}
         />

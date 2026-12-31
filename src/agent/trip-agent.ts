@@ -24,6 +24,7 @@ import {
   unresolved,
 } from "../domain/booking";
 import { bestFlights } from "../domain/flights";
+import { chosenCity } from "../domain/cities";
 import { countryName, formatDate, formatDateRange, formatEuros, formatMoney, forSpeech, plural } from "../domain/format";
 import { canView, filtersSaid, type ListName, type ListView, MAX_SHOWN, sortSaid } from "../domain/list-view";
 import { type Limited, limitMessage, MAX_CALL_MINUTES, MAX_WATCHES } from "../domain/limits";
@@ -65,7 +66,7 @@ import {
   watchRequestSchema,
 } from "../domain/watch";
 import { bookingProvider } from "../providers/booking";
-import { messageFor, ProviderError } from "../providers/errors";
+import { messageFor, ProviderError, UnclearPlaceError } from "../providers/errors";
 import { flightProvider } from "../providers/flights";
 import { placeProvider } from "../providers/places";
 import { priceProvider } from "../providers/prices";
@@ -127,6 +128,7 @@ import {
   stayPlace,
   TRIP_DELETED,
   type TripState,
+  unclearPlace,
   withoutOutdated,
 } from "./state";
 
@@ -414,6 +416,15 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
         history,
       });
       const checked = withoutInventedPrices(changes, message);
+      // "Italy" answers which Florence was meant.
+      const open = unclearPlace(this.state);
+      const meant = open && chosenCity(message, open.choices);
+      if (open && meant) {
+        const other = open.field === "origin" ? "destination" : "origin";
+        // The answer alone names no other end of the trip.
+        if (checked.changes[other] && meant.endsWith(`, ${checked.changes[other]}`)) delete checked.changes[other];
+        checked.changes[open.field] = meant;
+      }
       const before = this.state;
       const hasChanged = () => JSON.stringify([before.details, before.stops]) !== JSON.stringify([this.state.details, this.state.stops]);
       let dates = asksForDates ?? null;
@@ -1677,7 +1688,8 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     } catch (error) {
       if (this.state.cleared) throw error;
       if (!(error instanceof ProviderError)) console.error(`Search failed: ${part}`, error);
-      store({ ...noChoice, status: "failed", inputs, problem: messageFor(error, fallback) });
+      const unclear = error instanceof UnclearPlaceError ? { place: error.place, choices: error.choices } : null;
+      store({ ...noChoice, status: "failed", inputs, problem: messageFor(error, fallback), ...(unclear && { unclear }) });
     }
   }
 

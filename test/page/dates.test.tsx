@@ -125,7 +125,7 @@ it("shows the other icon until a flag has loaded", async () => {
 describe("the chat", () => {
   const nothing = async () => null;
   const chat = (state: TripState, onSend = vi.fn(async () => true)) => (
-    <Chat conversationId="dates" trip={state} onSend={onSend} onChoose={nothing} onSearch={nothing} onPlanner={() => {}} dates={actions()} onView={nothing} />
+    <Chat conversationId="dates" trip={state} onSend={onSend} onChoose={nothing} onSearch={nothing} onPlace={nothing} onPlanner={() => {}} dates={actions()} onView={nothing} />
   );
   it("shows the dates instead of the flights while they are compared, and says which list a message is about", async () => {
     Element.prototype.scrollTo = vi.fn() as never;

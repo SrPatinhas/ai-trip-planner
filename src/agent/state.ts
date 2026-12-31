@@ -27,6 +27,16 @@ export interface Choice<Option> {
   inputs: string | null;
   /** Why the search failed, for the user. */
   problem: string | null;
+  /** When it failed because a place was not clear: what the user called it, and what it can be. */
+  unclear?: { place: string; choices: string[] } | null;
+}
+
+/** The end of the trip that the flight search asks about, or null. */
+export function unclearPlace({ flights, details }: Pick<TripState, "flights" | "details">): { field: "origin" | "destination"; choices: string[] } | null {
+  if (flights.status !== "failed" || !flights.unclear) return null;
+  const { place, choices } = flights.unclear;
+  const field = details.destination === place ? "destination" : details.origin === place ? "origin" : null;
+  return field && { field, choices };
 }
 
 export const noChoice = { status: "idle", options: [], selectedId: null, searchId: null, inputs: null, problem: null } satisfies Choice<never>;

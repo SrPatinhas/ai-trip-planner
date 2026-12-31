@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { countryName } from "../domain/format";
+import { endsWithCountry, withCountry } from "../domain/cities";
 import { addUp, type Money } from "../domain/money";
 import type { StayOffer, StayQuery } from "../domain/stays";
 import { ANYWHERE, type StayType } from "../domain/trip";
@@ -201,14 +201,15 @@ export class LiteApiStays implements StayProvider {
     const ask = async (textQuery: string) =>
       (await this.request(`/v3.0/data/places?${new URLSearchParams({ textQuery })}`, places, { signal })).data;
     let place: FoundPlace | undefined;
-    if (near) {
+    // A stop such as "Bratislava, Slovakia" already says where it is.
+    if (near && !destination.includes(",")) {
       // A stop is mostly in the country of the first destination, but Vienna and Bratislava are not.
-      const inside = await ask(`${name}, ${countryName(near)}`);
-      place = inside.find((found) => isIn(found, stayArea === ANYWHERE ? destination : stayArea, countryName(near)));
+      const inside = await ask(withCountry(name, near));
+      place = inside.find((found) => isIn(found, stayArea === ANYWHERE ? destination : stayArea, near));
       place ??= (await ask(name))[0];
     } else {
       // "Rome" alone finds the one in Georgia, USA.
-      [place] = await ask(country ? `${name}, ${countryName(country)}` : name);
+      [place] = await ask(country ? withCountry(name, country) : name);
     }
     if (!place) throw new ProviderError(`I couldn't find "${name}" to search for stays. Try another area.`);
     return place.placeId;
@@ -264,7 +265,7 @@ const plain = (text: string): string => text.normalize("NFD").replace(/\p{M}/gu,
 
 /** Whether the search found this name in this country, and not something that only resembles it. */
 const isIn = ({ displayName, formattedAddress }: FoundPlace, name: string, country: string): boolean =>
-  plain(displayName ?? "") === plain(name) && plain(formattedAddress ?? "").endsWith(plain(country));
+  plain(displayName ?? "") === plain(name) && endsWithCountry(formattedAddress ?? "", country);
 
 /** Two adults to a room, so five travellers get three rooms. */
 function rooms(travellers: number): { adults: number }[] {

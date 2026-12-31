@@ -18,7 +18,7 @@ Date options of the trip: ${dateOptions.length ? dateOptions.map((option) => `\n
 Places after the first destination: ${stops.length ? stops.map((stop) => `\n- ${stop}`).join("") : "none"}
 
 Fill "changes" with only what the latest message states or corrects. Use null for everything else.
-- origin, destination: a city or airport, as a name. With several places to stay at, "destination" is the first one.
+- origin, destination: a city or airport, by its English name, such as "Rome" for "Roma". Add the country only if they name it, or if it answers the last question: "Florence, Italy". With several places to stay at, "destination" is the first one.
 - departOn, returnOn: YYYY-MM-DD, always after today. Work out relative dates such as "next Friday". For "5 nights", add them to the departure date.
 - travellers: the number of people, including the user. "Me and my wife" is 2.
 - budget: the total in euros for the whole trip and everyone. If the message gives another currency, use null.
