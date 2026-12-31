@@ -12,7 +12,7 @@ const EMAIL = /[^\s@<>,;]+@[^\s@<>,;]+\.\p{L}{2,}/giu;
 const DOCUMENT =
   /\b(?:passport|id card|identity card|driving licen[cs]e)(?:\s+(?:number|no\.?|is|number is))?[\s:#]*(?=[a-z]*\d)[a-z0-9]{5,}/gi;
 const BIRTH_DATE = new RegExp(
-  `(?:\\b(?:born|date[ -]of[ -]birth|birth[ -]?date|birthday(?: is|:|'s))|\\bd\\.? ?o\\.? ?b\\.?)(?!\\p{L})[^.;!?\\n]{0,30}?(?:${FULL_DATE}|${SHORT_DATE})`,
+  `(?:\\b(?:born|date[ -]of[ -]birth|birth[ -]?date|birthday(?: is|:|'s))|\\bd\\.? ?o\\.? ?b\\.?)(?!\\p{L})[^.;!?]{0,30}?(?:${FULL_DATE}|${SHORT_DATE})`,
   "giu",
 );
 const DATE_WITH_YEAR = new RegExp(`\\b(?:${FULL_DATE}|${TWO_DIGIT_YEAR})\\b`, "gi");
@@ -20,11 +20,12 @@ const DATE_WITH_YEAR = new RegExp(`\\b(?:${FULL_DATE}|${TWO_DIGIT_YEAR})\\b`, "g
 const DIGIT_GROUPS = /(?<![\d\p{Sc}])(?:\+\s?)?\d(?:[ .()-]{0,2}\d)*/gu;
 const PHONE = /(?<![\d\p{Sc}])(?:\+\s?)?\d(?:[ .()-]{0,2}\d){8,14}(?!\d)/gu;
 const NAME =
-  /\b(name(?: is|:|'s)\s+)\p{L}[\p{L}\p{M}'’ -]*?(?=\s+(?:and|from|to|with|for|born|going|travelling|i|i'm|we|we're|my|her|his|their)\b|\s*[,.;!?\d[\u0000]|\s*$)/giu;
+  /\b(name(?: is|:|'s)\s+)\p{L}[\p{L}\p{M}'’ -]*?(?=\s+(?:and|from|to|with|for|born|going|travelling|i|i'm|we|we're|my|her|his|their)\b|\s*[,.;!?\d[\u0000\n]|\s*$)/giu;
 // Require a clause separator or a travel verb with a date or route after it.
-// A bare word such as "To" can be part of a name.
+// A bare word such as "To" can be part of a name. A message can have several
+// lines, and a list of names can too, so a new line counts as a comma.
 const NAMES =
-  /\b(names(?: are|:)\s+)[^.;!?\n]+?(?=(?:\s*,\s*(?:and\s+)?|\s+and\s+)(?:from|to|leaving|departing|return(?:ing)?|going|travell?ing|flying)\b|\s+(?:leaving|departing|return(?:ing)?|going|travell?ing|flying)\s+(?:\u0000date:|\d|(?:on|for|from|to)\b)|\s*\u0000date:|[.;!?\n]|$)/gi;
+  /\b(names(?: are|:)\s+)[^.;!?]+?(?=(?:\s*[,\n]\s*(?:and\s+)?|\s+and\s+)(?:from|to|leaving|departing|return(?:ing)?|going|travell?ing|flying)\b|\s+(?:leaving|departing|return(?:ing)?|going|travell?ing|flying)\s+(?:\u0000date:|\d|(?:on|for|from|to)\b)|\s*\u0000date:|[.;!?]|$)/gi;
 
 const REMOVED = "[removed]";
 

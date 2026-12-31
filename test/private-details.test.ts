@@ -41,6 +41,12 @@ describe("removePrivateDetails", () => {
       "Our names are Test To and Example Person leaving 2027-05-12.",
       "Our names are [removed] leaving 2027-05-12.",
     ],
+    ["Names: Ana Silva\nRui Costa\nto Rome", "Names: [removed]\nto Rome"],
+    ["Our names are Ana Silva,\nRui Costa\n\nleaving 2027-05-12", "Our names are [removed]\n\nleaving 2027-05-12"],
+    ["my name is Ana Silva\nBudget €900", "my name is [removed]\nBudget €900"],
+    ["Date of birth:\n12 May", "[removed]"],
+    ["born on\n3 May 1985\nto Rome", "[removed]\nto Rome"],
+    ["passport number\nCA123456", "[removed]"],
   ])("cleans %s", (text, expected) => expect(clean(text)).toBe(expected));
 
   it.each([
@@ -54,6 +60,7 @@ describe("removePrivateDetails", () => {
     "2027-05-12 2027-05-16 2 900",
     "2027-05-12 900",
     "budget €900 12-05-27 1500",
+    "Lisbon to Rome\n12 May 2027 to 16 May 2027\n2 people\n€900",
     "a birthday trip on 12 May 2027",
     "€1 000 000 is too much",
     "What's the name of the airport?",
