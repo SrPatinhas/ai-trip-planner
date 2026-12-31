@@ -7,6 +7,7 @@ import {
   STAY_TYPES,
   type TripDetails,
 } from "../domain/trip";
+import { LockNote } from "./booking-lock";
 import { Field, FIELDS, Hint, Section } from "./section";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
@@ -15,6 +16,8 @@ import { NativeSelect, NativeSelectOption } from "./ui/native-select";
 interface DetailsFormProps {
   details: TripDetails;
   disabled: boolean;
+  /** What a booking was made with. These can be read, but not changed. */
+  locked?: DetailField[];
   /** Resolves to null when the changes could not be sent. */
   onSave: (changes: DetailChanges) => Promise<SavedDetails | null>;
 }
@@ -29,7 +32,7 @@ function read(name: DetailField, text: string): unknown {
   return NUMBERS.includes(name) ? Number(value) : value;
 }
 
-export function DetailsForm({ details, disabled, onSave }: DetailsFormProps) {
+export function DetailsForm({ details, disabled, locked = [], onSave }: DetailsFormProps) {
   /** Only what the user typed and has not saved. Every other field shows the trip as it is. */
   const [edits, setEdits] = useState<Partial<Record<DetailField, string>>>({});
 
@@ -39,7 +42,8 @@ export function DetailsForm({ details, disabled, onSave }: DetailsFormProps) {
   const field = (name: DetailField) => ({
     name,
     "aria-invalid": refused.includes(name) || undefined,
-    value: edits[name] ?? String(details[name] ?? ""),
+    readOnly: locked.includes(name) || undefined,
+    value: (locked.includes(name) ? undefined : edits[name]) ?? String(details[name] ?? ""),
     onChange: ({ target }: { target: { value: string } }) =>
       setEdits((current) => ({ ...current, [name]: target.value })),
   });
@@ -47,7 +51,7 @@ export function DetailsForm({ details, disabled, onSave }: DetailsFormProps) {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (disabled) return;
-    const sent = Object.entries(edits) as [DetailField, string][];
+    const sent = (Object.entries(edits) as [DetailField, string][]).filter(([name]) => !locked.includes(name));
     const changes: DetailChanges = {};
     for (const [name, text] of sent) changes[name] = read(name, text);
     setResult(undefined);
@@ -68,6 +72,9 @@ export function DetailsForm({ details, disabled, onSave }: DetailsFormProps) {
 
   return (
     <Section title="Trip details">
+      {locked.length > 0 && (
+        <LockNote>Part of the trip is booked, so the route, dates and travellers that it was booked with can't change. Cancel the booking first to change them.</LockNote>
+      )}
       <form className={FIELDS} onSubmit={submit}>
         <Field label="From">
           <Input {...field("origin")} maxLength={80} />

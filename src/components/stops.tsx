@@ -6,7 +6,9 @@ import { formatDateRange, plural } from "../domain/format";
 import { FIRST_STAY, MAX_STOP_NIGHTS, MAX_STOPS, stayKey, type Stop, type StopRequest, tooManyNights } from "../domain/stops";
 import { sharedCountry } from "../domain/stays";
 import { ANYWHERE, nights } from "../domain/trip";
+import { isHeld } from "../domain/booking";
 import { ActionButton } from "./action-button";
+import { LockNote } from "./booking-lock";
 import { Flag } from "./flag";
 import { Field, FIELDS, Hint, Section } from "./section";
 import { Input } from "./ui/input";
@@ -89,6 +91,7 @@ interface StopItemProps {
 
 function StopItem({ number, stop, trip, next, onStop }: StopItemProps) {
   const self = useRef<HTMLLIElement>(null);
+  const held = isHeld(trip.booking, stayKey(stop));
   /** What the user typed and has not saved. */
   const [edit, setEdit] = useState<{ nights: string; area: string } | null>(null);
   const { destination, area } = stop;
@@ -112,7 +115,7 @@ function StopItem({ number, stop, trip, next, onStop }: StopItemProps) {
         {trip.details.returnOn ? <Nights trip={trip} stay={key} /> : plural(stop.nights, "night")}
         {area !== ANYWHERE && `, ${area}`}
       </Hint>
-      {edit && (
+      {edit && !held && (
         <div className={FIELDS}>
           <Field label="Nights">
             <Input
@@ -128,7 +131,8 @@ function StopItem({ number, stop, trip, next, onStop }: StopItemProps) {
           </Field>
         </div>
       )}
-      <div className="flex flex-wrap gap-2">
+      {held && <LockNote>This stay is booked, so its place, area and nights stay as they are. You can cancel it under Booking.</LockNote>}
+      {!held && (<div className="flex flex-wrap gap-2">
         {edit ? (
           <ActionButton blocked={trip.busy || !typed.nights || (Number(typed.nights) === stop.nights && (typed.area.trim() || ANYWHERE) === area)} next={self} label={`Save ${destination}`} onAction={save}>
             Save
@@ -162,7 +166,7 @@ function StopItem({ number, stop, trip, next, onStop }: StopItemProps) {
         <ActionButton quiet blocked={trip.busy} next={next} label={`Remove ${destination}`} onAction={() => onStop({ action: "remove", destination })}>
           Remove
         </ActionButton>
-      </div>
+      </div>)}
     </li>
   );
 }

@@ -2900,3 +2900,16 @@ The same as 033.
 **Outcome**
 
 CodeRabbit's last seven findings on #23 came shortly before the merge. All of them were right. One is part of 033, and this pull request fixes the other six.
+
+## 035: Booking screens
+
+- **Date:** 2026-12-31
+- **Tool:** Claude Code (Claude Opus 5.6)
+
+**Prompt**
+
+The same as 033.
+
+**Outcome**
+
+Step R5: a review of every item with its dates, terms and price before anything starts, one status for each item, and a lock on what is booked. Trying to change a booked item opens a dialog that says what cancelling means. The page and the agent use the same list of items, so the review can't differ from what is approved.

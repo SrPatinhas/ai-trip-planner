@@ -50,6 +50,8 @@ Stack: TanStack Start, React 19, Vite 8, Cloudflare Agents (one Durable Object p
 - **The LLM still only reads.** `Reading` in `src/agent/assistant.ts` gains a structured `request`, such as shift dates or find cheaper. Code decides and runs it. `DemoAssistant` learns the same requests.
 - **Booking items get a `key`** next to `kind`, because a trip can have several stays. `isHeld`, `moveItem` and workflow step names use it. Saved bookings without one still load. The flight and the first stay keep `flight` and `stay` as their keys, and every other stay has `stay-<id>`.
 - **A trip has one first destination and up to three stops.** Flights go to the first destination and back from there. A stop has a number of nights, and the first destination keeps the rest, so that moving the dates or choosing a later flight changes only that stay. Flights home from another city and travel between the places are not part of it.
+- **The review and the booking share one list.** `itemsToBook` in `src/agent/booking-items.ts` makes the items that the page shows and that the workflow asks approval for. A chosen item says "Selected". Only the provider's confirmation makes it "Booked".
+- **A lock explains itself.** What is booked can still be compared. Trying to change it opens a dialog with the terms and what happens to the rest of the trip, and only a clear yes cancels it.
 - **New state fields have defaults** filled in by `onStart`, as today.
 
 ## Phases

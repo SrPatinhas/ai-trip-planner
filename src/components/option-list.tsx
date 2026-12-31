@@ -1,8 +1,9 @@
 import { Columns3 } from "lucide-react";
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
 import type { Choice } from "../agent/state";
 import type { ListName } from "../domain/list-view";
 import { ActionButton } from "./action-button";
+import { type BookingLock, CancelDialog, canCancel, LockNote, lockSaid } from "./booking-lock";
 import { type CompareRow, CompareTable } from "./compare-table";
 import { NothingFits } from "./list-controls";
 import { Hint, Section, SourceNote } from "./section";
@@ -28,6 +29,8 @@ interface OptionListProps<Option> {
   /** Both resolve to why nothing was done, or to null. */
   onSelect: (id: string) => Promise<string | null>;
   onSearch: () => Promise<string | null>;
+  /** Set while the choice is booked. Comparing goes on, and changing it is explained first. */
+  lock?: BookingLock | null;
   render: (option: Option) => ReactNode;
 }
 
@@ -46,12 +49,21 @@ export function OptionList<Option extends { id: string }>({
   waiting,
   onSelect,
   onSearch,
+  lock = null,
   render,
 }: OptionListProps<Option>) {
   const name = useId();
   /** Marked here, but not sent yet, so that arrow keys can move through the list. */
   const [draft, setDraft] = useState<{ list: string | null; id: string }>();
   const [isComparing, setComparing] = useState(false);
+  const [isAsking, setAsking] = useState(false);
+  const section = useRef<HTMLDivElement>(null);
+  /** Explains the lock instead, as long as the choice is booked. */
+  const unlessBooked = (action: () => Promise<string | null>) => async () => {
+    if (!lock || !canCancel(lock)) return action();
+    setAsking(true);
+    return null;
+  };
   const isShown = (id: string | null | undefined) => shown.some((option) => option.id === id);
   // A mark that a filter took off the screen can't be chosen by accident.
   const marked = draft?.list === choice.searchId && isShown(draft.id) ? draft.id : choice.selectedId;
@@ -66,7 +78,8 @@ export function OptionList<Option extends { id: string }>({
   if (choice.status === "idle" && (disabled || !waiting)) return null;
 
   return (
-    <Section title={title} note={<SourceNote>{note}</SourceNote>}>
+    <Section title={title} note={<SourceNote>{note}</SourceNote>} ref={section} tabIndex={-1}>
+      {lock && <LockNote>{lockSaid(lock)}</LockNote>}
       {choice.status === "idle" && <p>There is no current list. Search to get one.</p>}
       {choice.status === "searching" && <p>Searching…</p>}
       {choice.status === "failed" && <p className="text-destructive">{choice.problem}</p>}
@@ -98,15 +111,16 @@ export function OptionList<Option extends { id: string }>({
         </fieldset>
       )}
       {choice.status === "ready" && (
-        <ActionButton blocked={disabled || !marked || !isShown(marked) || marked === choice.selectedId} onAction={() => choose(marked!)}>
-          {marked && marked === choice.selectedId ? "Chosen" : "Choose this option"}
+        <ActionButton blocked={disabled || !marked || !isShown(marked) || marked === choice.selectedId} onAction={unlessBooked(() => choose(marked!))}>
+          {marked && marked === choice.selectedId ? (lock?.item.status === "booked" ? "Booked" : "Chosen") : "Choose this option"}
         </ActionButton>
       )}
       {choice.status !== "searching" && (
-        <ActionButton quiet blocked={disabled} onAction={onSearch}>
+        <ActionButton quiet blocked={disabled} onAction={unlessBooked(onSearch)}>
           {choice.status === "idle" ? "Search" : "Search again"}
         </ActionButton>
       )}
+      <CancelDialog lock={lock} open={isAsking} onOpen={setAsking} isChange next={section} />
     </Section>
   );
 }

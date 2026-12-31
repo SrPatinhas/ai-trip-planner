@@ -126,7 +126,8 @@ describe("asking for approval", () => {
     expect(minutes).toBeLessThanOrEqual(30);
 
     const stay = await itemOf(agent, "stay");
-    expect(stay.facts!.join()).toMatch(/12 May .* to .*16 May .*4 nights.*Room.*Refundable/);
+    expect(stay.facts!.join()).toMatch(/12 May .* to .*16 May .*4 nights.*Room/);
+    expect(stay.terms).toMatch(/^(?:Refundable|Free to cancel)/);
     expect(stay.payAtStay).toMatchObject({ currency: "EUR" });
   });
 

@@ -105,7 +105,7 @@ describe("the stays of several places", () => {
     const panel = { saved: true, online: true, onStart: nothing, onApprove: nothing, onDecline: nothing, onCancel: nothing, onNotBooked: nothing };
     const { rerender } = render(<BookingPanel trip={trip} {...panel} />);
     expect(screen.queryByRole("button", { name: "Book this trip" })).toBeNull();
-    const item = (key: string, kind: string, title: string, status: string) => ({ key, kind, title, status, price: money(1), approvalId: key });
+    const item = (key: string, kind: string, title: string, status: string) => ({ key, kind, title, status, offerId: "s", price: money(80), approvalId: key });
     const booking = { id: "b", running: false, items: [item("flight", "flight", "Flight", "booked"), item("stay", "stay", "Casa, Rome", "booked"), item("stay-b1", "stay", "Casa, Florence", "failed")] };
     rerender(<BookingPanel trip={{ ...chosen, booking } as unknown as TripState} {...panel} />);
     expect(screen.getByRole("listitem", { name: "Casa, Rome: Booked (test)" })).toBeTruthy();

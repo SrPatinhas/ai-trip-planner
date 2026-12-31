@@ -68,10 +68,9 @@ export const flightFacts = ({ outbound, inbound }: FlightOffer): string[] =>
   });
 
 /** What the user approves for a stay. */
-export const stayFacts = ({ room, refundable }: StayOffer, dates: { checkIn: string; checkOut: string }): string[] => [
+export const stayFacts = ({ room }: StayOffer, dates: { checkIn: string; checkOut: string }): string[] => [
   `${formatDate(dates.checkIn)} to ${formatDate(dates.checkOut)}, ${plural(nights(dates), "night")}`,
   room,
-  refundable ? "Refundable" : "Not refundable",
 ];
 
 export function describeStay(stay: StayOffer): string {

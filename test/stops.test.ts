@@ -7,7 +7,8 @@ import type { Reading } from "../src/agent/assistant";
 import { costsOf, moveDate } from "../src/agent/date-options";
 import { chosenStays, openStay, searchInputs, shownListId, stayDates, stayOf, type TripState } from "../src/agent/state";
 import type { TripAgent } from "../src/agent/trip-agent";
-import { itemKey } from "../src/domain/booking";
+import { itemsToBook } from "../src/agent/booking-items";
+import { itemKey, lockedFields } from "../src/domain/booking";
 import { FIRST_STAY, plannedNights, stayKey, stayKeys } from "../src/domain/stops";
 import type { Party } from "../src/domain/travellers";
 import { DemoBooking } from "../src/providers/demo-booking";
@@ -359,7 +360,12 @@ describe("booking several stays", () => {
   it("locks what is booked, and only that", async () => {
     const started = await twoPlaces("demo-stay-1", "demo-stay-sold-out");
     const { agent, state, add, stay, key } = started;
+    const reviewed = itemsToBook(await state());
     await agent.startBooking();
+    // What the page showed for review is what the booking asks approval for.
+    expect((await state()).booking!.items.map(({ title, price, facts, terms }) => ({ title, price, facts, terms }))).toEqual(
+      reviewed.map(({ title, price, facts, terms }) => ({ title, price, facts, terms })),
+    );
     expect(await add("Siena", 1)).toMatch(/Finish or stop the booking/);
     for (const item of ["flight", FIRST_STAY, key]) await approve(started, item);
     await ends(started);
@@ -372,6 +378,11 @@ describe("booking several stays", () => {
     expect(await agent.addDates({ action: "shift", days: 7 })).toMatch(/already booked/);
     const after = await state();
     expect([after.stops, after.stays, after.details]).toEqual([before.stops, before.stays, before.details]);
+    // The page locks these fields, and the planner refuses each of them by itself.
+    expect(lockedFields(before.booking).sort()).toEqual(["departOn", "destination", "origin", "returnOn", "travellers"]);
+    for (const change of [{ origin: "Porto" }, { destination: "Paris" }, { departOn: day(1) }, { returnOn: day(5) }, { travellers: 2 }]) {
+      expect((await agent.updateDetails(change)).refused).toEqual(Object.keys(change));
+    }
     // The place without a booking can still get another area.
     expect(await agent.setStop({ action: "set", destination: "Florence", area: "Santa Croce" })).toBeNull();
     expect((await state()).stops[0]).toMatchObject({ area: "Santa Croce", nights: 2 });
