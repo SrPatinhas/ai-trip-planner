@@ -2913,3 +2913,18 @@ The same as 033.
 **Outcome**
 
 Step R5: a review of every item with its dates, terms and price before anything starts, one status for each item, and a lock on what is booked. Trying to change a booked item opens a dialog that says what cancelling means. The page and the agent use the same list of items, so the review can't differ from what is approved.
+
+## 036: The merge conflicts of #25 and #26
+
+- **Date:** 2026-12-31
+- **Tool:** Claude Code (Claude Opus 5.6)
+
+**Prompts**
+
+> fix the merge conflicts in PR25
+
+> yes, fix the conflicts in PR26 too
+
+**Outcome**
+
+The review bot had fixed the same things on several branches, each in its own way. The city names now follow the version on `main`. The search for an area of a stop knows both the Italian province codes from `main` and the UK postcodes from #26. The tests of both sides are kept. The first prompt led to #25, which was merged before it was written down here.

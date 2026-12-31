@@ -129,6 +129,12 @@ describe("LiteApiStays", () => {
         { placeId: "cambridge-centre", displayName: "City Centre", formattedAddress: "Cambridge CB2 1TN, UK" },
       ],
       "City Centre, Cambridge": [{ placeId: "us-fallback", displayName: "City Centre", formattedAddress: "Cambridge, United States" }],
+      "near the Duomo, Pisa, Italy": [
+        { placeId: "no-address", formattedAddress: null },
+        { placeId: "wrong-city", formattedAddress: "Via Pisana, Florence, Italy" },
+      ],
+      "near the Duomo, Pisa": [{ placeId: "pisa-fallback", formattedAddress: "Piazza del Duomo, 56126 Pisa PI, Italy" }],
+      "Santa Maria, Pisa, Italy": [{ placeId: "pisa-locality", formattedAddress: "Santa Maria, 56126 Pisa PI, Italy" }],
       "Cambridge, United Kingdom": [{ placeId: "cambridge", displayName: "Cambridge", formattedAddress: "UK" }],
     };
     const searched: string[] = [];
@@ -149,13 +155,15 @@ describe("LiteApiStays", () => {
     await find("Santa Croce", "IT").catch(() => {});
     await find("Florence", "IT", "Santa Croce");
     await find("Florence", "IT", "near the Duomo");
+    await find("Pisa", "IT", "near the Duomo");
+    await find("Pisa", "IT", "Santa Maria");
     await find("Cambridge", "GB");
     await find("Cambridge", "GB", "City Centre");
     expect(asked).not.toContain("City Centre, Cambridge");
     await find("Rome", "US", "Downtown");
     // A hotel abroad is no mistake here, and its country is passed on for the screen.
     expect(await find("Bratislava", "AT")).toMatchObject([{ country: "SK" }]);
-    expect(searched).toEqual(["siena", "valencia", "croce", "duomo", "cambridge", "cambridge-centre", "right-rome", "bratislava"]);
+    expect(searched).toEqual(["siena", "valencia", "croce", "duomo", "pisa-fallback", "pisa-locality", "cambridge", "cambridge-centre", "right-rome", "bratislava"]);
     expect(asked.slice(-2)).toEqual(["Bratislava, Austria", "Bratislava"]);
   });
 
@@ -169,6 +177,36 @@ describe("LiteApiStays", () => {
     const found = await new LiteApiStays("sand_example").search({ ...query, stayArea: "anywhere", country: "IT" });
     expect(calls[0]!.url.searchParams.get("textQuery")).toBe("Rome, Italy");
     expect(found.map(({ id }) => id)).toEqual(["it"]);
+  });
+
+  it("uses the confirmed stay region instead of the flight's airport code", async () => {
+    const lookups: string[] = [];
+    const searched: string[] = [];
+    const places = [
+      { placeId: "oregon", displayName: "Portland", formattedAddress: "Portland, OR 97201, USA" },
+      { placeId: "maine", displayName: "Portland", formattedAddress: "Portland, ME 04101, USA" },
+    ];
+    vi.stubGlobal("fetch", async (input: URL, init: RequestInit) => {
+      const url = new URL(input);
+      if (url.pathname.endsWith("/places")) {
+        lookups.push(url.searchParams.get("textQuery")!);
+        return Response.json({ data: places });
+      }
+      if (url.pathname.endsWith("/hotelTypes")) return Response.json({ data: [{ id: 201, name: "Apartments" }] });
+      searched.push(JSON.parse(init.body as string).placeId);
+      return Response.json({ data: [] });
+    });
+    const find = (code: string, stayArea: string) => new LiteApiStays("sand_example").search({
+      ...query, destination: `Portland (${code}), United States`, country: "US", stayArea,
+    });
+
+    await expect(find("PWM", "anywhere")).rejects.toThrow(/Add a state or region/);
+    expect(lookups).toEqual([]);
+    await find("PWM", "Portland, ME");
+    await find("PDX", "Portland, OR");
+    await expect(find("PWM", "Portland, TX")).rejects.toThrow(/couldn't verify/);
+    expect(lookups).toEqual(["Portland, ME, United States", "Portland, OR, United States", "Portland, TX, United States"]);
+    expect(searched).toEqual(["maine", "oregon"]);
   });
 
   it("leaves out a stay whose fees are in several currencies", async () => {

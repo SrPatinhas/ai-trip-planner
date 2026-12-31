@@ -178,6 +178,18 @@ describe("a trip with several places", () => {
     expect((await state()).details).toMatchObject({ origin: "Lisbon", destination: "Rome" });
   });
 
+  it("keeps a valid new origin when the destination was empty and the proposed one is a stop", async () => {
+    const { agent, state, add } = await start();
+    expect(await add("Paris", 1)).toBeNull();
+    await agent.updateDetails({ origin: "Rome" });
+    expect((await state()).details).toMatchObject({ origin: "Rome", destination: null });
+
+    const { problems, refused } = await agent.updateDetails({ origin: "Porto", destination: "Paris" });
+    expect(problems.join()).toMatch(/Paris is already one of the other places/);
+    expect(refused).toEqual(["destination"]);
+    expect((await state()).details).toMatchObject({ origin: "Porto", destination: null });
+  });
+
   it("searches again for the first place without a stay, and leaves a later list alone", async () => {
     const { agent, state, add, flight } = await start();
     await add("Florence", 2);
