@@ -21,12 +21,13 @@ import {
   unconfirmed,
   unresolved,
 } from "../domain/booking";
-import { bestFlights, MAX_FLIGHTS } from "../domain/flights";
+import { bestFlights } from "../domain/flights";
 import { formatDate, formatEuros, formatMoney, forSpeech, plural } from "../domain/format";
+import { canView, filtersSaid, type ListName, type ListView, MAX_SHOWN, sortSaid } from "../domain/list-view";
 import { type Limited, limitMessage, MAX_CALL_MINUTES, MAX_WATCHES } from "../domain/limits";
 import { removePrivateDetails } from "../domain/private-details";
 import { type Money, samePrice } from "../domain/money";
-import { bestStays, fullPrice, MAX_STAYS, type StayQuery } from "../domain/stays";
+import { bestStays, fullPrice, type StayQuery } from "../domain/stays";
 import { summarise } from "../domain/summary";
 import {
   type DetailChanges,
@@ -69,7 +70,7 @@ import { stayProvider } from "../providers/stays";
 import { transportProvider } from "../providers/transport";
 import type { BookingParams } from "../workflows/booking";
 import { isRandomId } from "./access";
-import { type Assistant, LlmAssistant, type Reading } from "./assistant";
+import { type Assistant, LlmAssistant, type Reading, type ViewRequest } from "./assistant";
 import {
   dateOptions,
   type DateRequest,
@@ -101,11 +102,14 @@ import {
   MAX_MESSAGES,
   noChoice,
   openList,
+  placeOf,
   type Searches,
   searchInputs,
   selected,
   shownList,
+  shownFlights,
   shownListId,
+  shownStays,
   stayDates,
   TRIP_DELETED,
   type TripState,
@@ -192,6 +196,10 @@ function typeOf(message: string): unknown {
     return null;
   }
 }
+
+/** What to say when a list has options, but the filters leave none. */
+const nothingFits = (list: ListName, view: ListView): string =>
+  `I found ${list}, but none${filtersSaid(list, view)}. Say "show all" to see the others.`;
 
 export function chooseAssistant({ AI, DEMO, EVAL }: Env): Assistant {
   if (DEMO === "true" && EVAL !== "true") return new DemoAssistant();
@@ -378,7 +386,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       const { text: message, removed } = removePrivateDetails(typed, this.tripToday());
       const history = this.state.messages;
       this.say("user", message, id);
-      const { changes, pick, pickKind, watch, answer, dates: asksForDates } = await this.assistant.read(message, {
+      const { changes, pick, pickKind, watch, answer, view, dates: asksForDates } = await this.assistant.read(message, {
         today: this.tripToday(),
         details: this.state.details,
         asked: this.asked(),
@@ -407,7 +415,8 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
           else dates = found;
         } else picked = this.pickOption(pick, pickKind, seen, before);
       }
-      const lead = [removed ? PRIVATE : null, ...problems, picked];
+      const viewed = view ? this.changeView(view) : null;
+      const lead = [removed ? PRIVATE : null, ...problems, picked, viewed];
       if (dates?.action === "choose") {
         const { letter } = dates;
         const option = dateOptions(this.state).find((candidate) => candidate.letter === letter);
@@ -537,6 +546,15 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       this.reset(part);
       await this.continueTrip([]);
     });
+  }
+
+  /** Sorts and filters a list. Its choice and the trip stay as they are. */
+  @callable()
+  async setView(list: ListName, view: ListView): Promise<string | null> {
+    const { sort, only } = view ?? {};
+    const isKnown = (list === "flights" || list === "stays") && typeof sort === "string" && Array.isArray(only) && canView(list, { sort, only });
+    if (!isKnown) throw new Error("Unknown view");
+    return this.work(async () => this.update({ views: { ...this.state.views, [list]: { sort, only: [...new Set(only)] } } }));
   }
 
   @callable()
@@ -1312,11 +1330,14 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     if (flights.status === "failed") return reply(flights.problem);
     const flight = selected(flights);
     if (!flight) {
-      const cheapest = formatMoney(flights.options[0]!.price);
-      const count = flights.options.length;
-      const found = count < MAX_FLIGHTS ? `I found ${plural(count, "flight")}` : `These are the ${count} cheapest flights`;
+      const shown = shownFlights(this.state);
+      const view = this.state.views.flights;
+      const count = shown.length;
+      if (count === 0) return reply(nothingFits("flights", view));
+      const cheapest = formatMoney(shown.toSorted((a, b) => a.price.amount - b.price.amount)[0]!.price);
+      const found = count < MAX_SHOWN ? `I found ${plural(count, "flight")}` : `These are the ${count} ${sortSaid("flights", view)} flights`;
       return reply(
-        `${found} from ${details.origin} to ${details.destination}, from ${cheapest} for ${plural(details.travellers, "traveller")}. Which one would you like?`,
+        `${found} from ${details.origin} to ${details.destination}${filtersSaid("flights", view)}, from ${cheapest} for ${plural(details.travellers, "traveller")}. Which one would you like?`,
       );
     }
 
@@ -1333,17 +1354,20 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       );
     }
     if (!hasStayWishes(details)) return reply(questionFor(missingForStay(details)!));
-    if (this.state.stays.status === "idle") await this.findStays({ ...details, ...dates });
+    if (this.state.stays.status === "idle") await this.findStays({ ...details, ...dates, country: placeOf(this.state)?.country });
     const { stays } = this.state;
     if (stays.status === "failed") return reply(stays.problem);
     const stay = selected(stays);
     if (!stay) {
-      const cheapest = describeStayPrice(stays.options[0]!);
-      const count = stays.options.length;
+      const shown = shownStays(this.state);
+      const view = this.state.views.stays;
+      const count = shown.length;
+      if (count === 0) return reply(nothingFits("stays", view));
+      const cheapest = describeStayPrice(shown.toSorted((a, b) => fullPrice(a).amount - fullPrice(b).amount)[0]!);
       const option = `${details.stayType} option`;
-      const found = count < MAX_STAYS ? `I found ${plural(count, option)}` : `These are the ${count} cheapest ${option}s that fit`;
+      const found = count < MAX_SHOWN ? `I found ${plural(count, option)}` : `These are the ${count} ${sortSaid("stays", view)} ${option}s that fit`;
       return reply(
-        `${found}, for ${plural(nights(dates), "night")} from ${cheapest}. Which one would you like?`,
+        `${found}${filtersSaid("stays", view)}, for ${plural(nights(dates), "night")} from ${cheapest}. Which one would you like?`,
       );
     }
     const { booking } = this.state;
@@ -1426,7 +1450,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     if (view().flights.status !== "ready" || !hasStayWishes(details) || !dates || nights(dates) < 1) return;
     // A new flight can land on another day than the one before it.
     const { stays } = view();
-    if (stays.status !== "ready" || stays.inputs !== searchInputs("stays", view())) await this.findStays({ ...details, ...dates }, id);
+    if (stays.status !== "ready" || stays.inputs !== searchInputs("stays", view())) await this.findStays({ ...details, ...dates, country: placeOf(this.state)?.country }, id);
   }
 
   private chooseOption(id: string): { done: boolean; text: string } {
@@ -1529,11 +1553,10 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
 
   /** The open list as text for the LLM. */
   private openOptions(): string[] {
-    const { flights, stays } = this.state;
     const open = shownList(this.state);
     if (open === "dates") return this.describeDates();
-    if (open === "flights") return flights.options.map(describeFlight);
-    return open === "stays" ? stays.options.map(describeStay) : [];
+    if (open === "flights") return shownFlights(this.state).map(describeFlight);
+    return open === "stays" ? shownStays(this.state).map(describeStay) : [];
   }
 
   /** Selects by position in the open list and returns what to tell the user. */
@@ -1556,9 +1579,25 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     if (kind && kind !== openKind) {
       return `I'm asking about the ${openKind} now, so I didn't select anything. To choose a ${kind}, use its list on the screen.`;
     }
-    const { options, searchId } = this.state[open];
-    const option = options[number - 1];
-    return option ? this.select(open, option.id, seen === undefined ? searchId : seen) : `There is no option ${number}.`;
+    // The number counts in the list as it was when the message came.
+    if (seen !== undefined && seen !== shownListId(before)) {
+      return (this.refusal = "The options have changed since you chose, so I didn't select one.");
+    }
+    const option = (open === "flights" ? shownFlights(before) : shownStays(before))[number - 1];
+    return option ? this.select(open, option.id, this.state[open].searchId) : `There is no option ${number}.`;
+  }
+
+  /** Sorts or filters the list that a request fits. Returns what to say when that list is not the open one. */
+  private changeView({ sort, only = [], all }: ViewRequest): string | null {
+    const open = openList(this.state);
+    const ready = (["flights", "stays"] as const).filter((list) => this.state[list].status === "ready");
+    const list = [...(open ? [open] : []), ...ready.toReversed(), "flights" as const, "stays" as const].find((candidate) => canView(candidate, { sort, only }));
+    if (!list) return "I can't sort or filter one list by all of that.";
+    const before = this.state.views[list];
+    const view = { sort: sort ?? before.sort, only: [...new Set([...(all ? [] : before.only), ...only])] };
+    this.update({ views: { ...this.state.views, [list]: view } });
+    if (list === open) return null;
+    return `I'll show the ${sortSaid(list, view)} ${list}${filtersSaid(list, view)} first.`;
   }
 
   /** Why this part of the trip cannot change now, or null when it can. */

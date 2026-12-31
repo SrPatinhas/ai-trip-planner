@@ -1,9 +1,9 @@
 import { CalendarDays, Moon, Users } from "lucide-react";
 import { useState } from "react";
 import { placeOf, type TripState } from "../agent/state";
-import { formatDateRange, plural } from "../domain/format";
+import { countryName, formatDateRange, plural } from "../domain/format";
 import { nights } from "../domain/trip";
-import { countryName, Flag } from "./flag";
+import { Flag } from "./flag";
 
 /** Where the trip goes, when and with how many. */
 export function TripOverview({ trip }: { trip: TripState }) {

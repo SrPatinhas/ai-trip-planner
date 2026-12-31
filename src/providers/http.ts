@@ -63,3 +63,7 @@ function errorCode(body: unknown): string | null {
   const code = errors?.[0]?.code ?? error?.code;
   return code === undefined ? null : String(code);
 }
+
+/** A picture's address, or null when it is missing or not safe to load. */
+export const httpsUrl = (url: string | null | undefined): string | null =>
+  url && URL.canParse(url) && new URL(url).protocol === "https:" ? url : null;

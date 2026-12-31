@@ -1,3 +1,4 @@
+import { worthKeeping } from "./list-view";
 import { addUp, type Money } from "./money";
 import { nights, type StayWishes, type TripBasics } from "./trip";
 
@@ -13,6 +14,13 @@ export interface StayOffer {
   /** Taxes and fees that the stay collects on arrival. */
   payAtStay: Money | null;
   refundable: boolean;
+  /** From this moment on, in UTC, cancelling costs something. Null when the provider doesn't say. */
+  feeFrom?: string | null;
+  /** Missing in trips from before the app read it, like the ones below. */
+  breakfast?: boolean;
+  photo?: string | null;
+  /** The official class, from 1 to 5. */
+  stars?: number | null;
 }
 
 export type StayQuery = StayWishes &
@@ -20,9 +28,9 @@ export type StayQuery = StayWishes &
     /** The local date on which the flight arrives, which can be a day after it leaves. */
     checkIn: string;
     checkOut: string;
+    /** The code of the country that the flights go to. Several countries can have a city with this name. */
+    country?: string | null;
   };
-
-export const MAX_STAYS = 5;
 
 /**
  * The price with the fees paid on arrival. Fees in another currency are left
@@ -42,9 +50,10 @@ export function bestStays(
   const sorted = [...offers].sort((a, b) => inEuros(a) - inEuros(b));
   const limit = query.nightlyBudget * nights(query);
   return {
-    options: sorted
-      .filter((offer) => offer.price.currency === "EUR" && inEuros(offer) <= limit)
-      .slice(0, MAX_STAYS),
+    options: worthKeeping(
+      "stays",
+      sorted.filter((offer) => offer.price.currency === "EUR" && inEuros(offer) <= limit),
+    ),
     cheapest: sorted[0] ?? null,
   };
 }

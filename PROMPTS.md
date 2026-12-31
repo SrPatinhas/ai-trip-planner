@@ -2835,3 +2835,16 @@ The four findings on voice mode are fixed. Speech that arrives after "Interrupt"
 **Outcome**
 
 Step R3: up to four date options in one trip, each with its own flights, stays and prices. They can be added, chosen and removed in the chat, by voice and in the planner, and choosing one keeps the others with what was chosen in them. The header shows the destination's flag, and the planner shows a photo with its credit. Voice mode had been merged into the chat's branch and not into `main`, so it got a pull request of its own first.
+
+## 030: Start the fourth phase of the redesign
+
+- **Date:** 2026-12-31
+- **Tool:** Claude Code (Claude Opus 5.6)
+
+**Prompt**
+
+> both PRs merged, move to the next phase
+
+**Outcome**
+
+Step R4a: flights show their bags, change and refund terms and logo, and stays their photo, class, cancellation terms and the cost together with the flight. Both lists can be sorted, filtered and compared side by side, by button, in the chat and by voice, with the same numbers everywhere. A test with the real services showed that the stay search for "Rome" found hotels in Rome, Georgia, USA. It now searches in the country that the flights go to. The date options had been merged into the voice branch and not into `main`, so they got a pull request to `main` first.

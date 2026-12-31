@@ -1,11 +1,12 @@
 import { z } from "zod";
+import { countryName } from "../domain/format";
 import { addUp, type Money } from "../domain/money";
 import type { StayOffer, StayQuery } from "../domain/stays";
 import { ANYWHERE, type StayType } from "../domain/trip";
 import type { BookResult } from "../domain/booking";
 import type { Offer, Order, Quote } from "./booking";
 import { ProviderError } from "./errors";
-import { HttpError, type RequestOptions, requestJson } from "./http";
+import { HttpError, httpsUrl, type RequestOptions, requestJson } from "./http";
 import type { StayProvider } from "./stays";
 
 const API = "https://api.liteapi.travel";
@@ -26,6 +27,7 @@ const hotelTypes = z.object({
 const rate = z.object({
   name: z.string().nullish(),
   boardName: z.string().nullish(),
+  boardType: z.string().nullish(),
   retailRate: z.object({
     total: z.array(money).min(1),
     taxesAndFees: z
@@ -38,7 +40,12 @@ const rate = z.object({
       )
       .nullish(),
   }),
-  cancellationPolicies: z.object({ refundableTag: z.string().nullish() }).nullish(),
+  cancellationPolicies: z
+    .object({
+      refundableTag: z.string().nullish(),
+      cancelPolicyInfos: z.array(z.object({ cancelTime: z.string(), amount: z.number() })).nullish(),
+    })
+    .nullish(),
 });
 const roomType = z.object({ offerId: z.string(), rates: z.array(rate).min(1) });
 const rates = z.object({
@@ -50,6 +57,11 @@ const rates = z.object({
         name: z.string(),
         address: z.string().nullish(),
         rating: z.number().nullish(),
+        stars: z.number().nullish(),
+        city_name: z.string().nullish(),
+        country_code: z.string().nullish(),
+        main_photo: z.string().nullish(),
+        thumbnail: z.string().nullish(),
       }),
     )
     .default([]),
@@ -115,7 +127,9 @@ export class LiteApiStays implements StayProvider {
     const hotels = new Map(found.hotels.map((hotel) => [hotel.id, hotel]));
     return found.data.flatMap(({ hotelId, roomTypes }) => {
       const hotel = hotels.get(hotelId);
-      const offer = hotel && roomTypes.map((room) => toOffer(hotel, room)).find((option) => option !== null);
+      // The search takes the first place with that name, which can be in another country.
+      const isElsewhere = query.country && hotel?.country_code && hotel.country_code.toUpperCase() !== query.country;
+      const offer = hotel && !isElsewhere && roomTypes.map((room) => toOffer(hotel, room)).find((option) => option !== null);
       return offer ? [offer] : [];
     });
   }
@@ -180,9 +194,11 @@ export class LiteApiStays implements StayProvider {
     return amount != null && currency ? { amount, currency } : null;
   }
 
-  private async findPlace({ stayArea, destination }: StayQuery, signal?: AbortSignal): Promise<string> {
+  private async findPlace({ stayArea, destination, country }: StayQuery, signal?: AbortSignal): Promise<string> {
     const name = stayArea === ANYWHERE ? destination : `${stayArea}, ${destination}`;
-    const { data } = await this.request(`/v3.0/data/places?${new URLSearchParams({ textQuery: name })}`, places, { signal });
+    // "Rome" alone finds the one in Georgia, USA.
+    const textQuery = country ? `${name}, ${countryName(country)}` : name;
+    const { data } = await this.request(`/v3.0/data/places?${new URLSearchParams({ textQuery })}`, places, { signal });
     const place = data[0];
     if (!place) throw new ProviderError(`I couldn't find "${name}" to search for stays. Try another area.`);
     return place.placeId;
@@ -259,11 +275,30 @@ function toOffer(hotel: Hotel, { offerId, rates: roomRates }: RoomType): StayOff
   return {
     id: offerId,
     name: hotel.name,
-    address: hotel.address ?? null,
+    address: [hotel.address, hotel.city_name].filter(Boolean).join(", ") || null,
     rating: hotel.rating || null,
     room: roomRates.length > 1 ? `${roomRates.length} rooms: ${room}` : room,
     price,
     payAtStay: fees[0] ?? null,
     refundable: roomRates.every(({ cancellationPolicies }) => cancellationPolicies?.refundableTag === "RFN"),
+    feeFrom: feeFrom(roomRates),
+    breakfast: roomRates.every(({ boardType, boardName }) => BREAKFAST.test(boardType ?? "") || /breakfast/i.test(boardName ?? "")),
+    // The main photo can be 3,000 pixels wide, and a card is 270.
+    photo: httpsUrl(hotel.thumbnail) ?? httpsUrl(hotel.main_photo),
+    stars: hotel.stars || null,
   };
+}
+
+/** The meal plans with breakfast: with it alone, half and full board, and all inclusive. */
+const BREAKFAST = /^(?:B[BDIL]|HB|FB|AI|TI)\d?$/;
+
+/** When cancelling the first room starts to cost something, in UTC. LiteAPI gives every time in GMT. */
+function feeFrom(roomRates: RoomType["rates"]): string | null {
+  const times = roomRates.map(({ cancellationPolicies: terms }) => {
+    if (terms?.refundableTag !== "RFN") return null;
+    const fees = (terms.cancelPolicyInfos ?? []).filter(({ amount }) => amount > 0);
+    const starts = fees.map(({ cancelTime }) => Date.parse(`${cancelTime.replace(" ", "T")}Z`));
+    return starts.length && starts.every(Number.isFinite) ? Math.min(...starts) : null;
+  });
+  return times.every((time) => time !== null) ? new Date(Math.min(...times)).toISOString() : null;
 }

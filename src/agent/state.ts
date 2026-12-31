@@ -1,5 +1,6 @@
 import { type Booking, isHeld } from "../domain/booking";
 import type { FlightOffer } from "../domain/flights";
+import { arrange, defaultView, type ListName, type ListView } from "../domain/list-view";
 import type { Place } from "../domain/place";
 import type { StayOffer } from "../domain/stays";
 import type { TransportLink } from "../domain/transport";
@@ -59,6 +60,8 @@ export interface TripState {
   alternatives: DateOption[];
   /** True while the chat shows the date options to choose from. */
   comparing: boolean;
+  /** How each list is sorted and filtered. It is kept here, so that a number means the same in the chat, in a call and on the page. */
+  views: Record<ListName, ListView>;
   details: TripDetails;
   flights: Choice<FlightOffer>;
   /** Links only, so nothing is ever selected here. */
@@ -96,6 +99,7 @@ export const initialTripState: TripState = {
   option: { id: "first", letter: "A" },
   alternatives: [],
   comparing: false,
+  views: { flights: defaultView, stays: defaultView },
   details: emptyDetails,
   flights: noChoice,
   transport: noChoice,
@@ -117,16 +121,25 @@ export function openList(trip: Pick<TripState, "flights" | "stays">): "flights" 
   return isOpen("stays") ? "stays" : null;
 }
 
+/** The options of a list that are on screen, in their order. */
+export const shownFlights = ({ flights, views }: Pick<TripState, "flights" | "views">): FlightOffer[] =>
+  arrange("flights", flights.options, views.flights);
+export const shownStays = ({ stays, views }: Pick<TripState, "stays" | "views">): StayOffer[] =>
+  arrange("stays", stays.options, views.stays);
+
 /** The list that the chat shows, which is what "the second one" is about. */
 export const shownList = (
   trip: Pick<TripState, "flights" | "stays" | "comparing" | "alternatives">,
 ): "dates" | "flights" | "stays" | null => (trip.comparing && trip.alternatives.length > 0 ? "dates" : openList(trip));
 
 /** Names what is in that list, so that a choice from an older one is not mixed up. */
-export function shownListId(trip: Pick<TripState, "flights" | "stays" | "comparing" | "alternatives" | "option">): string | null {
+export function shownListId(trip: Pick<TripState, "flights" | "stays" | "comparing" | "alternatives" | "option" | "views">): string | null {
   const list = shownList(trip);
   if (list === "dates") return [trip.option, ...trip.alternatives].map(({ id }) => id).toSorted().join();
-  return list && trip[list].searchId;
+  if (!list) return null;
+  const { sort, only } = trip.views[list];
+  // Another order gives the same options other numbers.
+  return [trip[list].searchId, ...(sort === defaultView.sort ? [] : [sort]), ...only.toSorted()].join();
 }
 
 export const placeOf = ({ place, details }: Pick<TripState, "place" | "details">): Place | null =>

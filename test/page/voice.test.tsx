@@ -19,7 +19,7 @@ vi.mock("agents/voice/react", () => ({ useVoiceAgent: vi.fn() }));
 const calls = { startCall: vi.fn(async () => {}), endCall: vi.fn(), toggleMute: vi.fn() };
 const library = { status: "idle", error: null, connected: true, isMuted: false, interimTranscript: null, audioLevel: 0 };
 const nothing = async () => null;
-const say = { onSend: async () => true, onChoose: async () => null, onSearch: async () => null, onPlanner: () => {}, dates: { onAdd: nothing, onChoose: nothing, onPrice: nothing, onRemove: nothing } };
+const say = { onSend: async () => true, onChoose: async () => null, onSearch: async () => null, onPlanner: () => {}, dates: { onAdd: nothing, onChoose: nothing, onPrice: nothing, onRemove: nothing }, onView: nothing };
 
 let change: (next: Partial<typeof library> | { status: string; error: string | null }) => void;
 let transport: SpeechTransport;

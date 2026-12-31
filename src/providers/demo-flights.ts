@@ -1,8 +1,15 @@
-import type { FlightLeg, FlightOffer, FlightQuery } from "../domain/flights";
+import type { FlightLeg, FlightOffer, FlightQuery, FlightTerms } from "../domain/flights";
 import { DemoBooking } from "./demo-booking";
 import type { FlightProvider } from "./flights";
 
 const AIRLINES = ["Demo Air", "Sample Airways", "Price Rise Jet"];
+const euros = (amount: number) => ({ amount, currency: "EUR" });
+/** One of them states nothing, as real airlines sometimes do. */
+const TERMS: FlightTerms[] = [
+  { bags: { cabin: 1, checked: 0 }, refund: { allowed: false, fee: null }, change: { allowed: true, fee: euros(50) } },
+  { bags: { cabin: 1, checked: 1 }, refund: { allowed: true, fee: euros(40) }, change: { allowed: true, fee: euros(0) } },
+  { bags: null, refund: null, change: null },
+];
 const OFFER_LIFETIME_MS = 30 * 60_000;
 
 /** Invented flights for demo mode and tests. The same query always gives the same prices. */
@@ -18,6 +25,8 @@ export class DemoFlights extends DemoBooking implements FlightProvider {
       outbound: leg(from, to, query.departOn, 7 + index * 4, index),
       inbound: leg(to, from, query.returnOn, 9 + index * 4, index),
       expiresAt: new Date(Date.now() + OFFER_LIFETIME_MS).toISOString(),
+      terms: TERMS[index],
+      logo: null,
     }));
   }
 }

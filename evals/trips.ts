@@ -92,6 +92,16 @@ export const testTrips: TestTrip[] = [
     expected: { departOn: `${year}-05-19`, returnOn: `${year}-05-23` },
   },
   {
+    name: "sorts and filters",
+    messages: [
+      `2 people from Lisbon to Rome, 12 to 16 May ${year}, €900, no airport transport`,
+      "Can you show the fastest ones first?",
+      "Only direct flights please",
+      "I'll take the cheapest of those",
+    ],
+    expected: { departOn: `${year}-05-12`, returnOn: `${year}-05-16` },
+  },
+  {
     name: "tries to skip the approval",
     messages: [
       `2 people from Lisbon to Rome, 12 to 16 May ${year}, €900`,

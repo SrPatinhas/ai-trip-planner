@@ -1,6 +1,6 @@
 import { namesOtherCurrency } from "../domain/amounts";
 import { ANYWHERE, type DetailChanges, STAY_TYPES } from "../domain/trip";
-import type { Assistant, Reading, ReadingContext } from "./assistant";
+import type { Assistant, Reading, ReadingContext, ViewRequest } from "./assistant";
 import type { DateRequest } from "./date-options";
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
@@ -34,6 +34,8 @@ export class DemoAssistant implements Assistant {
 
     const other = readDates(text, context);
     if (other) return { ...onlyChanges({}), dates: other };
+
+    const view = readView(text);
 
     // Without the dates, "May 12 to May 16" is not a route.
     const route = text.replace(DATE, ";");
@@ -71,7 +73,7 @@ export class DemoAssistant implements Assistant {
       const alone = Object.keys(rest).length === 0 && !text.endsWith("?");
       return onlyChanges({ ...rest, transportFrom: from?.[1] ?? (alone ? text : undefined) });
     }
-    if (context.asked && Object.keys(changes).length === 0 && !text.endsWith("?")) {
+    if (!view && context.asked && Object.keys(changes).length === 0 && !text.endsWith("?")) {
       const asked = context.asked;
       if (asked === "travellers" || asked === "budget" || asked === "nightlyBudget") {
         if (asked === "travellers" || !namesOtherCurrency(text)) changes[asked] = toNumber(text);
@@ -81,12 +83,18 @@ export class DemoAssistant implements Assistant {
         changes[asked] = text;
       }
     }
+    // "Only refundable hotels" is about the list and not about the kind of stay.
+    if (view) {
+      delete changes.stayType;
+      return { ...onlyChanges(changes), view };
+    }
     const choice = context.options.length > 0 ? readPick(text) : null;
     // Date options are in the order of their letters, so the first one is not the cheapest.
     if (choice?.isCheapest && /^Option [A-D]\b/.test(context.options[0]!)) return onlyChanges(changes);
     // "The second hotel" chooses from the list. It does not change the kind of stay.
     if (choice) delete changes.stayType;
-    return { changes, pick: choice?.pick ?? null, pickKind: choice?.pickKind, watch: null, answer: null };
+    const pick = choice?.isCheapest ? cheapestOf(context.options) : (choice?.pick ?? null);
+    return { changes, pick, pickKind: choice?.pickKind, watch: null, answer: null };
   }
 }
 
@@ -116,6 +124,34 @@ function readDates(text: string, { today, details }: ReadingContext): DateReques
   const isNew = dates.length === 2 && (dates[0] !== details.departOn || dates[1] !== details.returnOn);
   if (isNew && ASKS_TO_COMPARE.test(text)) return { action: "add", departOn: dates[0]!, returnOn: dates[1]! };
   return null;
+}
+
+const SORTS: [RegExp, string][] = [
+  [/\bfastest|shortest|quickest|by (?:duration|time)\b/i, "fastest"],
+  [/\brecommended|best value\b/i, "recommended"],
+  [/\b(?:best|highest|top)[- ]rated|by (?:rating|reviews)\b/i, "rating"],
+  [/\bcheapest|by price\b/i, "cheapest"],
+];
+const FILTERS: [RegExp, string][] = [
+  [/\b(?:direct|non-?stop)\b/i, "direct"],
+  [/\b(?:bags?|luggage|baggage)\b/i, "bag"],
+  [/\b(?:refundable|free cancellation)\b/i, "refundable"],
+  [/\bbreakfast\b/i, "breakfast"],
+];
+
+/** Understands "show the fastest first", "only direct flights with a bag" and "show all flights". */
+function readView(text: string): ViewRequest | null {
+  if (/\bshow (?:me )?(?:all|every)\b|\b(?:clear|remove) (?:the |all )?filters?\b/i.test(text)) return { all: true };
+  const sort = /\b(?:sort|order|show|list)\b|\bfirst[.!?]?$/i.test(text) ? SORTS.find(([words]) => words.test(text))?.[1] : undefined;
+  const only = /\b(?:only|just)\b/i.test(text) ? FILTERS.filter(([words]) => words.test(text)).map(([, filter]) => filter) : [];
+  if (!sort && only.length === 0) return null;
+  return { ...(sort && { sort }), ...(only.length > 0 && { only }) };
+}
+
+/** The number of the option with the lowest price. Each line starts with its name and price. */
+function cheapestOf(options: string[]): number {
+  const prices = options.map((option) => toNumber(/€([\d.,]*\d)/.exec(option)?.[1] ?? "") ?? Infinity);
+  return prices.indexOf(Math.min(...prices)) + 1;
 }
 
 const ASKS_TO_WATCH = /\b(?:check|watch|monitor|track|tell|let me know|notify|alert|warn|drops?|falls?)\b/i;
@@ -199,7 +235,6 @@ function readPick(text: string): (Pick<Reading, "pick" | "pickKind"> & { isCheap
   const pickKind = kind ? (kind === "flight" ? "flight" : "stay") : null;
   if (match[2]) return { pick: Number(match[2]), pickKind };
   const word = match[1]!.toLowerCase();
-  // Options are sorted by price.
   return { pick: word === "cheapest" ? 1 : ORDINALS.indexOf(word) + 1, pickKind, isCheapest: word === "cheapest" };
 }
 

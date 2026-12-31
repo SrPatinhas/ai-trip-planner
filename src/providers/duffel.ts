@@ -1,11 +1,11 @@
 import { z } from "zod";
-import type { FlightLeg, FlightOffer, FlightQuery } from "../domain/flights";
+import type { Condition, FlightLeg, FlightOffer, FlightQuery, FlightTerms } from "../domain/flights";
 import type { BookResult } from "../domain/booking";
 import { type Money, samePrice } from "../domain/money";
 import type { Offer, Order, Quote } from "./booking";
 import { messageFor, ProviderError } from "./errors";
 import type { FlightProvider } from "./flights";
-import { HttpError, isRefusal, type RequestOptions, requestJson } from "./http";
+import { HttpError, httpsUrl, isRefusal, type RequestOptions, requestJson } from "./http";
 
 const API = "https://api.duffel.com";
 const SUPPLIER_TIMEOUT_MS = 20_000;
@@ -14,12 +14,17 @@ const SUPPLIER_TIMEOUT_MS = 20_000;
 const BOOKING_TIMEOUT_MS = 130_000;
 
 const airport = z.object({ iata_code: z.string() });
+const baggage = z.object({ type: z.string(), quantity: z.number() });
+const condition = z
+  .object({ allowed: z.boolean(), penalty_amount: z.string().nullish(), penalty_currency: z.string().nullish() })
+  .nullish();
 const segment = z.object({
   origin: airport,
   destination: airport,
   departing_at: z.string(),
   arriving_at: z.string(),
   stops: z.array(z.unknown()).nullish(),
+  passengers: z.array(z.object({ baggages: z.array(baggage).nullish() })).nullish(),
 });
 const slice = z.object({ duration: z.string().nullish(), segments: z.array(segment).min(1) });
 const offer = z.object({
@@ -28,7 +33,8 @@ const offer = z.object({
   total_amount: z.string(),
   total_currency: z.string(),
   expires_at: z.string(),
-  owner: z.object({ name: z.string() }),
+  owner: z.object({ name: z.string(), logo_symbol_url: z.string().nullish() }),
+  conditions: z.object({ refund_before_departure: condition, change_before_departure: condition }).nullish(),
   slices: z.array(slice),
 });
 type DuffelOffer = z.infer<typeof offer>;
@@ -248,8 +254,37 @@ function toOffer(found: DuffelOffer): FlightOffer {
     outbound: toLeg(found.slices[0]!),
     inbound: toLeg(found.slices[1]!),
     expiresAt: found.expires_at,
+    terms: {
+      bags: toBags(found),
+      refund: toCondition(found.conditions?.refund_before_departure),
+      change: toCondition(found.conditions?.change_before_departure),
+    },
+    logo: httpsUrl(found.owner.logo_symbol_url),
   };
 }
+
+/** The bags that every traveller has on every flight. Duffel gives them for each, and a promise holds for the whole trip. */
+function toBags({ slices }: DuffelOffer): FlightTerms["bags"] {
+  const lists = slices.flatMap(({ segments }) =>
+    segments.flatMap(({ passengers }) => (passengers?.length ? passengers.map(({ baggages }) => baggages ?? []) : [[]])),
+  );
+  const least = (type: string) =>
+    Math.min(...lists.map((bags) => bags.reduce((sum, bag) => sum + (bag.type === type ? bag.quantity : 0), 0)));
+  const bags = { cabin: least("carry_on"), checked: least("checked") };
+  // An empty list doesn't say that bags cost extra, so nothing is claimed.
+  return bags.cabin || bags.checked ? bags : null;
+}
+
+const toCondition = (stated: z.infer<typeof condition>): Condition | null =>
+  stated
+    ? {
+        allowed: stated.allowed,
+        fee:
+          stated.allowed && stated.penalty_amount && stated.penalty_currency
+            ? { amount: Number(stated.penalty_amount), currency: stated.penalty_currency }
+            : null,
+      }
+    : null;
 
 function toLeg({ segments, duration }: DuffelOffer["slices"][number]): FlightLeg {
   const first = segments[0]!;

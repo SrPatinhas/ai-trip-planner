@@ -1,5 +1,7 @@
 import type { ComponentProps, ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import { formatMoney } from "../domain/format";
+import type { Money } from "../domain/money";
 import { Card, CardContent, CardHeader } from "./ui/card";
 
 interface SectionProps extends Omit<ComponentProps<typeof Card>, "title"> {
@@ -29,6 +31,18 @@ export const SourceNote = ({ children }: { children: ReactNode }) => (
 export const Hint = ({ className, ...props }: ComponentProps<"small">) => (
   <small className={cn("text-[0.8125rem] leading-snug text-muted-foreground", className)} {...props} />
 );
+
+/** One traveller's share of a price for everyone. Rounded, so it says "about" when the shares don't add up. */
+export function Each({ price, travellers }: { price: Money; travellers: number }) {
+  if (travellers < 2) return null;
+  const isExact = Math.round(price.amount * 100) % travellers === 0;
+  return (
+    <Hint>
+      {isExact ? "" : "about "}
+      {formatMoney({ ...price, amount: price.amount / travellers })} each
+    </Hint>
+  );
+}
 
 /** A label above its field. */
 export function Field({ label, children }: { label: string; children: ReactNode }) {
