@@ -16,6 +16,8 @@ interface AppShellProps {
   /** Messages about the page as a whole, above the chat. */
   notices: ReactNode;
   /** Gets a function that opens a tab of the trip planner. */
+  /** Changes between chat and voice. Left out until the trip is there. */
+  modes?: ReactNode;
   chat: (openPlanner: (tab: PlannerTab) => void) => ReactNode;
   /** Null until the trip is there. */
   planner: ReactNode;
@@ -27,7 +29,7 @@ interface AppShellProps {
  * Three columns: conversations, chat and trip. Below 1024 px the trip opens in
  * a sheet, and below 640 px the conversations do too.
  */
-export function AppShell({ trip, sidebar, moved, notices, chat, planner, onTab }: AppShellProps) {
+export function AppShell({ trip, sidebar, moved, notices, modes, chat, planner, onTab }: AppShellProps) {
   const hasSidebar = useMediaQuery("(min-width: 40rem)");
   const hasPlanner = useMediaQuery("(min-width: 64rem)");
   const [expanded, setExpanded] = usePreference("sidebar", window.innerWidth >= 1280);
@@ -116,6 +118,7 @@ export function AppShell({ trip, sidebar, moved, notices, chat, planner, onTab }
           trip={trip}
           onMenu={hasSidebar ? undefined : () => setDrawer(true)}
           menuButtonRef={menuButton}
+          modes={modes}
           focus={moved}
           planner={
             planner
