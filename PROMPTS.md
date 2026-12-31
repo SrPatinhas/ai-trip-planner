@@ -2779,3 +2779,18 @@ The same prompt as in entry 024 led to this pull request too.
 **Outcome**
 
 Step R2a: the open list as cards in the chat, quick actions, and a message box that grows. The way that a choice or a booking works did not change. Voice mode follows in its own pull request (R2b).
+
+## 026: Start the second phase of the redesign, second part
+
+- **Date:** 2026-12-31
+- **Tool:** Claude Code (Claude Opus 5.6)
+
+**Prompt**
+
+The same prompt as in entry 024 led to this pull request too.
+
+> there is a merge conflict in the PR15 and a review from coderabbit, so fix it to merge and move to the next phase
+
+**Outcome**
+
+Step R2b: voice mode with an orb that follows both voices, the last lines of the conversation, the option cards, and buttons to mute, interrupt, turn the sound off and hang up. A call goes on when the user switches to the chat. The way that a call starts and what it may do did not change.

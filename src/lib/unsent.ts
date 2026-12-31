@@ -16,6 +16,8 @@ export interface Unsent {
 }
 
 type Change = (now: Unsent) => Unsent;
+/** Resolves to false when the message could not be sent. `listId` names the open list, because a choice only counts for that one. */
+export type Send = (text: string, listId: string | null, id: string) => Promise<boolean>;
 
 const NOTHING: Unsent = { draft: "", failed: [] };
 /** By conversation, outside the page's components, because a message can fail while another one is open. */
@@ -40,8 +42,8 @@ export function withoutReceived(now: Unsent, received: ReadonlySet<string>): Uns
   return { failed, draft: now.draft === returned.text ? "" : now.draft };
 }
 
-/** What was not sent yet in one conversation, and how to change it. It is lost with the page. */
-export function useUnsent(id: string): [Unsent, (change: Change) => void] {
+/** What was not sent yet in one conversation, and how to change and send it. It is lost with the page. */
+export function useUnsent(id: string, onSend: Send) {
   const now = useSyncExternalStore(listen, () => read(id), () => NOTHING);
   const change = useCallback(
     (change: Change) => {
@@ -50,5 +52,16 @@ export function useUnsent(id: string): [Unsent, (change: Change) => void] {
     },
     [id],
   );
-  return [now, change];
+
+  async function send(message: UnsentMessage): Promise<void> {
+    if (await onSend(message.text, message.listId, message.id)) return;
+    // The user may have typed the next one, or gone to another conversation and back.
+    change((now) =>
+      now.draft ? { ...now, failed: [...now.failed, message] } : { ...now, draft: message.text, returned: message },
+    );
+  }
+  /** Sends a text as a new message. */
+  const say = (text: string, listId: string | null) => send({ id: crypto.randomUUID(), text, listId });
+
+  return { ...now, change, send, say };
 }

@@ -1,0 +1,248 @@
+import { act, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { VoiceTransport } from "agents/voice/client";
+import { useVoiceAgent } from "agents/voice/react";
+import { useState } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { initialTripState, type TripState } from "../../src/agent/state";
+import { Chat } from "../../src/components/chat";
+import { CallBar } from "../../src/components/voice/call-bar";
+import { CallProvider } from "../../src/components/voice/call-provider";
+import { type Mode, ModeSwitch } from "../../src/components/voice/mode-switch";
+import { Orb } from "../../src/components/voice/orb";
+import { VoiceMode } from "../../src/components/voice/voice-mode";
+import { SpeechTransport } from "../../src/lib/voice-transport";
+
+vi.mock("agents/voice/react", () => ({ useVoiceAgent: vi.fn() }));
+
+const calls = { startCall: vi.fn(async () => {}), endCall: vi.fn(), toggleMute: vi.fn() };
+const library = { status: "idle", error: null, connected: true, isMuted: false, interimTranscript: null, audioLevel: 0 };
+const say = { onSend: async () => true, onChoose: async () => null, onSearch: async () => null, onPlanner: () => {} };
+
+let change: (next: Partial<typeof library> | { status: string; error: string | null }) => void;
+let transport: SpeechTransport;
+
+function Page({ trip = initialTripState }: { trip?: TripState }) {
+  const [mode, setMode] = useState<Mode>("voice");
+  const talk = { conversationId: "voice", trip, ...say };
+  return (
+    <CallProvider conversationId="voice">
+      <ModeSwitch mode={mode} onMode={setMode} />
+      {mode === "voice" ? <VoiceMode {...talk} /> : <Chat {...talk}><CallBar /></Chat>}
+    </CallProvider>
+  );
+}
+const button = (name: string) => screen.getByRole("button", { name });
+const state = () => screen.getByRole("status").textContent;
+const inCall = (status: string, more: Partial<typeof library> = {}) => act(() => change({ status, ...more }));
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  Element.prototype.scrollTo = vi.fn() as unknown as typeof Element.prototype.scrollTo;
+  vi.mocked(useVoiceAgent).mockImplementation((options) => {
+    const [now, setNow] = useState(library);
+    change = (next) => setNow((before) => ({ ...before, ...next }) as typeof library);
+    transport = options.transport as SpeechTransport;
+    return { ...now, ...calls } as unknown as ReturnType<typeof useVoiceAgent>;
+  });
+});
+
+describe("voice mode", () => {
+  it("starts a call only from its button", async () => {
+    render(<Page />);
+    expect(calls.startCall).not.toHaveBeenCalled();
+    expect(vi.mocked(useVoiceAgent).mock.lastCall![0].enabled).toBe(false);
+    await userEvent.click(button("Start a call"));
+    expect(calls.startCall).toHaveBeenCalledOnce();
+    expect(state()).toBe("Connecting…");
+    expect(document.activeElement).toBe(button("End call"));
+  });
+
+  it("waits for the connection, and does not go on by itself after an error", async () => {
+    render(<Page />);
+    act(() => change({ connected: false }));
+    await userEvent.click(button("Start a call"));
+    expect(calls.startCall).not.toHaveBeenCalled();
+    act(() => change({ connected: true }));
+    expect(calls.startCall).toHaveBeenCalledOnce();
+    act(() => change({ status: "idle", error: "Microphone access denied." }));
+    expect(screen.getByRole("alert").textContent).toBe("Microphone access denied.");
+    expect(calls.endCall).toHaveBeenCalledOnce();
+    expect(state()).toBe("Not in a call");
+  });
+
+  it("writes out who is talking", async () => {
+    render(<Page />);
+    inCall("listening");
+    expect(state()).toBe("Listening");
+    inCall("thinking");
+    expect(state()).toBe("Working on it…");
+    inCall("speaking");
+    expect(state()).toBe("Speaking. Talk to interrupt.");
+    // The server has sent everything, but the user still hears it.
+    act(() => transport.onplaying!(true));
+    inCall("listening", { isMuted: true });
+    expect(state()).toBe("Speaking");
+    act(() => transport.onplaying!(false));
+    expect(state()).toBe("Muted");
+  });
+
+  it("keeps the call when the user switches to the chat and back", async () => {
+    render(<Page />);
+    inCall("listening");
+    await userEvent.click(button("Chat"));
+    expect(screen.getByRole("group", { name: "Voice call" }).textContent).toContain("Listening");
+    await userEvent.click(button("Mute"));
+    expect(calls.toggleMute).toHaveBeenCalledOnce();
+    await userEvent.click(button("Voice"));
+    expect(state()).toBe("Listening");
+    expect(calls.endCall).not.toHaveBeenCalled();
+    expect(calls.startCall).not.toHaveBeenCalled();
+    await userEvent.click(button("End call"));
+    expect(calls.endCall).toHaveBeenCalledOnce();
+  });
+
+  it("shows nothing about calls in the chat without one", async () => {
+    render(<Page />);
+    await userEvent.click(button("Chat"));
+    expect(screen.queryByRole("group", { name: "Voice call" })).toBeNull();
+  });
+
+  it("interrupts only while the planner speaks", async () => {
+    render(<Page />);
+    const interrupt = vi.spyOn(transport, "interrupt");
+    inCall("listening");
+    await userEvent.click(button("Interrupt"));
+    expect(interrupt).not.toHaveBeenCalled();
+    inCall("speaking");
+    await userEvent.click(button("Interrupt"));
+    expect(interrupt).toHaveBeenCalledOnce();
+  });
+
+  it("turns the sound off and on", async () => {
+    render(<Page />);
+    const setSound = vi.spyOn(transport, "setSound");
+    inCall("listening");
+    await userEvent.click(button("Sound off"));
+    await userEvent.click(button("Sound on"));
+    expect(setSound.mock.calls).toEqual([[false], [true]]);
+  });
+
+  it("has no calls in demo mode", () => {
+    render(<Page trip={{ ...initialTripState, demo: true }} />);
+    expect(state()).toBe("Calls are off in demo mode");
+    expect(screen.queryByRole("button", { name: "Start a call" })).toBeNull();
+  });
+
+  it("shows the last lines of the conversation, and leaves the rest to the chat", () => {
+    const messages = [1, 2, 3, 4, 5, 6].map((n) => ({ id: String(n), role: "user" as const, text: `line ${n}` }));
+    render(<Page trip={{ ...initialTripState, messages }} />);
+    expect(screen.queryByText("line 2")).toBeNull();
+    expect(screen.getByText("line 3")).toBeTruthy();
+    expect(screen.getByText("line 6")).toBeTruthy();
+  });
+});
+
+it("keeps the orb still for people who asked for less motion", () => {
+  const { container, rerender } = render(<Orb state="speaking" level={() => 1} small={false} />);
+  const orb = () => container.querySelector<HTMLElement>("[data-state]")!;
+  expect(orb().dataset.moves).toBe("true");
+  window.matchMedia = ((query: string) => ({ matches: query.includes("reduce"), addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+  rerender(<Orb state="speaking" level={() => 1} small />);
+  expect(orb().dataset.moves).toBe("false");
+  expect(orb().style.getPropertyValue("--level")).toBe("0");
+});
+
+describe("SpeechTransport", () => {
+  const speech = new ArrayBuffer(8);
+  /** Half a second of speech that gets louder. */
+  const measure = async () => ({ seconds: 0.5, levels: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1] });
+  function connect(measured = measure) {
+    const socket = { connected: true, sendJSON: vi.fn(), sendBinary: vi.fn(), connect: vi.fn(), disconnect: vi.fn() } as unknown as VoiceTransport;
+    const transport = new SpeechTransport(() => socket, measured);
+    const heard = vi.fn();
+    const playing = vi.fn();
+    transport.onmessage = heard;
+    transport.onplaying = playing;
+    transport.connect();
+    const receive = async (data: string | ArrayBuffer | object) => {
+      const isRaw = typeof data === "string" || data instanceof ArrayBuffer;
+      socket.onmessage!(isRaw ? data : JSON.stringify(data));
+      await vi.advanceTimersByTimeAsync(0);
+    };
+    return { socket, transport, heard, playing, receive };
+  }
+  beforeEach(() => void vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] }));
+  afterEach(() => void vi.useRealTimers());
+
+  it("knows how loud the planner is, and until when it is heard", async () => {
+    const { transport, playing, receive } = connect();
+    await receive(speech);
+    await receive(speech);
+    expect(playing.mock.calls).toEqual([[true]]);
+    await vi.advanceTimersByTimeAsync(110);
+    expect(transport.level()).toBe(0.3);
+    // The second part starts when the first one ends.
+    await vi.advanceTimersByTimeAsync(500);
+    expect(transport.level()).toBe(0.3);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(playing.mock.lastCall).toEqual([false]);
+    expect(transport.level()).toBe(0);
+  });
+
+  it("stops what was already received, and tells the server only while it speaks", async () => {
+    const { socket, transport, heard, playing, receive } = connect();
+    await receive({ type: "status", status: "speaking" });
+    await receive(speech);
+    transport.interrupt();
+    expect(socket.sendJSON).toHaveBeenCalledExactlyOnceWith({ type: "interrupt" });
+    expect(JSON.parse(heard.mock.lastCall![0])).toEqual({ type: "playback_interrupt" });
+    expect(playing.mock.lastCall).toEqual([false]);
+    await receive({ type: "status", status: "listening" });
+    transport.interrupt();
+    expect(socket.sendJSON).toHaveBeenCalledOnce();
+  });
+
+  it("drops the speech and nothing else while the sound is off", async () => {
+    const { transport, heard, playing, receive } = connect();
+    transport.setSound(false);
+    heard.mockClear();
+    await receive(speech);
+    await receive({ type: "transcript", role: "assistant", text: "Hello" });
+    expect(heard.mock.calls).toEqual([[JSON.stringify({ type: "transcript", role: "assistant", text: "Hello" })]]);
+    expect(playing).not.toHaveBeenCalled();
+    transport.setSound(true);
+    await receive(speech);
+    expect(heard.mock.lastCall).toEqual([speech]);
+  });
+
+  it("follows the client when it stops the speech by itself", async () => {
+    for (const message of [{ type: "transcript", role: "user", text: "Wait" }, { type: "status", status: "idle" }]) {
+      const { playing, receive } = connect();
+      await receive(speech);
+      await receive(message);
+      expect(playing.mock.lastCall).toEqual([false]);
+    }
+    const { transport, playing, receive } = connect();
+    await receive(speech);
+    transport.sendJSON({ type: "interrupt" });
+    expect(playing.mock.lastCall).toEqual([false]);
+  });
+
+  it("still plays speech that can't be measured", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { heard, playing, receive } = connect(async () => Promise.reject(new Error("unknown format")));
+    await receive(speech);
+    expect(heard).toHaveBeenCalledWith(speech);
+    expect(playing).not.toHaveBeenCalled();
+  });
+
+  it("hears nothing more from a socket that it left", async () => {
+    const { socket, transport, heard } = connect();
+    transport.disconnect();
+    expect(socket.disconnect).toHaveBeenCalledOnce();
+    expect(socket.onmessage).toBeNull();
+    expect(heard).not.toHaveBeenCalled();
+    expect(transport.connected).toBe(false);
+  });
+});

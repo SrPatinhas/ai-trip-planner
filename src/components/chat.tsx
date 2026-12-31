@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useRef } from "react";
 import { openList, type Searches, type TripState } from "../agent/state";
 import { quickActions } from "../lib/quick-actions";
 import type { PlannerTab } from "../lib/stage";
-import { type UnsentMessage, useUnsent, withoutReceived } from "../lib/unsent";
+import { type Send, type UnsentMessage, useUnsent, withoutReceived } from "../lib/unsent";
 import { Composer } from "./chat/composer";
 import { Message, Working } from "./chat/message";
 import { OptionCards } from "./chat/option-cards";
@@ -12,20 +12,19 @@ import { Button } from "./ui/button";
 interface ChatProps {
   conversationId: string;
   trip: TripState;
-  /** Resolves to false when the message could not be sent. `listId` names the open list, because a choice only counts for that one. */
-  onSend: (text: string, listId: string | null, id: string) => Promise<boolean>;
+  onSend: Send;
   /** Both resolve to why nothing was done, or to null. */
   onChoose: (list: "flights" | "stays", id: string, searchId: string | null) => Promise<string | null>;
   onSearch: (part: keyof Searches) => Promise<string | null>;
   /** Opens a tab of the trip planner. */
   onPlanner: (tab: PlannerTab) => void;
-  /** The voice controls, shown above the message box. */
+  /** The call that runs, shown above the message box. */
   children?: ReactNode;
 }
 
 export function Chat({ conversationId, trip, onSend, onChoose, onSearch, onPlanner, children }: ChatProps) {
   const { messages, busy } = trip;
-  const [{ draft, failed, returned }, changeUnsent] = useUnsent(conversationId);
+  const { draft, failed, returned, change: changeUnsent, send, say } = useUnsent(conversationId, onSend);
   const scroller = useRef<HTMLDivElement>(null);
   const lastId = messages.at(-1)?.id;
   const list = openList(trip);
@@ -43,17 +42,7 @@ export function Chat({ conversationId, trip, onSend, onChoose, onSearch, onPlann
     const text = draft.trim();
     if (!text || busy) return;
     changeUnsent((now) => ({ ...now, draft: "", returned: undefined }));
-    await send(returned?.text === text ? returned : newMessage(text));
-  }
-
-  const newMessage = (text: string): UnsentMessage => ({ id: crypto.randomUUID(), text, listId });
-
-  async function send(message: UnsentMessage) {
-    if (await onSend(message.text, message.listId, message.id)) return;
-    // The user may have typed the next one, or gone to another conversation and back.
-    changeUnsent((now) =>
-      now.draft ? { ...now, failed: [...now.failed, message] } : { ...now, draft: message.text, returned: message },
-    );
+    await (returned?.text === text ? send(returned) : say(text, listId));
   }
 
   const dismiss = ({ id }: UnsentMessage) =>
@@ -110,7 +99,7 @@ export function Chat({ conversationId, trip, onSend, onChoose, onSearch, onPlann
         <QuickActions
           actions={quickActions(trip)}
           busy={busy}
-          onSay={(text) => send(newMessage(text))}
+          onSay={(text) => say(text, listId)}
           onSearch={onSearch}
           onPlanner={onPlanner}
           next={scroller}

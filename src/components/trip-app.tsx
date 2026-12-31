@@ -24,7 +24,10 @@ import { StayOptions } from "./stay-options";
 import { Summary } from "./summary";
 import { TransportLinks } from "./transport-links";
 import { Button } from "./ui/button";
-import { VoiceCall } from "./voice-call";
+import { CallBar } from "./voice/call-bar";
+import { CallProvider } from "./voice/call-provider";
+import { type Mode, ModeSwitch } from "./voice/mode-switch";
+import { VoiceMode } from "./voice/voice-mode";
 
 /** A search can take a minute, so the library's 30 seconds would report failures that are none. */
 const ANSWER_TIMEOUT_MS = 150_000;
@@ -65,6 +68,7 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
   const [trip, setTrip] = useState<TripState>();
   /** The planner tab that the user asked for in the chat. */
   const [asked, setAsked] = useState<{ tab: PlannerTab }>();
+  const [mode, setMode] = useState<Mode>("chat");
   const [error, setError] = useState<string>();
   const agent = useAgent<TripAgent, TripState>({
     agent: "TripAgent",
@@ -242,113 +246,116 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
 
   const stage = stageOf(trip);
   return (
-    <AppShell
-      trip={trip}
-      sidebar={sidebar}
-      moved={moved}
-      onTab={(tab) => setAsked({ tab })}
-      notices={
-        <>
-          {/* The trip stays on screen while the connection is down. */}
-          {!online && <Notice role="status">Connection lost. Reconnecting…</Notice>}
-          {!saved && (
-            <Notice role="alert">
-              <strong>This browser isn't saving data.</strong> If you refresh or close this page, you lose this trip for
-              good and can no longer delete it. Use "Delete this trip" before you leave.
-            </Notice>
-          )}
-          {trip.demo && (
-            <Notice warning>
-              <strong>Demo mode:</strong> everything here is invented, and the chat only understands simple sentences.
-            </Notice>
-          )}
-          {error && <Notice role="alert">{error}</Notice>}
-        </>
-      }
-      chat={(openPlanner) => (
-        <Chat
-          conversationId={id}
-          trip={trip}
-          onSend={send}
-          onChoose={(list, option, searchId) =>
-            attempt(() => (list === "flights" ? agent.stub.selectFlight(option, searchId) : agent.stub.selectStay(option, searchId)))
-          }
-          onSearch={(part) => attempt(() => agent.stub.searchAgain(part))}
-          onPlanner={openPlanner}
-        >
-          {trip.demo ? (
-            <Hint>Voice calls need Workers AI, so they are off in demo mode.</Hint>
+    <CallProvider conversationId={id}>
+      <AppShell
+        trip={trip}
+        sidebar={sidebar}
+        moved={moved}
+        onTab={(tab) => setAsked({ tab })}
+        notices={
+          <>
+            {/* The trip stays on screen while the connection is down. */}
+            {!online && <Notice role="status">Connection lost. Reconnecting…</Notice>}
+            {!saved && (
+              <Notice role="alert">
+                <strong>This browser isn't saving data.</strong> If you refresh or close this page, you lose this trip for
+                good and can no longer delete it. Use "Delete this trip" before you leave.
+              </Notice>
+            )}
+            {trip.demo && (
+              <Notice warning>
+                <strong>Demo mode:</strong> everything here is invented, and the chat only understands simple sentences.
+              </Notice>
+            )}
+            {error && <Notice role="alert">{error}</Notice>}
+          </>
+        }
+        modes={<ModeSwitch mode={mode} onMode={setMode} />}
+        chat={(openPlanner) => {
+          const talk = {
+            conversationId: id,
+            trip,
+            onSend: send,
+            onChoose: (list: "flights" | "stays", option: string, searchId: string | null) =>
+              attempt(() => (list === "flights" ? agent.stub.selectFlight(option, searchId) : agent.stub.selectStay(option, searchId))),
+            onSearch: (part: "flights" | "transport" | "stays") => attempt(() => agent.stub.searchAgain(part)),
+            onPlanner: openPlanner,
+          };
+          return mode === "voice" ? (
+            <VoiceMode {...talk} />
           ) : (
-            <VoiceCall browserId={id} />
-          )}
-        </Chat>
-      )}
-      planner={
-        <PlannerPanel
-          stage={stage}
-          asked={asked}
-          overview={
-            <>
-              <BookingPanel
-                trip={trip}
-                saved={saved}
-                online={online}
-                onStart={() => attempt(() => agent.stub.startBooking())}
-                onApprove={(id, price, party) => attempt(() => agent.stub.approveItem(id, price, party))}
-                onDecline={(id) => attempt(() => agent.stub.declineItem(id))}
-                onCancel={(id) => attempt(() => agent.stub.cancelItem(id))}
-                onNotBooked={(id) => attempt(() => agent.stub.confirmNotBooked(id))}
-              />
-              <Summary trip={trip} />
-              <DetailsForm
-                details={trip.details}
-                disabled={trip.busy}
-                onSave={saveDetails}
-              />
-              <TransportLinks transport={trip.transport} />
-              <DeleteTrip bookings={unresolved(trip.booking)} onDelete={deleteTrip} />
-              <Hint>Test bookings only. Nothing is reserved and no money moves.</Hint>
-            </>
-          }
-          flights={
-            <>
-              <FlightOptions
-                flights={trip.flights}
-                travellers={trip.details.travellers ?? 1}
-                demo={trip.demo}
-                disabled={trip.busy}
-                waiting={missingForFlights(trip.details) === null}
-                onSelect={(id) => attempt(() => agent.stub.selectFlight(id, trip.flights.searchId))}
-                onSearch={() => attempt(() => agent.stub.searchAgain("flights"))}
-              />
-              <PriceWatchCard
-                trip={trip}
-                saved={saved}
-                onStart={(request) => attempt(() => agent.stub.startWatch(request))}
-                onCheck={() => attempt(() => agent.stub.checkPriceNow())}
-                onStop={() => attempt(() => agent.stub.stopWatch())}
-                onNotify={enableNotifications}
-              />
-              <EmptyTab>Flights appear here once the agent knows your trip.</EmptyTab>
-            </>
-          }
-          stays={
-            <>
-              <StayOptions
-                stays={trip.stays}
-                trip={trip}
-                demo={trip.demo}
-                disabled={trip.busy}
-                waiting={selected(trip.flights) !== null && hasStayWishes(trip.details)}
-                onSelect={(id) => attempt(() => agent.stub.selectStay(id, trip.stays.searchId))}
-                onSearch={() => attempt(() => agent.stub.searchAgain("stays"))}
-              />
-              <EmptyTab>Places to stay appear here after you choose a flight.</EmptyTab>
-            </>
-          }
-        />
-      }
-    />
+            <Chat {...talk}>
+              <CallBar />
+            </Chat>
+          );
+        }}
+        planner={
+          <PlannerPanel
+            stage={stage}
+            asked={asked}
+            overview={
+              <>
+                <BookingPanel
+                  trip={trip}
+                  saved={saved}
+                  online={online}
+                  onStart={() => attempt(() => agent.stub.startBooking())}
+                  onApprove={(id, price, party) => attempt(() => agent.stub.approveItem(id, price, party))}
+                  onDecline={(id) => attempt(() => agent.stub.declineItem(id))}
+                  onCancel={(id) => attempt(() => agent.stub.cancelItem(id))}
+                  onNotBooked={(id) => attempt(() => agent.stub.confirmNotBooked(id))}
+                />
+                <Summary trip={trip} />
+                <DetailsForm
+                  details={trip.details}
+                  disabled={trip.busy}
+                  onSave={saveDetails}
+                />
+                <TransportLinks transport={trip.transport} />
+                <DeleteTrip bookings={unresolved(trip.booking)} onDelete={deleteTrip} />
+                <Hint>Test bookings only. Nothing is reserved and no money moves.</Hint>
+              </>
+            }
+            flights={
+              <>
+                <FlightOptions
+                  flights={trip.flights}
+                  travellers={trip.details.travellers ?? 1}
+                  demo={trip.demo}
+                  disabled={trip.busy}
+                  waiting={missingForFlights(trip.details) === null}
+                  onSelect={(id) => attempt(() => agent.stub.selectFlight(id, trip.flights.searchId))}
+                  onSearch={() => attempt(() => agent.stub.searchAgain("flights"))}
+                />
+                <PriceWatchCard
+                  trip={trip}
+                  saved={saved}
+                  onStart={(request) => attempt(() => agent.stub.startWatch(request))}
+                  onCheck={() => attempt(() => agent.stub.checkPriceNow())}
+                  onStop={() => attempt(() => agent.stub.stopWatch())}
+                  onNotify={enableNotifications}
+                />
+                <EmptyTab>Flights appear here once the agent knows your trip.</EmptyTab>
+              </>
+            }
+            stays={
+              <>
+                <StayOptions
+                  stays={trip.stays}
+                  trip={trip}
+                  demo={trip.demo}
+                  disabled={trip.busy}
+                  waiting={selected(trip.flights) !== null && hasStayWishes(trip.details)}
+                  onSelect={(id) => attempt(() => agent.stub.selectStay(id, trip.stays.searchId))}
+                  onSearch={() => attempt(() => agent.stub.searchAgain("stays"))}
+                />
+                <EmptyTab>Places to stay appear here after you choose a flight.</EmptyTab>
+              </>
+            }
+          />
+        }
+      />
+    </CallProvider>
   );
 }
 
