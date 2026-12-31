@@ -103,6 +103,17 @@ describe("with another tab", () => {
   });
 });
 
+it("finishes when an earlier deletion ended after the page gave up on it", async () => {
+  render(<App />);
+  const first = await openId();
+  await act(() => use(first, "trip-that-is-gone"));
+  await deleteAll();
+  await userEvent.click(await screen.findByRole("button", { name: "Delete everything" }));
+  await waitFor(async () => expect((await browser.openBrowser()).conversations.map(({ id }) => id)).not.toContain(first));
+  expect(screen.queryByText(/Another tab started a trip/)).toBeNull();
+  expect(removed).toEqual([first]);
+});
+
 it("deletes the open trip when the browser saves nothing", async () => {
   globalThis.indexedDB = { open: () => { throw new Error("blocked"); } } as unknown as IDBFactory;
   render(<App />);

@@ -26,6 +26,8 @@ export function DeleteAll({ browser, onKeep }: { browser: Browser; onKeep: () =>
   /** Whether another tab started a trip while the others were being deleted. */
   const [another, setAnother] = useState(false);
   const gone = useRef(new Set<string>());
+  /** The trip that this browser knows under each ID. */
+  const saved = useRef(new Map<string, string | undefined>());
   const connected = useRef<ConnectedTrip[]>([]);
 
   useEffect(() => {
@@ -33,7 +35,9 @@ export function DeleteAll({ browser, onKeep }: { browser: Browser; onKeep: () =>
     const check = async () => {
       // A browser that saves nothing would come up with a new trip, instead of the open one.
       const latest = browser.saved ? await openBrowser() : browser;
-      const ids = new Set((latest.saved ? latest : browser).conversations.map(({ id }) => id));
+      const { conversations } = latest.saved ? latest : browser;
+      saved.current = new Map(conversations.map(({ id, tripId }) => [id, tripId]));
+      const ids = new Set(saved.current.keys());
       // Another tab may have taken the open one off the list, and a new trip can have started in it.
       if (!gone.current.has(browser.openId)) ids.add(browser.openId);
       const results = await Promise.allSettled([...ids].map((id) => connectTrip(id)));
@@ -64,7 +68,11 @@ export function DeleteAll({ browser, onKeep }: { browser: Browser; onKeep: () =>
       trips.map(async ({ id, state, delete: remove }) => {
         await remove(unresolved(state.booking).map(({ approvalId }) => approvalId!));
         gone.current.add(id);
-        if (browser.saved) await forgetTrip(id, state.tripId);
+        if (!browser.saved) return;
+        await forgetTrip(id, state.tripId);
+        // When another trip answered, the saved one is gone: its deletion finished after an earlier try gave up.
+        const before = saved.current.get(id);
+        if (before && before !== state.tripId) await forgetTrip(id, before);
       }),
     );
     const failures = results.filter(({ status }) => status === "rejected");

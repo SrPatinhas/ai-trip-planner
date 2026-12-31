@@ -2,7 +2,7 @@ import { Send } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useRef } from "react";
 import { type ChatMessage, MAX_MESSAGE_LENGTH } from "../agent/state";
 import { cn } from "@/lib/utils";
-import { type UnsentMessage, useUnsent } from "../lib/unsent";
+import { type UnsentMessage, useUnsent, withoutReceived } from "../lib/unsent";
 import { Hint } from "./section";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
@@ -27,6 +27,10 @@ export function Chat({ conversationId, messages, busy, listId, onSend, children 
   useEffect(() => {
     if (lastId || failed.length) list.current?.scrollTo({ top: list.current.scrollHeight });
   }, [lastId, failed.length]);
+
+  useEffect(() => {
+    if (failed.length || returned) changeUnsent((now) => withoutReceived(now, new Set(messages.map(({ id }) => id))));
+  }, [messages, failed, returned, changeUnsent]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
