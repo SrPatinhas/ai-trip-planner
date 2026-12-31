@@ -77,7 +77,7 @@ Each row is one pull request. Each appends its prompts to `PROMPTS.md` and ends 
 - **Alternatives:** each costs one flight and one hotel search. Totals use the cheapest pair until the user chooses, and say "Estimated". Expired offers say so and offer a new check.
 - **Sorting:** the search keeps the cheapest, fastest and best-balanced flights, not only the 5 cheapest. "Recommended" is a fixed rule on price, duration and stops.
 - **Prices:** Duffel and LiteAPI return totals for the whole party. Cards show that total first, with the per-person share below it.
-- **Price changes:** offers get new IDs in every search, so they are matched by airline and times, or by hotel and room. Only prices the app really received are stored.
+- **Price changes:** offers get new IDs in every search, so they are matched by airline, route and times, or by hotel and room. Two prices are compared only when the dates, the number of travellers, the currency and the conditions are the same too: bags and refund and change terms for a flight, or meals, cancellation terms and fees paid there for a stay. If any of these differs or is missing, no change is shown. Only prices the app really received are stored.
 - **Flags:** SVG files, because Windows does not draw flag emoji. The country comes from the place lookup.
 - **Missing data:** a hotel without a photo or a fare without conditions says so. Nothing is filled in.
 
