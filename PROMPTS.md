@@ -2764,3 +2764,31 @@ This approved a plan: first two fixes from a security review of this pull reques
 **Outcome**
 
 `main` is merged into this branch, and the nine findings of the review are fixed: limits of a trip that is linked late, conversations that another tab changes, messages that fail while another conversation is open, and deleting everything. The chat and voice mode follow in their own pull requests.
+
+## 025: Start the second phase of the redesign
+
+- **Date:** 2026-12-31
+- **Tool:** Claude Code (Claude Opus 5.6)
+
+**Prompt**
+
+The same prompt as in entry 024 led to this pull request too.
+
+> there is a merge conflict in the PR15 and a review from coderabbit, so fix it to merge and move to the next phase
+
+**Outcome**
+
+Step R2a: the open list as cards in the chat, quick actions, and a message box that grows. The way that a choice or a booking works did not change. Voice mode follows in its own pull request (R2b).
+
+## 027: Fix the reviews of the chat and of voice mode
+
+- **Date:** 2026-12-31
+- **Tool:** Claude Code (Claude Opus 5.6)
+
+**Prompt**
+
+> #15 was merged, and #16 was reviewed. Fix the comments in the #16 and #17
+
+**Outcome**
+
+In this pull request: `main` is merged in, and the four findings on the chat are fixed. The Enter that ends a word in Safari no longer sends the message, and the filter for private details keeps trip details on later lines when nothing private can follow them. The findings on voice mode are fixed in its own pull request.

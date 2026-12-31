@@ -1,9 +1,13 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, expect, it, vi } from "vitest";
-import type { ChatMessage } from "../../src/agent/state";
+import { useState } from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { type ChatMessage, initialTripState, type TripState } from "../../src/agent/state";
 import { Chat } from "../../src/components/chat";
 import { withoutReceived } from "../../src/lib/unsent";
+
+const empty: TripState = { ...initialTripState, messages: [] };
+const idle = { trip: empty, onChoose: async () => null, onSearch: async () => null, onPlanner: () => {} };
 
 beforeEach(() => {
   // jsdom has no layout, so it can't scroll.
@@ -13,7 +17,7 @@ beforeEach(() => {
 it("keeps messages that failed inside the part that scrolls, so that the message box stays in reach", async () => {
   let answer = (_sent: boolean) => {};
   const onSend = () => new Promise<boolean>((resolve) => (answer = resolve));
-  render(<Chat conversationId="a" messages={[]} busy={false} listId={null} onSend={onSend} />);
+  render(<Chat conversationId="a" {...idle} onSend={onSend} />);
   const box = screen.getByRole("textbox", { name: "Message" });
   await userEvent.type(box, "to Rome{Enter}");
   await userEvent.type(box, "the next one");
@@ -30,7 +34,7 @@ function waitingChat(conversationId: string) {
   const sent: { id: string; text: string; answer: (sent: boolean) => void }[] = [];
   const onSend = (text: string, _list: string | null, id: string) =>
     new Promise<boolean>((answer) => void sent.push({ id, text, answer }));
-  const open = () => render(<Chat conversationId={conversationId} messages={[]} busy={false} listId={null} onSend={onSend} />);
+  const open = () => render(<Chat conversationId={conversationId} {...idle} onSend={onSend} />);
   return { sent, open };
 }
 const box = () => screen.getByRole<HTMLInputElement>("textbox", { name: "Message" });
@@ -60,11 +64,88 @@ it("shows and keeps a message that fails after the user left and came back", asy
   expect(box().value).toBe("the next one");
 });
 
+it("does not send with the Enter that ends a word in Safari", async () => {
+  const { sent, open } = waitingChat("safari");
+  open();
+  await userEvent.type(box(), "ローマ");
+  fireEvent.keyDown(box(), { key: "Enter", keyCode: 229 });
+  expect(sent).toEqual([]);
+  fireEvent.keyDown(box(), { key: "Enter", keyCode: 13 });
+  expect(sent).toHaveLength(1);
+});
+
+it("sends with Enter and adds a line with Shift and Enter", async () => {
+  const { sent, open } = waitingChat("d");
+  open();
+  await userEvent.type(box(), "to Rome{Shift>}{Enter}{/Shift}in May");
+  expect(sent).toEqual([]);
+  await userEvent.type(box(), "{Enter}");
+  expect(sent[0]!.text).toBe("to Rome\nin May");
+});
+
+const leg = (from: string, to: string) => ({ from, to, departAt: "2027-05-12T08:00", arriveAt: "2027-05-12T11:00", durationMinutes: 180, stops: 0 });
+const flight = (id: string, airline: string, amount: number) =>
+  ({ id, airline, price: { amount, currency: "EUR" }, outbound: leg("LIS", "FCO"), inbound: leg("FCO", "LIS") });
+const details = { origin: "Lisbon", destination: "Rome", departOn: "2027-05-12", returnOn: "2027-05-16", travellers: 2, budget: 900, needsTransport: false };
+const choosing = {
+  ...empty,
+  details: { ...empty.details, ...details },
+  flights: { ...empty.flights, status: "ready", searchId: "search-1", options: [flight("f1", "First Air", 300), flight("f2", "Second Air", 400)] },
+} as TripState;
+
+describe("the cards in the chat", () => {
+  it("show each flight with its number and price, and choose from the list that is on screen", async () => {
+    const onChoose = vi.fn(async () => "This list is out of date.");
+    render(<Chat conversationId="e" {...idle} trip={choosing} onSend={async () => true} onChoose={onChoose} />);
+    const cards = within(screen.getByRole("region", { name: "Flights to choose from" })).getAllByRole("listitem");
+    expect(cards).toHaveLength(2);
+    expect(cards[1]!.textContent).toMatch(/^2Second Air.*400.*for 2 travellers/);
+    await userEvent.click(screen.getByRole("button", { name: "Choose option 2, Second Air" }));
+    expect(onChoose).toHaveBeenCalledExactlyOnceWith("flights", "f2", "search-1");
+    expect((await screen.findByRole("alert")).textContent).toBe("This list is out of date.");
+  });
+
+  it("go after a choice, and leave the focus in the chat", async () => {
+    function Page() {
+      const [trip, setTrip] = useState(choosing);
+      const onChoose = async (_list: string, selectedId: string) => {
+        setTrip({ ...trip, flights: { ...trip.flights, selectedId } });
+        return null;
+      };
+      return <Chat conversationId="f" {...idle} trip={trip} onSend={async () => true} onChoose={onChoose} />;
+    }
+    render(<Page />);
+    await userEvent.click(screen.getByRole("button", { name: "Choose option 1, First Air" }));
+    expect(screen.queryByRole("region", { name: "Flights to choose from" })).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("group", { name: "Messages" })));
+  });
+
+  it("cannot be chosen from while the agent works, and open their list in the planner", async () => {
+    const onChoose = vi.fn(async () => null);
+    const onPlanner = vi.fn();
+    render(<Chat conversationId="g" {...idle} trip={{ ...choosing, busy: true }} onSend={async () => true} onChoose={onChoose} onPlanner={onPlanner} />);
+    await userEvent.click(screen.getByRole("button", { name: "Choose option 1, First Air" }));
+    expect(onChoose).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Details of option 1, First Air" }));
+    expect(onPlanner).toHaveBeenCalledWith("flights");
+  });
+});
+
+it("sends a quick answer without touching what is being typed", async () => {
+  const trip = { ...choosing, flights: empty.flights, details: { ...choosing.details, needsTransport: null } };
+  const onSend = vi.fn(async (_text: string) => true);
+  render(<Chat conversationId="h" {...idle} trip={trip} onSend={onSend} />);
+  await userEvent.type(box(), "half a thought");
+  await userEvent.click(screen.getByRole("button", { name: "No transport" }));
+  expect(onSend.mock.calls[0]![0]).toBe("No, I don't need transport to the airport.");
+  expect(box().value).toBe("half a thought");
+});
+
 it("takes a message back out of the box when the agent has it after all, but not what was typed since", async () => {
   const { sent, open } = waitingChat("received");
   const { rerender } = open();
   const show = (messages: ChatMessage[]) =>
-    rerender(<Chat conversationId="received" messages={messages} busy={false} listId={null} onSend={async () => true} />);
+    rerender(<Chat conversationId="received" {...idle} trip={{ ...empty, messages }} onSend={async () => true} />);
   await userEvent.type(box(), "to Rome{Enter}");
   await act(async () => sent[0]!.answer(false));
   expect(box().value).toBe("to Rome");

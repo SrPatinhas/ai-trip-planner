@@ -14,29 +14,44 @@ interface FlightOptionsProps {
   onSearch: () => Promise<string | null>;
 }
 
+export const FLIGHTS_NOTE = { demo: "Invented flights", test: "Test flights: times and prices may be invented" };
+
 export function FlightOptions({ flights, travellers, demo, ...actions }: FlightOptionsProps) {
   return (
     <OptionList
       title="Flights"
-      note={demo ? "Invented flights" : "Test flights: times and prices may be invented"}
+      note={FLIGHTS_NOTE[demo ? "demo" : "test"]}
       choice={flights}
       {...actions}
       render={(flight) => (
         <>
           <span className="grid min-w-0 flex-[1_1_11rem]">
-            <strong>{flight.airline}</strong>
-            <Leg leg={flight.outbound} />
-            <Leg leg={flight.inbound} />
+            <FlightFacts flight={flight} />
           </span>
           <span className="ml-auto grid justify-items-end tabular-nums">
-            <strong className="text-base">{formatMoney(flight.price)}</strong>
-            <Hint>for {plural(travellers, "traveller")}</Hint>
+            <FlightPrice flight={flight} travellers={travellers} />
           </span>
         </>
       )}
     />
   );
 }
+
+/** Shared by the list in the planner and the cards in the chat. */
+export const FlightFacts = ({ flight }: { flight: FlightOffer }) => (
+  <>
+    <strong>{flight.airline}</strong>
+    <Leg leg={flight.outbound} />
+    <Leg leg={flight.inbound} />
+  </>
+);
+
+export const FlightPrice = ({ flight, travellers }: { flight: FlightOffer; travellers: number }) => (
+  <>
+    <strong className="text-base">{formatMoney(flight.price)}</strong>
+    <Hint>for {plural(travellers, "traveller")}</Hint>
+  </>
+);
 
 function Leg({ leg }: { leg: FlightLeg }) {
   // Both times are local, so a flight can even arrive on an earlier date than it left.

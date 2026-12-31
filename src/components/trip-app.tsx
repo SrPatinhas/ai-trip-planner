@@ -1,14 +1,14 @@
 import { useAgent } from "agents/react";
 import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
-import { openList, selected, TRIP_DELETED, type TripState } from "../agent/state";
+import { selected, TRIP_DELETED, type TripState } from "../agent/state";
 import type { SavedDetails, TripAgent } from "../agent/trip-agent";
 import { APPROVAL_ENDED, CLEAR_PROBLEMS, TRIP_NOT_SAVED, unresolved } from "../domain/booking";
 import { PARTY_PROBLEMS } from "../domain/travellers";
 import { type DetailChanges, emptyDetails, hasStayWishes, missingForFlights } from "../domain/trip";
 import { type Conversation, type ConversationSummary, forgetTrip, keepTrip } from "../lib/browser-id";
 import { subscribeToPush, unsubscribeFromPush } from "../lib/notifications";
-import { stageOf } from "../lib/stage";
+import { type PlannerTab, stageOf } from "../lib/stage";
 import { BookingPanel } from "./booking-panel";
 import { Chat } from "./chat";
 import { DeleteTrip } from "./delete-trip";
@@ -63,8 +63,8 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
   const clearedHere = useRef(false);
   const [leftover, setLeftover] = useState(false);
   const [trip, setTrip] = useState<TripState>();
-  /** How often the user asked for the next step. */
-  const [asked, setAsked] = useState(0);
+  /** The planner tab that the user asked for in the chat. */
+  const [asked, setAsked] = useState<{ tab: PlannerTab }>();
   const [error, setError] = useState<string>();
   const agent = useAgent<TripAgent, TripState>({
     agent: "TripAgent",
@@ -205,12 +205,11 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
     return (
       <AppShell
         trip={{ details: { ...emptyDetails, destination, departOn, returnOn }, demo: false }}
-        stage={{ tab: "overview", action: null }}
         sidebar={sidebar}
         moved={moved}
-        onNextStep={() => {}}
+        onTab={() => {}}
         notices={null}
-        chat={
+        chat={() => (
           <div className="m-auto grid max-w-md justify-items-center gap-4 p-6 text-center">
             {slow ? (
               <>
@@ -224,7 +223,7 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
               <p role="status">Connecting to your trip…</p>
             )}
           </div>
-        }
+        )}
         planner={null}
       />
     );
@@ -241,15 +240,13 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
     );
   }
 
-  const list = openList(trip);
   const stage = stageOf(trip);
   return (
     <AppShell
       trip={trip}
-      stage={stage}
       sidebar={sidebar}
       moved={moved}
-      onNextStep={() => setAsked((times) => times + 1)}
+      onTab={(tab) => setAsked({ tab })}
       notices={
         <>
           {/* The trip stays on screen while the connection is down. */}
@@ -268,13 +265,16 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
           {error && <Notice role="alert">{error}</Notice>}
         </>
       }
-      chat={
+      chat={(openPlanner) => (
         <Chat
           conversationId={id}
-          messages={trip.messages}
-          busy={trip.busy}
-          listId={list && trip[list].searchId}
+          trip={trip}
           onSend={send}
+          onChoose={(list, option, searchId) =>
+            attempt(() => (list === "flights" ? agent.stub.selectFlight(option, searchId) : agent.stub.selectStay(option, searchId)))
+          }
+          onSearch={(part) => attempt(() => agent.stub.searchAgain(part))}
+          onPlanner={openPlanner}
         >
           {trip.demo ? (
             <Hint>Voice calls need Workers AI, so they are off in demo mode.</Hint>
@@ -282,7 +282,7 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
             <VoiceCall browserId={id} />
           )}
         </Chat>
-      }
+      )}
       planner={
         <PlannerPanel
           stage={stage}

@@ -1,35 +1,33 @@
-import { ArrowRight } from "lucide-react";
 import { type ReactNode, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 import type { TripState } from "../../agent/state";
 import { usePreference } from "../../lib/preferences";
-import type { Stage } from "../../lib/stage";
+import type { PlannerTab } from "../../lib/stage";
 import { useMediaQuery } from "../../lib/use-media-query";
-import { Button } from "../ui/button";
 import { Sheet, SheetContent, SheetTitle } from "../ui/sheet";
 import { Sidebar, type SidebarContent } from "./sidebar";
 import { TripHeader } from "./trip-header";
 
 interface AppShellProps {
   trip: Pick<TripState, "details" | "demo">;
-  stage: Stage;
   sidebar: SidebarContent;
   /** Whether the user just moved here from another conversation. */
   moved: boolean;
   /** Messages about the page as a whole, above the chat. */
   notices: ReactNode;
-  chat: ReactNode;
+  /** Gets a function that opens a tab of the trip planner. */
+  chat: (openPlanner: (tab: PlannerTab) => void) => ReactNode;
   /** Null until the trip is there. */
   planner: ReactNode;
-  /** The user pressed the button for the next step. */
-  onNextStep: () => void;
+  /** Shows a tab in the planner. The shell makes sure that the planner can be seen. */
+  onTab: (tab: PlannerTab) => void;
 }
 
 /**
  * Three columns: conversations, chat and trip. Below 1024 px the trip opens in
  * a sheet, and below 640 px the conversations do too.
  */
-export function AppShell({ trip, stage, sidebar, moved, notices, chat, planner, onNextStep }: AppShellProps) {
+export function AppShell({ trip, sidebar, moved, notices, chat, planner, onTab }: AppShellProps) {
   const hasSidebar = useMediaQuery("(min-width: 40rem)");
   const hasPlanner = useMediaQuery("(min-width: 64rem)");
   const [expanded, setExpanded] = usePreference("sidebar", window.innerWidth >= 1280);
@@ -80,11 +78,14 @@ export function AppShell({ trip, stage, sidebar, moved, notices, chat, planner, 
   const holdPlanner = useCallback((slot: HTMLDivElement | null) => void slot?.appendChild(plannerHost), [plannerHost]);
   const shown = hasPlanner ? pinned : sheet;
 
-  function openPlanner() {
-    onNextStep();
+  /** The button in the chat that opened the planner. It can be gone by the time that the sheet closes. */
+  const opener = useRef<Element>(null);
+  function openPlanner(tab: PlannerTab) {
+    opener.current = document.activeElement;
+    onTab(tab);
     if (!hasPlanner) return setSheet(true);
     flushSync(() => setPinned(true));
-    // The button that called this is gone now.
+    // What the user asked for is there now.
     panel.current?.focus();
   }
 
@@ -123,16 +124,7 @@ export function AppShell({ trip, stage, sidebar, moved, notices, chat, planner, 
           }
         />
         {notices}
-        {chat}
-        {/* It stays while the sheet covers it, because the focus comes back to it. */}
-        {!(hasPlanner && pinned) && stage.action && (
-          <div className="flex justify-center px-4 pb-4">
-            <Button size="lg" onClick={openPlanner}>
-              {stage.action}
-              <ArrowRight />
-            </Button>
-          </div>
-        )}
+        {chat(openPlanner)}
       </main>
 
       {planner === null ? null : hasPlanner ? (
@@ -150,6 +142,7 @@ export function AppShell({ trip, stage, sidebar, moved, notices, chat, planner, 
         <Sheet open={sheet} onOpenChange={setSheet}>
           <SheetContent
             keepMounted
+            finalFocus={() => (opener.current?.isConnected === false ? plannerToggle.current : true)}
             side={hasSidebar ? "right" : "bottom"}
             className="gap-0 bg-secondary data-[side=bottom]:h-[88dvh] data-[side=bottom]:rounded-t-2xl data-[side=right]:w-[26rem] data-[side=right]:max-w-[90vw]"
           >

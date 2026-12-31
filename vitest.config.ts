@@ -22,7 +22,7 @@ export default defineConfig({
       {
         plugins: [react()],
         resolve: { tsconfigPaths: true },
-        test: { name: "page", include: ["test/page/*.test.tsx"], environment: "jsdom", setupFiles: ["test/page/setup.ts"] },
+        test: { name: "page", include: ["test/page/*.test.{ts,tsx}"], environment: "jsdom", setupFiles: ["test/page/setup.ts"] },
       },
     ],
   },

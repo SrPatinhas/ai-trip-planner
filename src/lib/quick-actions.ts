@@ -1,0 +1,45 @@
+import { openList, selected, type Searches, type TripState } from "../agent/state";
+import { missingForFlights, missingForStay } from "../domain/trip";
+import { type PlannerTab, stageOf } from "./stage";
+
+/** Something the user can do with one tap instead of typing it. None of them books or approves anything. */
+export type QuickAction = { label: string } & (
+  | { kind: "say"; text: string }
+  | { kind: "search"; part: keyof Searches }
+  | { kind: "planner"; tab: PlannerTab }
+);
+
+const say = (label: string, text: string): QuickAction => ({ kind: "say", label, text });
+const search = (label: string, part: keyof Searches): QuickAction => ({ kind: "search", label, part });
+
+/** What fits the trip right now, three at most. */
+export function quickActions(trip: Pick<TripState, "details" | "flights" | "stays" | "booking">): QuickAction[] {
+  const { tab, action } = stageOf(trip);
+  const list = openList(trip);
+  // A booking that waits for the user comes before anything else. An open list is in the chat itself.
+  if (action && tab === "overview") return [{ kind: "planner", label: action, tab }];
+  if (trip.booking?.running) return [];
+  if (list) return [search("Search again", list)];
+
+  const { details, flights, stays } = trip;
+  const missing = missingForFlights(details);
+  if (missing === "needsTransport") {
+    return [
+      say("Yes, I need transport", "Yes, I need transport to the airport."),
+      say("No transport", "No, I don't need transport to the airport."),
+    ];
+  }
+  if (missing) return [];
+  if (flights.status === "failed") return [search("Search flights again", "flights")];
+  // A search starts by itself, unless a restart of the agent cut it off.
+  if (flights.status === "idle") return [search("Search flights", "flights")];
+  if (!selected(flights)) return [];
+
+  const wish = missingForStay(details);
+  if (wish === "stayType") {
+    return [say("Hotel", "A hotel, please."), say("Apartment", "An apartment, please."), say("Hostel", "A hostel, please.")];
+  }
+  if (wish) return [];
+  if (stays.status === "failed") return [search("Search stays again", "stays")];
+  return stays.status === "idle" ? [search("Search stays", "stays")] : [];
+}

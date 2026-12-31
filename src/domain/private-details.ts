@@ -3,7 +3,8 @@ const MONTH =
 const DAY = "\\d{1,2}(?:st|nd|rd|th)?";
 /** A date with a four-digit year, in digits or with the month in words. */
 const FULL_DATE = `(?:\\d{4}[-/.]\\d{1,2}[-/.]\\d{1,2}|\\d{1,2}[-/.]\\d{1,2}[-/.]\\d{4}|${DAY}(?: of)? ${MONTH},? \\d{4}|${MONTH} ${DAY},? \\d{4})`;
-const SHORT_DATE = `(?:\\d{1,2}[-/.]\\d{1,2}(?:[-/.]\\d{2})?|${DAY}(?: of)? ${MONTH}|${MONTH} ${DAY}|\\d{4})`;
+/** What counts as a date only where a birth date is expected, such as a year alone or "19850503". */
+const SHORT_DATE = `(?:\\d{1,2}[-/.]\\d{1,2}(?:[-/.]\\d{2})?|${DAY}(?: of)? ${MONTH}|${MONTH} ${DAY}|(?:19|20)\\d{2}|\\d{8}|\\d{6})`;
 
 /** The same with a two-digit year. */
 const TWO_DIGIT_YEAR = "\\d{1,2}[-/.]\\d{1,2}[-/.]\\d{2}(?!\\d)";
@@ -11,8 +12,13 @@ const TWO_DIGIT_YEAR = "\\d{1,2}[-/.]\\d{1,2}[-/.]\\d{2}(?!\\d)";
 const EMAIL = /[^\s@<>,;]+@[^\s@<>,;]+\.\p{L}{2,}/giu;
 const DOCUMENT =
   /\b(?:passport|id card|identity card|driving licen[cs]e)(?:\s+(?:number|no\.?|is|number is))?[\s:#]*(?=[a-z]*\d)[a-z0-9]{5,}/gi;
+const TRAVEL =
+  "(?:from|to|leav(?:e|ing)|depart(?:ing|ure)?|return(?:ing)?|arriv(?:e|ing|al)|going|travel(?:l?ing)?|fly(?:ing)?|trip|dates?)";
+/** What may stand between the word for a birth date and the date. A line that starts with a word for travel has a travel date. */
+const BIRTH_GAP = `[^.;!?\\n]{0,30}?(?:\\n\\s*(?!\\s|${TRAVEL}\\b)[^.;!?\\n]{0,20}?){0,2}`;
+/** The date is never a part of a longer number, or the rest of a phone number would stay. */
 const BIRTH_DATE = new RegExp(
-  `(?:\\b(?:born|date[ -]of[ -]birth|birth[ -]?date|birthday(?: is|:|'s))|\\bd\\.? ?o\\.? ?b\\.?)(?!\\p{L})[^.;!?\\n]{0,30}?(?:${FULL_DATE}|${SHORT_DATE})`,
+  `(?:\\b(?:born|date[ -]of[ -]birth|birth[ -]?date|birthday(?: is|:|'s))|\\bd\\.? ?o\\.? ?b\\.?)(?!\\p{L})${BIRTH_GAP}(?<!\\d)(?:${FULL_DATE}|${SHORT_DATE})(?![-/.]?\\d)`,
   "giu",
 );
 const DATE_WITH_YEAR = new RegExp(`\\b(?:${FULL_DATE}|${TWO_DIGIT_YEAR})\\b`, "gi");
@@ -20,11 +26,28 @@ const DATE_WITH_YEAR = new RegExp(`\\b(?:${FULL_DATE}|${TWO_DIGIT_YEAR})\\b`, "g
 const DIGIT_GROUPS = /(?<![\d\p{Sc}])(?:\+\s?)?\d(?:[ .()-]{0,2}\d)*/gu;
 const PHONE = /(?<![\d\p{Sc}])(?:\+\s?)?\d(?:[ .()-]{0,2}\d){8,14}(?!\d)/gu;
 const NAME =
-  /\b(name(?: is|:|'s)\s+)\p{L}[\p{L}\p{M}'’ -]*?(?=\s+(?:and|from|to|with|for|born|going|travelling|i|i'm|we|we're|my|her|his|their)\b|\s*[,.;!?\d[\u0000]|\s*$)/giu;
+  /\b(name(?: is|:|'s)\s+)\p{L}[\p{L}\p{M}'’ -]*?(?=\s+(?:and|from|to|with|for|born|going|travelling|i|i'm|we|we're|my|her|his|their)\b|\s*[,.;!?\d[\u0000\n]|\s*$)/giu;
+const MONEY = "(?:[€$£]\\s?\\d[\\d,]*|\\d[\\d,]*\\s?(?:€|(?:euros?|eur|usd|gbp)\\b))";
+/** A whole line that can't have a name in it. */
+const TRIP_LINE = `(?:${MONEY}|(?:total )?budget:?\\s(?:is )?(?:${MONEY}|\\d[\\d,]*)|\\d{1,2} (?:people|persons?|travell?ers?|adults?|nights?|days?)|${DAY} ?(?:to|until|-|–) ?${DAY}(?: ${MONTH})?|(?:a )?(?:hotel|apartment|hostel))`;
 // Require a clause separator or a travel verb with a date or route after it.
-// A bare word such as "To" can be part of a name.
-const NAMES =
-  /\b(names(?: are|:)\s+)[^.;!?\n]+?(?=(?:\s*,\s*(?:and\s+)?|\s+and\s+)(?:from|to|leaving|departing|return(?:ing)?|going|travell?ing|flying)\b|\s+(?:leaving|departing|return(?:ing)?|going|travell?ing|flying)\s+(?:\u0000date:|\d|(?:on|for|from|to)\b)|\s*\u0000date:|[.;!?\n]|$)/gi;
+// A bare word such as "To" can be part of a name. A message can have several
+// lines, and a list of names can too, so a new line counts as a comma. Lines
+// about the trip end the list only when no other line follows, because a name
+// can come after "2 people" too.
+const NAMES = new RegExp(
+  "\\b(names(?: are|:)\\s+)[^.;!?]+?(?=" +
+    [
+      "(?:[^\\S\\n]*[,\\n]\\s*(?:and\\s+)?|\\s+and\\s+)(?:from|to|leaving|departing|return(?:ing)?|going|travell?ing|flying)\\b",
+      "\\s+(?:leaving|departing|return(?:ing)?|going|travell?ing|flying)\\s+(?:\\u0000date:|\\d|(?:on|for|from|to)\\b)",
+      `(?:[^\\S\\n]*\\n\\s*${TRIP_LINE}(?=[^\\S\\n]*(?:\\n|$)))+\\s*$`,
+      "\\s*\\u0000date:",
+      "[.;!?]",
+      "$",
+    ].join("|") +
+    ")",
+  "gi",
+);
 
 const REMOVED = "[removed]";
 
@@ -72,8 +95,8 @@ export function removePrivateDetails(
   const clean = text
     .replace(EMAIL, REMOVED)
     .replace(DOCUMENT, REMOVED)
-    .replace(BIRTH_DATE, REMOVED)
     .replace(DIGIT_GROUPS, (groups) => (isPhoneWithDate(groups) ? REMOVED : groups))
+    .replace(BIRTH_DATE, REMOVED)
     .replace(DATE_WITH_YEAR, (date) => {
       if (!isTripDate(date)) return REMOVED;
       return `${marker}${dates.push(date) - 1}\u0000`;
