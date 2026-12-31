@@ -151,6 +151,10 @@ it("takes away the card of a failed message that the agent has after all", () =>
   const failed = [{ id: "a", text: "to Rome", listId: null }, { id: "b", text: "in May", listId: null }];
   const returned = { id: "c", text: "for two", listId: null };
   expect(withoutReceived({ draft: "for three", failed, returned }, new Set(["a", "c"]))).toEqual({ draft: "for three", failed: [failed[1]] });
+  expect(withoutReceived({ draft: " for two ", failed: [], returned }, new Set(["c"]))).toEqual({
+    draft: "",
+    failed: [],
+  });
   const same = { draft: "", failed };
   expect(withoutReceived(same, new Set())).toBe(same);
 });
