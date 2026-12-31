@@ -79,9 +79,9 @@ Each row is one pull request. Each appends its prompts to `PROMPTS.md` and ends 
 - **Prices:** Duffel and LiteAPI return totals for the whole party. Cards show that total first, with the per-person share below it.
 <!-- coderabbit-ai-generated:v1 -->
 
-<!-- coderabbit-ai-generated-section:v1:3166d5b16daae0f709eb0cb2e34d93cb5e7f0faae645816f30fad4c2c1140c6b -->
+<!-- coderabbit-ai-generated-section:v1:67bf69b53841e5d97abcc43edf5ac7652be9ba446d8b1b3303a32a191a08db44 -->
 
-- **Price changes:** offers get new IDs in every search, so match flights by airline and times and stays by hotel and room. Compare prices only when travel or stay dates, traveller counts and room occupancy (where applicable), currency, and fare or rate conditions (such as cancellation terms) also match. If any required detail is missing or the match is uncertain, omit the price change indicator. Store only prices the app actually received.
+- **Price changes:** offers get new IDs in every search, so they are matched by airline, route and times, or by hotel and room. Two prices are compared only when the dates, the number of travellers, room occupancy for stays, the currency and the conditions are the same too: bags and refund and change terms for a flight, or meals, cancellation terms and fees paid there for a stay. If any of these differs or is missing, or the match is otherwise uncertain, no change is shown. Only prices the app really received are stored.
 
 <!-- /coderabbit-ai-generated:v1 -->
 - **Flags:** SVG files, because Windows does not draw flag emoji. The country comes from the place lookup.
