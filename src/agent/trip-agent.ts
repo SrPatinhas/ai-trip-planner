@@ -1360,6 +1360,8 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     }
     const { details, problems } = mergeDetails(before, allowed, this.tripToday(), booked !== null);
     problems.push(...taken);
+    // What was left out can make both ends the same. Then the route stays as it was.
+    if (taken.length > 0 && !details.destination) Object.assign(details, { origin: before.origin, destination: before.destination });
     const same = this.state.alternatives.find(
       ({ departOn, returnOn }) => departOn === details.departOn && returnOn === details.returnOn,
     );
