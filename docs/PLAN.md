@@ -98,6 +98,25 @@ Each row is one pull request. Everything up to PR 6 covers the assignment.
 
 After the first eight, an [audit](AUDIT.md) of the whole code led to one more pull request with its fixes for the current app. What it found for real bookings and payments is not planned yet.
 
+### Redesign
+
+A new interface in the Coastal Blue style, with several conversations, date alternatives and experiences. The audit, the design decisions and the details of each step are in [REDESIGN.md](REDESIGN.md). Each row is one pull request, in this order.
+
+| PR | Content | Done when | Accounts needed |
+|---|---|---|---|
+| R0. Audit and plan | The audit and these steps | The plan is agreed | None |
+| R1a. Design system and layout | Tailwind, shadcn/ui on Base UI, colours, three columns | Everything that works today works in the new layout, on a phone too | None |
+| R1b. Conversations | Several trips in a sidebar, settings | A new chat keeps the old one and does not reset the daily limits | None |
+| R2a. Chat | Messages, cards, quick actions | An option can be chosen from a card in the chat | None |
+| R2b. Voice mode | Orb, waves, transcript, controls | Switching between chat and voice keeps the call and the conversation | None new |
+| R3. Date alternatives | Trip header, up to four date options | Options can be compared and swapped without losing one | None new |
+| R4a. Comparison | Bags, conditions, photos, sorting, filters | Every shown term comes from the provider | None new |
+| R4b. Several destinations | A stay for each destination | Each stay is approved and booked once | None new |
+| R5. Booking screens | Review, status of each item, lock | Nothing is booked without its own approval | None new |
+| R6. Experiences | Viator search, with links to book there | Adding or removing one updates the total | Viator |
+| R7. Timeline and prices | Activity, price changes, context | "The second option" means the same in chat, voice and on the page | None new |
+| R8. Booked trip | Itinerary, summary, calendar, final check | The checklist in the brief is done | None new |
+
 ## Risks
 
 | Risk | Response |
