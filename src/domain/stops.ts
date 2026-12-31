@@ -26,12 +26,15 @@ export const FIRST_STAY = "stay";
 export const stayKey = ({ id }: Pick<Stop, "id">): string => `${FIRST_STAY}-${id}`;
 export const stayKeys = ({ stops }: { stops?: Stop[] }): string[] => [FIRST_STAY, ...(stops ?? []).map(stayKey)];
 
+const placeName = (place: string): string => place.trim().toLowerCase();
+
+/** A full name match takes priority over a bare city matching a qualified name. */
+export const exactPlace = (a: string, b: string): boolean => placeName(a) === placeName(b);
+
 /** "Florence" is also "Florence, Italy", but not when both name a country and they differ. */
 export function samePlace(a: string | null, b: string | null): boolean {
   if (!a || !b) return a === b;
-  const [one, other] = [a, b].map((place) => place.trim().toLowerCase());
-  if (one === other) return true;
-  return !(a.includes(",") && b.includes(",")) && cityOf(one!) === cityOf(other!);
+  return exactPlace(a, b) || (!(a.includes(",") && b.includes(",")) && cityOf(placeName(a)) === cityOf(placeName(b)));
 }
 
 export interface StayDates {

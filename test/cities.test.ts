@@ -39,6 +39,13 @@ describe("the place that a name means", () => {
     expect(codeOf("New York City", [city("New York", "US", "NYC"), airport("Newburgh", "US", "SWF")])).toBe("NYC");
   });
 
+  it("asks before using a city whose country does not match the qualifier", () => {
+    expect(findCity("Paris, Texas", [city("Paris", "FR", "PAR"), airport("Paris", "FR", "CDG")])).toEqual({
+      status: "unsure", isShared: false, choices: ["Paris, France"],
+    });
+    expect(codeOf("Rome, Spain", [airport("Rome", "IT", "FCO")])).toEqual(["Rome, Italy"]);
+  });
+
   it("can have other letters, or be the name of an airport or island", () => {
     expect(codeOf("Lisboa", [airport("Lisbon", "PT", "LIS")])).toBe("LIS");
     expect(codeOf("Malaga", [airport("Málaga", "ES", "AGP"), airport("Antananarivo", "MG", "TNR")])).toBe("AGP");
@@ -75,6 +82,10 @@ it("understands the country as the answer", () => {
   expect(chosenCity("United States please", choices)).toBe("Birmingham, United States");
   expect(chosenCity("let us think about it", choices)).toBeNull();
   expect(chosenCity("the UK, not the USA", choices)).toBeNull();
+  expect(chosenCity("the U.S. one", choices)).toBe("Birmingham, United States");
+  const florence = ["Florence, United States", "Florence, Italy"];
+  expect(chosenCity("I live in Italy, going to the US one", florence)).toBeNull();
+  expect(chosenCity("let us go to Italy", florence)).toBe("Florence, Italy");
 });
 
 describe("a trip to a name that several countries have", () => {
@@ -86,8 +97,10 @@ describe("a trip to a name that several countries have", () => {
     vi.stubGlobal("fetch", async (input: URL | string, init?: RequestInit) => {
       const url = new URL(input);
       if (url.pathname === "/places/suggestions") {
-        const isLisbon = url.searchParams.get("query") === "Lisbon";
-        const found = isLisbon ? [airport("Lisbon", "PT", "LIS")] : FLORENCE;
+        const query = url.searchParams.get("query");
+        const found = query === "Lisbon" ? [airport("Lisbon", "PT", "LIS")]
+          : query === "Rome, Italy" ? [airport("Rome", "IT", "FCO")]
+          : FLORENCE;
         return Response.json({ data: found.map((one) => ({ iata_code: one.code, iata_country_code: one.country, name: one.name, city_name: one.city, type: "airport" })) });
       }
       if (url.pathname === "/air/offer_requests") {
@@ -118,5 +131,17 @@ describe("a trip to a name that several countries have", () => {
     await agent.sendMessage("Italy");
     expect((await state()).details).toMatchObject({ origin: "Lisbon", destination: "Florence, Italy" });
     expect(routes).toEqual(["FLR"]);
+  });
+
+  it("keeps a change to another city in one of the offered countries", async () => {
+    const { agent, routes, state } = await start();
+    await runInDurableObject(agent, (instance: TripAgent) => {
+      Object.assign(instance, {
+        assistant: { read: async () => ({ changes: { destination: "Rome, Italy" }, pick: null }) },
+      });
+    });
+    await agent.sendMessage("Actually let's go to Rome, Italy instead");
+    expect((await state()).details.destination).toBe("Rome, Italy");
+    expect(routes).toEqual(["FCO"]);
   });
 });

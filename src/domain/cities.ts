@@ -78,13 +78,13 @@ export function findCity(name: string, matches: CityMatch[]): FoundCity {
   const inCountry = matches.filter(({ country }) => country && endsWithCountry(name, country) && simple(name) !== simple(countryName(country)));
   const open = inCountry.length > 0 ? inCountry : matches;
   const wanted = simple(name);
-  const variants = [wanted, simple(cityOf(name))];
+  const names = [wanted, simple(cityOf(name))];
   const country = inCountry[0]?.country;
   for (const ending of country ? countryNames(country) : []) {
-    if (wanted.endsWith(` ${ending}`)) variants.push(wanted.slice(0, -ending.length - 1));
+    if (wanted.endsWith(` ${ending}`)) names.push(wanted.slice(0, -ending.length - 1));
   }
   // Without its country in the answers, "Florence, France" must not become just any Florence.
-  const names = inCountry.length > 0 || !name.includes(",") ? variants : [wanted];
+  const unverifiedQualifier = inCountry.length === 0 && name.includes(",");
 
   const tests: ((match: CityMatch) => boolean)[] = [
     ({ code, city }) => names.some((one) => one === simple(city) || one === code.toLowerCase()),
@@ -94,6 +94,10 @@ export function findCity(name: string, matches: CityMatch[]): FoundCity {
   for (const test of tests) {
     const fits = open.filter(test);
     if (fits.length === 0) continue;
+    if (unverifiedQualifier) {
+      const choices = choicesFrom(fits);
+      return choices.length > 0 ? { status: "unsure", isShared: false, choices } : { status: "none" };
+    }
     const main = fits.find(({ isCity }) => isCity);
     if (main || new Set(fits.map((match) => match.country)).size === 1) return { status: "found", match: main ?? fits[0]! };
     return { status: "unsure", isShared: true, choices: choicesFrom(fits) };
@@ -106,15 +110,26 @@ export function findCity(name: string, matches: CityMatch[]): FoundCity {
 const choicesFrom = (matches: CityMatch[]): string[] =>
   [...new Set(matches.filter(({ country }) => country).map(({ city, country }) => withCountry(city, country!)))].slice(0, MAX_CHOICES);
 
+const choiceCountry = (choice: string): string => simple(choice.slice(choice.lastIndexOf(",") + 1));
+const countryAliases = (land: string): string[] =>
+  Object.entries(ALIASES).find(([country]) => simple(countryName(country)) === land)?.[1] ?? [];
+
+/** Whether an extracted value names only the country of a choice. */
+export function isChoiceCountry(value: string, choice: string): boolean {
+  const land = choiceCountry(choice);
+  const name = simple(value);
+  return name === land || countryAliases(land).includes(name);
+}
+
 /** The one choice that an answer names, such as "Italy" or "the one in the UK". */
 export function chosenCity(answer: string, choices: string[]): string | null {
   const said = ` ${simple(answer)} `;
   const isSaid = (name: string) => said.includes(` ${name} `);
+  // "Let us go" is not the United States.
+  const saysUS = /\b(?:US|U\.S\.)(?![\p{L}\p{N}_])/u.test(answer);
   const named = choices.filter((choice) => {
-    const land = simple(choice.slice(choice.lastIndexOf(",") + 1));
-    const aliases = Object.entries(ALIASES).find(([country]) => simple(countryName(country)) === land)?.[1] ?? [];
-    // "Let us go" is not the United States.
-    return isSaid(land) || aliases.some((alias) => alias !== "us" && isSaid(alias));
+    const land = choiceCountry(choice);
+    return isSaid(land) || countryAliases(land).some((alias) => alias === "us" ? saysUS : isSaid(alias));
   });
   return named.length === 1 ? named[0]! : null;
 }
