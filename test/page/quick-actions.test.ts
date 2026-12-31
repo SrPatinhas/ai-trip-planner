@@ -27,6 +27,7 @@ it.each<[string, object, string[]]>([
   ["a search that a restart cut off", {}, ["Search flights"]],
   ["another try after a failed search", { flights: failed }, ["Search flights again"]],
   ["the places that the name can mean", { flights: { ...failed, unclear: { place: "Rome", choices: ["Rome, Italy", "Rome, United States"] } } }, ["Rome, Italy", "Rome, United States"]],
+  ["those places before an older list of stays", { stays: ready, flights: { ...failed, unclear: { place: "Rome", choices: ["Rome, Italy"] } } }, ["Rome, Italy"]],
   ["another try once that place has left the trip", { flights: { ...failed, unclear: { place: "Florence", choices: ["Florence, Italy"] } } }, ["Search flights again"]],
   ["nothing while a search runs", { flights: { ...failed, status: "searching" } }, []],
   ["another search while a list is open", { flights: ready }, ["Search again", "Try one week later"]],

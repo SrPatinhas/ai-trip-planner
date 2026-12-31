@@ -89,13 +89,17 @@ export function findCity(name: string, matches: CityMatch[]): FoundCity {
   const tests: ((match: CityMatch) => boolean)[] = [
     ({ code, city }) => variants.some((one) => one === simple(city) || one === code.toLowerCase()),
     ({ city }) => variants.some((one) => isNearly(one, simple(city))),
-    ({ city, name: airport }) => variants.some((one) => hasWords(simple(`${city} ${airport}`), one) || hasWords(one, simple(city))),
+    // "London Heathrow" is that airport, and not all of London.
+    ({ code, city, name: airport }) => variants.some((one) => hasWords(simple(`${city} ${airport} ${code}`), one)),
+    ({ city }) => variants.some((one) => hasWords(one, simple(city))),
   ];
-  for (const test of tests) {
+  for (const [index, test] of tests.entries()) {
     const fits = open.filter(test);
     if (fits.length === 0) continue;
     const main = fits.find(({ isCity }) => isCity);
-    if (isUnproven) {
+    // "New York City" is New York, but nothing says where the "London" in "London Ontario" is.
+    const isPartial = index === tests.length - 1 && !fits.some(({ city }) => variants.some((one) => simple(`${city} city`) === one));
+    if (isUnproven || isPartial) {
       const choices = choicesFrom(fits.filter((match) => isOnlyOne(match, fits)));
       return choices.length > 0 ? { status: "unsure", isShared: choices.length > 1, choices } : { status: "none" };
     }

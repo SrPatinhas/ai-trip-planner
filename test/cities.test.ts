@@ -58,6 +58,13 @@ describe("the place that a name means", () => {
   });
 });
 
+it("is not the whole city when more words are there", () => {
+  const london = [city("London", "GB", "LON"), airport("London", "GB", "LHR", "Heathrow Airport"), airport("London", "CA", "YXU", "London International Airport")];
+  expect(codeOf("London Heathrow", london)).toBe("LHR");
+  expect(codeOf("London LHR", london)).toBe("LHR");
+  expect(codeOf("London Ontario", london)).toEqual(["London, United Kingdom", "London, Canada"]);
+});
+
 it("is never guessed from a region that nothing confirms", () => {
   expect(findCity("Paris, Texas", [city("Paris", "FR", "PAR"), airport("Paris", "FR", "CDG")])).toEqual({ status: "unsure", isShared: false, choices: ["Paris, France"] });
   expect(codeOf("London, Ontario", [city("London", "GB", "LON"), airport("London", "CA", "YXU")])).toEqual(["London, United Kingdom", "London, Canada"]);
