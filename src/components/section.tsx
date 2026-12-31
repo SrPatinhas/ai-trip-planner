@@ -1,6 +1,6 @@
 import type { ComponentProps, ReactNode } from "react";
 import { cn } from "@/lib/utils";
-import { formatMoney } from "../domain/format";
+import { currencyFormatter } from "../domain/format";
 import type { Money } from "../domain/money";
 import { Card, CardContent, CardHeader } from "./ui/card";
 
@@ -35,11 +35,18 @@ export const Hint = ({ className, ...props }: ComponentProps<"small">) => (
 /** One traveller's share of a price for everyone, in each currency. Rounded, so it says "about" when the shares don't add up. */
 export function Each({ prices, travellers }: { prices: Money[]; travellers: number }) {
   if (travellers < 2) return null;
-  const isExact = prices.every(({ amount }) => Math.round(amount * 100) % travellers === 0);
+  const shares = prices.map(({ amount, currency }) => {
+    const formatter = currencyFormatter(currency);
+    const digits = formatter.resolvedOptions().maximumFractionDigits ?? 0;
+    return {
+      isExact: Math.round(amount * 10 ** digits) % travellers === 0,
+      text: formatter.format(amount / travellers),
+    };
+  });
   return (
     <Hint>
-      {isExact ? "" : "about "}
-      {prices.map((price) => formatMoney({ ...price, amount: price.amount / travellers })).join(" + ")} each
+      {shares.every(({ isExact }) => isExact) ? "" : "about "}
+      {shares.map(({ text }) => text).join(" + ")} each
     </Hint>
   );
 }

@@ -151,6 +151,10 @@ describe("DemoAssistant", () => {
     });
   });
 
+  it("reads destinations with an apostrophe after a verb prefix", async () => {
+    expect(await read("from Lisbon to Be'er Sheva")).toEqual({ origin: "Lisbon", destination: "Be'er Sheva" });
+  });
+
   it("does not read a year as the budget", async () => {
     expect(await read("Lisbon to Rome, 12 to 16 May 2027, €900")).toMatchObject({ budget: 900 });
     expect(await read("Lisbon to Rome, 12 to 16 May 2027, 900 €")).toMatchObject({ budget: 900 });
