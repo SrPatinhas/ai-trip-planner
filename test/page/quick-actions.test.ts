@@ -49,3 +49,15 @@ it("only shows the booking, and never starts or approves it", () => {
     expect(actions(changes)).toEqual([expect.objectContaining({ kind: "planner", tab: "overview" })]);
   }
 });
+
+it("offers flight clarification ahead of a retained stay list, with booking approval still first", () => {
+  const trip = {
+    details: { ...details, destination: "Florence", ...wishes },
+    flights: { ...failed, unclear: { place: "Florence", choices: ["Florence, Italy", "Florence, United States"] } },
+    stays: ready,
+  };
+  expect(actions(trip)).toEqual(
+    trip.flights.unclear.choices.map((name) => ({ kind: "place", field: "destination", name, label: name })),
+  );
+  expect(labels({ ...trip, booking: { id: "b", running: true, items: [item] } })).toEqual(["Approve the flight"]);
+});

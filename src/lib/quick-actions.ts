@@ -24,6 +24,8 @@ export function quickActions(trip: WithStays & Pick<TripState, "details" | "flig
   if (shownList(trip) === "dates" && !trip.booking) return later;
   if (action && tab === "overview") return [{ kind: "planner", label: action, tab }];
   if (trip.booking?.running) return [];
+  const unclear = unclearPlace(trip);
+  if (unclear) return unclear.choices.map((name) => ({ kind: "place", label: name, field: unclear.field, name }));
   if (list === "flights" && trip.alternatives.length === 0) return [search("Search again", list), ...later];
   if (list) return [search("Search again", list)];
 
@@ -36,8 +38,6 @@ export function quickActions(trip: WithStays & Pick<TripState, "details" | "flig
     ];
   }
   if (missing) return [];
-  const unclear = unclearPlace(trip);
-  if (unclear) return unclear.choices.map((name) => ({ kind: "place", label: name, field: unclear.field, name }));
   if (flights.status === "failed") return [search("Search flights again", "flights")];
   // A search starts by itself, unless a restart of the agent cut it off.
   if (flights.status === "idle") return [search("Search flights", "flights")];

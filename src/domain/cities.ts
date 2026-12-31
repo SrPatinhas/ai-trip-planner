@@ -89,7 +89,9 @@ export function findCity(name: string, matches: CityMatch[]): FoundCity {
   const tests: ((match: CityMatch) => boolean)[] = [
     ({ code, city }) => names.some((one) => one === simple(city) || one === code.toLowerCase()),
     ({ city }) => names.some((one) => isNearly(one, simple(city))),
-    ({ city, name: airport }) => names.some((one) => hasWords(simple(`${city} ${airport}`), one) || hasWords(one, simple(city))),
+    ({ city, name: airport }) => names.some((one) => hasWords(simple(`${city} ${airport}`), one)),
+    // "New York City" can mean "New York", but an airport or region is not optional.
+    ({ city }) => names.includes(`${simple(city)} city`),
   ];
   for (const test of tests) {
     const fits = open.filter(test);
@@ -98,6 +100,9 @@ export function findCity(name: string, matches: CityMatch[]): FoundCity {
     if (main || new Set(fits.map((match) => match.country)).size === 1) return { status: "found", match: main ?? fits[0]! };
     return { status: "unsure", isShared: true, choices: choicesFrom(fits) };
   }
+  // If the qualifier didn't match, ask about that city before suggesting similar names.
+  const named = choicesFrom(open.filter(({ city }) => hasWords(wanted, simple(city))));
+  if (named.length > 0) return { status: "unsure", isShared: false, choices: named };
   // Duffel answers "Crete" with Kalamazoo. Only names that start alike are worth a question.
   const choices = choicesFrom(open.filter(({ city }) => simple(city).slice(0, 3) === wanted.slice(0, 3)));
   return choices.length > 0 ? { status: "unsure", isShared: false, choices } : { status: "none" };

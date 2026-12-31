@@ -46,6 +46,16 @@ describe("the place that a name means", () => {
     expect(codeOf("Heathrow", [airport("London", "GB", "LHR", "Heathrow Airport")])).toBe("LHR");
   });
 
+  it("uses the named airport and asks about an unrecognised region even when the city has a code", () => {
+    const london = [city("London", "GB", "LON"), airport("London", "GB", "LHR", "Heathrow Airport"), airport("London", "CA", "YXU")];
+    expect(codeOf("London Heathrow", london)).toBe("LHR");
+    expect(findCity("London Ontario", london)).toEqual({
+      status: "unsure",
+      isShared: false,
+      choices: ["London, United Kingdom", "London, Canada"],
+    });
+  });
+
   it("is never just the most similar one", () => {
     expect(findCity("Siena", [airport("Staunton", "US", "SHD", "Shenandoah Valley Regional Airport"), airport("Johor Bahru", "MY", "JHB", "Senai International Airport")])).toEqual({ status: "none" });
     expect(findCity("Bali", [airport("Edremit", "TR", "EDO", "Balıkesir Koca Seyit Airport"), airport("Balikpapan", "ID", "BPN")])).toEqual({

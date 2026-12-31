@@ -163,6 +163,16 @@ describe("a trip with several places", () => {
     expect(await add("Florence", 1)).toBeNull();
   });
 
+  it("keeps the route when rejecting one endpoint would leave both the same", async () => {
+    const { agent, state, add } = await start();
+    expect(await add("Paris", 1)).toBeNull();
+    const { problems, refused } = await agent.updateDetails({ origin: "Paris", destination: "lisbon" });
+    expect(problems.join()).toMatch(/Paris is already one of the other places/);
+    expect(problems.join()).toMatch(/start and the destination can't be the same/);
+    expect(refused).toEqual(["origin", "destination"]);
+    expect((await state()).details).toMatchObject({ origin: "Lisbon", destination: "Rome" });
+  });
+
   it("searches again for the first place without a stay, and leaves a later list alone", async () => {
     const { agent, state, add, flight } = await start();
     await add("Florence", 2);

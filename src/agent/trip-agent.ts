@@ -1358,6 +1358,11 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       details[field] = before[field];
       problems.push(`${taken.destination} is already one of the other places in your trip. Remove it there first.`);
     }
+    // Restoring one endpoint can make the other change conflict with it.
+    if (details.origin && details.destination && details.origin.toLowerCase() === details.destination.toLowerCase()) {
+      Object.assign(details, { origin: before.origin, destination: before.destination });
+      problems.push("The start and the destination can't be the same place.");
+    }
     const outdated = outdatedBy(before, details);
     // Wishes for a stay can still change for the places without a booking.
     const { stayType, stayArea, nightlyBudget } = before;
