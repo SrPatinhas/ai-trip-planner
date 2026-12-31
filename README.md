@@ -37,6 +37,7 @@ Open the address that Vite prints. `npm run dev` uses Workers AI, so it needs a 
 | [docs/PLAN.md](docs/PLAN.md) | Features, architecture, decisions and the list of pull requests |
 | [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) | Each external service, how to set it up and its variables |
 | [docs/AUDIT.md](docs/AUDIT.md) | An audit of the code, what was fixed and what is still open |
+| [docs/REDESIGN.md](docs/REDESIGN.md) | The audit and plan for the new interface |
 | [docs/EVALS.md](docs/EVALS.md) | How the planner is tested, and the daily limits |
 | [PROMPTS.md](PROMPTS.md) | Every prompt used to build this project with AI |
 
