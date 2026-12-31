@@ -46,6 +46,9 @@ describe("removePrivateDetails", () => {
     ["my name is Ana Silva\nBudget €900", "my name is [removed]\nBudget €900"],
     ["Date of birth:\n12 May", "[removed]"],
     ["born on\n3 May 1985\nto Rome", "[removed]\nto Rome"],
+    ["I was born in Lisbon\n+351912345678", "I was born in Lisbon\n[removed]"],
+    ["born in Lisbon\n912345678", "born in Lisbon\n[removed]"],
+    ["born in Lisbon 912345678", "born in Lisbon [removed]"],
     ["passport number\nCA123456", "[removed]"],
   ])("cleans %s", (text, expected) => expect(clean(text)).toBe(expected));
 

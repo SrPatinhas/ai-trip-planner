@@ -11,8 +11,9 @@ const TWO_DIGIT_YEAR = "\\d{1,2}[-/.]\\d{1,2}[-/.]\\d{2}(?!\\d)";
 const EMAIL = /[^\s@<>,;]+@[^\s@<>,;]+\.\p{L}{2,}/giu;
 const DOCUMENT =
   /\b(?:passport|id card|identity card|driving licen[cs]e)(?:\s+(?:number|no\.?|is|number is))?[\s:#]*(?=[a-z]*\d)[a-z0-9]{5,}/gi;
+/** The date is never a part of a longer number, or the rest of a phone number would stay. */
 const BIRTH_DATE = new RegExp(
-  `(?:\\b(?:born|date[ -]of[ -]birth|birth[ -]?date|birthday(?: is|:|'s))|\\bd\\.? ?o\\.? ?b\\.?)(?!\\p{L})[^.;!?]{0,30}?(?:${FULL_DATE}|${SHORT_DATE})`,
+  `(?:\\b(?:born|date[ -]of[ -]birth|birth[ -]?date|birthday(?: is|:|'s))|\\bd\\.? ?o\\.? ?b\\.?)(?!\\p{L})[^.;!?]{0,30}?(?<!\\d)(?:${FULL_DATE}|${SHORT_DATE})(?!\\d)`,
   "giu",
 );
 const DATE_WITH_YEAR = new RegExp(`\\b(?:${FULL_DATE}|${TWO_DIGIT_YEAR})\\b`, "gi");
