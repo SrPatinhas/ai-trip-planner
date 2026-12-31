@@ -58,6 +58,13 @@ describe("the place that a name means", () => {
   });
 });
 
+it("is never guessed from a region that nothing confirms", () => {
+  expect(findCity("Paris, Texas", [city("Paris", "FR", "PAR"), airport("Paris", "FR", "CDG")])).toEqual({ status: "unsure", isShared: false, choices: ["Paris, France"] });
+  expect(codeOf("London, Ontario", [city("London", "GB", "LON"), airport("London", "CA", "YXU")])).toEqual(["London, United Kingdom", "London, Canada"]);
+  // A choice that means two places is none.
+  expect(codeOf("Portland, Maine", [airport("Portland", "US", "PDX"), airport("Portland", "US", "PWM")])).toBeNull();
+});
+
 it("knows the countries by the names that people and providers use", () => {
   expect(endsWithCountry("London, UK", "GB")).toBe(true);
   expect(endsWithCountry("Paris, Texas, USA", "US")).toBe(true);
@@ -75,6 +82,8 @@ it("understands the country as the answer", () => {
   expect(chosenCity("United States please", choices)).toBe("Birmingham, United States");
   expect(chosenCity("let us think about it", choices)).toBeNull();
   expect(chosenCity("the UK, not the USA", choices)).toBeNull();
+  expect(chosenCity("the US one", choices)).toBe("Birmingham, United States");
+  expect(chosenCity("I live in Italy, going to the US one", ["Florence, United States", "Florence, Italy"])).toBeNull();
 });
 
 describe("a trip to a name that several countries have", () => {
@@ -111,6 +120,14 @@ describe("a trip to a name that several countries have", () => {
     expect((await state()).messages.at(-1)!.text).toBe("There is more than one Florence. Do you mean “Florence, United States” or “Florence, Italy”?");
     await agent.updateDetails({ destination: "Florence, Italy" });
     expect(routes).toEqual(["FLR"]);
+  });
+
+  it("keeps another city that the user names instead", async () => {
+    const { agent, state } = await start();
+    const read = async () => ({ changes: { destination: "Rome, Italy" }, pick: null, watch: null, answer: null });
+    await runInDurableObject(agent, (instance: TripAgent) => void Object.assign(instance, { assistant: { read } }));
+    await agent.sendMessage("Actually let's go to Rome, Italy instead");
+    expect((await state()).details.destination).toBe("Rome, Italy");
   });
 
   it("takes the country as the answer in the chat", async () => {

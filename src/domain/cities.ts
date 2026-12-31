@@ -83,18 +83,22 @@ export function findCity(name: string, matches: CityMatch[]): FoundCity {
   for (const ending of country ? countryNames(country) : []) {
     if (wanted.endsWith(` ${ending}`)) variants.push(wanted.slice(0, -ending.length - 1));
   }
-  // Without its country in the answers, "Florence, France" must not become just any Florence.
-  const names = inCountry.length > 0 || !name.includes(",") ? variants : [wanted];
+  // Nothing in the answers says "Texas", so "Paris, Texas" is never taken for the Paris that was found.
+  const isUnproven = name.includes(",") && inCountry.length === 0;
 
   const tests: ((match: CityMatch) => boolean)[] = [
-    ({ code, city }) => names.some((one) => one === simple(city) || one === code.toLowerCase()),
-    ({ city }) => names.some((one) => isNearly(one, simple(city))),
-    ({ city, name: airport }) => names.some((one) => hasWords(simple(`${city} ${airport}`), one) || hasWords(one, simple(city))),
+    ({ code, city }) => variants.some((one) => one === simple(city) || one === code.toLowerCase()),
+    ({ city }) => variants.some((one) => isNearly(one, simple(city))),
+    ({ city, name: airport }) => variants.some((one) => hasWords(simple(`${city} ${airport}`), one) || hasWords(one, simple(city))),
   ];
   for (const test of tests) {
     const fits = open.filter(test);
     if (fits.length === 0) continue;
     const main = fits.find(({ isCity }) => isCity);
+    if (isUnproven) {
+      const choices = choicesFrom(fits.filter((match) => isOnlyOne(match, fits)));
+      return choices.length > 0 ? { status: "unsure", isShared: choices.length > 1, choices } : { status: "none" };
+    }
     if (main || new Set(fits.map((match) => match.country)).size === 1) return { status: "found", match: main ?? fits[0]! };
     return { status: "unsure", isShared: true, choices: choicesFrom(fits) };
   }
@@ -103,18 +107,29 @@ export function findCity(name: string, matches: CityMatch[]): FoundCity {
   return choices.length > 0 ? { status: "unsure", isShared: false, choices } : { status: "none" };
 }
 
+/** Oregon and Maine both have a Portland, and "Portland, United States" would not tell them apart. */
+const isOnlyOne = ({ city, country }: CityMatch, all: CityMatch[]): boolean => {
+  const same = all.filter((other) => other.city === city && other.country === country);
+  return same.length === 1 || same.some(({ isCity }) => isCity);
+};
+
 const choicesFrom = (matches: CityMatch[]): string[] =>
   [...new Set(matches.filter(({ country }) => country).map(({ city, country }) => withCountry(city, country!)))].slice(0, MAX_CHOICES);
 
 /** The one choice that an answer names, such as "Italy" or "the one in the UK". */
 export function chosenCity(answer: string, choices: string[]): string | null {
+  // In capitals it is the country. "Let us go" is not.
+  const saysUS = /\bU\.?S\b/.test(answer);
   const said = ` ${simple(answer)} `;
   const isSaid = (name: string) => said.includes(` ${name} `);
   const named = choices.filter((choice) => {
     const land = simple(choice.slice(choice.lastIndexOf(",") + 1));
     const aliases = Object.entries(ALIASES).find(([country]) => simple(countryName(country)) === land)?.[1] ?? [];
-    // "Let us go" is not the United States.
-    return isSaid(land) || aliases.some((alias) => alias !== "us" && isSaid(alias));
+    return isSaid(land) || aliases.some((alias) => (alias === "us" ? saysUS : isSaid(alias)));
   });
   return named.length === 1 ? named[0]! : null;
 }
+
+/** Whether a reading of the answer adds nothing to the choice: no place, only the city, or only the country. */
+export const isCoveredBy = (said: unknown, choice: string): boolean =>
+  typeof said !== "string" || !said || [choice, cityOf(choice), choice.slice(choice.lastIndexOf(",") + 1)].some((part) => simple(part) === simple(said));
