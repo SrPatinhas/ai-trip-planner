@@ -107,10 +107,46 @@ describe("several conversations in one browser", () => {
     await linked!.stopWatch();
   });
 
+  it("shares a failed adoption and refunds usage charged before and during the move", async () => {
+    const owner = crypto.randomUUID();
+    const name = crypto.randomUUID();
+    const agent = await agentFor(name);
+    const adopt = vi.spyOn(UsageLimits.prototype, "adopt").mockImplementationOnce(() => {
+      throw new Error("no connection");
+    });
+    const day = new Date().toISOString().slice(0, 10);
+    try {
+      await runInDurableObject(agent, async (instance: TripAgent) => {
+        const { mayUse, refund } = instance as unknown as {
+          mayUse(what: "messages"): Promise<boolean>;
+          refund(what: "messages", day: string): Promise<void>;
+        };
+        expect(await mayUse.call(instance, "messages")).toBe(true);
+        const move = instance.setTimeZone("UTC", true, owner);
+        const overlapping = instance.setTimeZone("UTC", true, owner);
+        const charged = mayUse.call(instance, "messages");
+        const returned = refund.call(instance, "messages", day);
+        await expect(Promise.allSettled([move, overlapping])).resolves.toMatchObject([
+          { status: "rejected" }, { status: "rejected" },
+        ]);
+        expect(await charged).toBe(true);
+        await returned;
+        expect(await counted(name)).toEqual([{ what: "messages", count: 1 }]);
+        expect(await counted(owner)).toEqual([]);
+        await instance.setTimeZone("UTC", true, owner);
+        await refund.call(instance, "messages", day);
+        expect(await counted(owner)).toEqual([{ what: "messages", count: 0 }]);
+      });
+    } finally {
+      adopt.mockRestore();
+    }
+  });
+
   it("give a unit back to the browser when the move to it stopped halfway", async () => {
     const owner = crypto.randomUUID();
     const request = { target: 100, every: "day", time: "08:00" } as const;
-    const [late, linked] = await Promise.all([agentFor(), agentFor()]);
+    const name = crypto.randomUUID();
+    const [late, linked] = await Promise.all([agentFor(name), agentFor()]);
     for (const agent of [late, linked]) await agent.updateDetails(trip);
     await late.setTimeZone("UTC", true);
     await late.startWatch(request);
@@ -127,7 +163,15 @@ describe("several conversations in one browser", () => {
       expect(Reflect.get(instance, "owner")).toBe(owner);
     });
     expect(await counted(owner)).toEqual([{ what: "messages", count: 1 }]);
-    await late.setTimeZone("UTC", true, owner);
+    await evictDurableObject(late);
+    const reopened = await agentFor(name);
+    await reopened.getPushKey();
+    await runInDurableObject(reopened, async (instance: TripAgent) => {
+      expect(Reflect.get(instance, "owner")).toBe(owner);
+      expect(instance.state.watch).not.toBeNull();
+      await instance.setTimeZone("UTC", true, owner);
+      expect(instance.state.watch).toBeNull();
+    });
     expect(await watches(owner)).toHaveLength(1);
     await linked.stopWatch();
   });

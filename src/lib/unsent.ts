@@ -37,7 +37,7 @@ export function withoutReceived(now: Unsent, received: ReadonlySet<string>): Uns
   const { returned } = now;
   if (!returned || !received.has(returned.id)) return failed.length < now.failed.length ? { ...now, failed } : now;
   // A text that the user has changed since is a new message.
-  return { failed, draft: now.draft === returned.text ? "" : now.draft };
+  return { failed, draft: now.draft.trim() === returned.text ? "" : now.draft };
 }
 
 /** What was not sent yet in one conversation, and how to change it. It is lost with the page. */
