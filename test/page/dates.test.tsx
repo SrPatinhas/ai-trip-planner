@@ -101,6 +101,20 @@ it("calls a total booked only when both parts are confirmed", () => {
   expect(card("A").getByText("Booked")).toBeTruthy();
 });
 
+it.each(["unknown", "booking"])("keeps a confirmed flight settled while the stay is %s", (status) => {
+  const expired = (flights: TripState["flights"]) => ({
+    ...flights,
+    options: flights.options.map((flight) => ({ ...flight, expiresAt: "2000-01-01T00:00:00Z" })),
+  });
+  const booking = { id: "x", running: false, items: [{ kind: "flight", status: "booked" }, { kind: "stay", status }] } as never;
+  const flights = { ...expired(trip.flights), selectedId: "f" };
+  const stays = { ...trip.stays, selectedId: "s" };
+  render(<DateOptions trip={{ ...trip, flights, stays, booking, alternatives: [{ ...option, flights: expired(option.flights) }] }} {...actions()} />);
+  expect(card("A").getByText("Your choices")).toBeTruthy();
+  expect(card("A").queryByText("These prices have expired.")).toBeNull();
+  expect(card("B").getByText("These prices have expired.")).toBeTruthy();
+});
+
 it("shows the other icon until a flag has loaded", async () => {
   render(<Flag country="JP" fallback={<span>icon</span>} />);
   expect(screen.getByText("icon")).toBeTruthy();

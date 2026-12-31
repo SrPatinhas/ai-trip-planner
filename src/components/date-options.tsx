@@ -3,6 +3,7 @@ import { type FormEvent, type RefObject, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { canPrice, costsOf, type DateRequest, dateOptions, datesLocked, lowest, MAX_DATE_OPTIONS } from "../agent/date-options";
 import type { DateOption, TripState } from "../agent/state";
+import { isHeld } from "../domain/booking";
 import { formatDateRange, formatMoney, plural } from "../domain/format";
 import { fullPrice } from "../domain/stays";
 import { hasStayWishes, nights } from "../domain/trip";
@@ -98,6 +99,7 @@ export function DateCards({ trip, next, className, itemClassName, onChoose, onPr
   const isBooked = (["flight", "stay"] as const).every((kind) =>
     trip.booking?.items.some((item) => item.kind === kind && item.status === "booked"),
   );
+  const flightSettled = Boolean(trip.booking?.running || isHeld(trip.booking, "flight"));
   const locked = datesLocked(trip);
   return (
     <ol className={className}>
@@ -120,7 +122,7 @@ export function DateCards({ trip, next, className, itemClassName, onChoose, onPr
               {isOwn && <Badge>Your trip</Badge>}
               {id === cheapest && <Badge variant="success">Lowest total</Badge>}
             </div>
-            <Costs option={option} isBooked={isOwn && isBooked} />
+            <Costs option={option} isBooked={isOwn && isBooked} flightSettled={isOwn && flightSettled} />
             {!isOwn && !locked && (
               <div className="mt-auto flex flex-wrap items-center gap-2">
                 <ActionButton blocked={trip.busy} next={next} label={`Choose option ${letter}`} onAction={() => onChoose(id)}>
@@ -143,7 +145,7 @@ export function DateCards({ trip, next, className, itemClassName, onChoose, onPr
   );
 }
 
-function Costs({ option, isBooked }: { option: DateOption; isBooked: boolean }) {
+function Costs({ option, isBooked, flightSettled }: { option: DateOption; isBooked: boolean; flightSettled: boolean }) {
   const { flights, stays, departOn, returnOn } = option;
   const { flight, stay, totals, chosen, expired } = costsOf(option);
   const isSearching = flights.status === "searching" || stays.status === "searching";
@@ -169,7 +171,7 @@ function Costs({ option, isBooked }: { option: DateOption; isBooked: boolean }) 
           </>
         )}
       </dl>
-      {expired && !isBooked && !isSearching && <span className="text-warning">These prices have expired.</span>}
+      {expired && !flightSettled && !isSearching && <span className="text-warning">These prices have expired.</span>}
       {[flights, stays].map(({ problem }, index) => problem && <Hint key={index}>{problem}</Hint>)}
     </div>
   );

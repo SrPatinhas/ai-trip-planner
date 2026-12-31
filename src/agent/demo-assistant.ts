@@ -34,11 +34,7 @@ export class DemoAssistant implements Assistant {
 
     const other = readDates(text, context);
     if (other?.action === "choose") return { ...onlyChanges({}), dates: other };
-    if (other) {
-      // The rest of the message can still change who travels and for how much.
-      text = text.replace(DATE, ";").replace(SHIFT, ";");
-      return { ...onlyChanges({ ...readTravellers(text), ...readBudgets(text, "budget") }), dates: other };
-    }
+    if (other?.action === "shift") text = text.replace(SHIFT, ";");
 
     // Without the dates, "May 12 to May 16" is not a route.
     const route = text.replace(DATE, ";");
@@ -48,7 +44,7 @@ export class DemoAssistant implements Assistant {
     if (from ?? pair) changes.origin = (from ?? pair)![1];
     if (to) changes.destination = to[1];
 
-    const dates = [...text.matchAll(DATE)].map((match) => toIsoDate(match, context.today));
+    const dates = other ? [] : [...text.matchAll(DATE)].map((match) => toIsoDate(match, context.today));
     if (dates.length > 1) [changes.departOn, changes.returnOn] = dates;
     else if (dates.length === 1) {
       const returning = context.asked === "returnOn" || /\b(return|back)/i.test(text);
@@ -59,6 +55,8 @@ export class DemoAssistant implements Assistant {
 
     const stay = STAY_TYPES.find((type) => new RegExp(`\\b${type}s?\\b`, "i").test(text));
     if (stay) changes.stayType = stay;
+
+    if (other) return { ...onlyChanges(changes), dates: other };
 
     if (context.asked === "needsTransport") {
       const rest = withoutTransferRoute(changes, Boolean(from));
@@ -105,7 +103,8 @@ function readTravellers(text: string): DetailChanges {
   return people ? { travellers: toNumber(people[1]!) } : {};
 }
 
-const SHIFT = /\b(?:(a|an|\d+|one|two|three|four|five|six|seven|eight|nine) )?(day|week)s? (later|earlier)\b/i;
+// Match a whole-trip request at the start, with room for further details.
+const SHIFT = /^(?:please,? )?(?:(?:move|shift|push) (?:the |our |my )?trip |try (?:it )?|(?:what|how) about )(?:(a|an|\d+|one|two|three|four|five|six|seven|eight|nine) )?(day|week)s? (later|earlier)(?=$|[,.!?;]| (?:and|with|for|from|to|please)\b)/i;
 const ASKS_TO_COMPARE = /\b(?:also|compare|add|try|what about|how about|look at|check)\b/i;
 const NAMES_OPTION = /^(?:(?:ok|okay|yes|please|let's|i'll|i want to|i'd like to)[,.!]? )*(?:(?:go|switch|change|move) (?:back )?(?:to|with|for)|choose|take|pick|select|use|back to)? ?(?:the )?(?:date )?option ([a-d])(?:,? (?:please|thanks|thank you|instead|then|again|now))*[.!]*$/i;
 

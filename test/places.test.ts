@@ -46,16 +46,11 @@ describe("looking up a destination", () => {
     expect(asked[1]!.searchParams.get("titles")).toBe("File:Nice.jpg");
   });
 
-  it("reads the country in the description when the coordinates don't have it", async () => {
+  it("does not take an exact-title match without a country on its coordinates", async () => {
     const described = { ...nice, coordinates: [{}], description: "City in Southern France" };
-    wikipedia([{ ...described, description: "City in Texas, United States" }]);
-    expect((await find()).photo).toBeNull();
-    wikipedia([{ ...described, description: undefined }]);
-    expect((await find()).photo).toBeNull();
-    wikipedia([described]);
-    expect((await find("FR", "nice")).photo).not.toBeNull();
-    wikipedia([{ ...described, title: "Nice Hill" }]);
-    expect((await find()).photo).toBeNull();
+    const asked = wikipedia([described]);
+    expect((await find("FR", "nice")).photo).toBeNull();
+    expect(asked).toHaveLength(1);
   });
 
   it.each([

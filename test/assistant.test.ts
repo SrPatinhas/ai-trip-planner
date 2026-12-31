@@ -257,6 +257,10 @@ describe("requests about other dates", () => {
 
   it("keeps the other details of the message", async () => {
     expect(await read("Move the trip one week later, and we are 3 people")).toMatchObject({ dates: { action: "shift", days: 7 }, changes: { travellers: 3 } });
+    expect(await read("Move the trip one week later, from Porto to Athens, with a hostel at €90 per night")).toMatchObject({
+      dates: { action: "shift", days: 7 },
+      changes: { origin: "Porto", destination: "Athens", stayType: "hostel", nightlyBudget: 90 },
+    });
     expect(await read("What about 19 to 23 May for €1200?")).toEqual({
       changes: { budget: 1200 }, pick: null, watch: null, answer: null,
       dates: { action: "add", departOn: "2027-05-19", returnOn: "2027-05-23" },
@@ -275,6 +279,16 @@ describe("requests about other dates", () => {
       expect((await read(message)).dates ?? null).toBeNull();
     }
     expect((await read("What about 19 to 23 May?", emptyDetails)).dates ?? null).toBeNull();
+  });
+
+  it.each([
+    "Do not move the trip one week later.",
+    "Don’t move the trip a week earlier.",
+    "I want to return two days later.",
+    "What about returning two days later?",
+    "Our trip is one week later.",
+  ])("does not shift the whole trip for %s", async (message) => {
+    expect((await read(message)).dates ?? null).toBeNull();
   });
 
   it("keeps only complete requests from the LLM", async () => {

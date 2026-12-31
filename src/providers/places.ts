@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { countryName } from "../domain/format";
 import type { Photo, Place } from "../domain/place";
 import { DuffelFlights } from "./duffel";
 import { requestJson } from "./http";
@@ -23,9 +22,7 @@ const TIMEOUT_MS = 8_000;
 const PHOTO_WIDTH = 960;
 
 const articlePage = z.object({
-  title: z.string(),
   index: z.number(),
-  description: z.string().optional(),
   pageimage: z.string().optional(),
   coordinates: z.array(z.object({ country: z.string().optional() })).optional(),
 });
@@ -69,20 +66,14 @@ export class LivePlaces implements PlaceProvider {
       generator: "search",
       gsrsearch: name,
       gsrlimit: "6",
-      prop: "pageimages|coordinates|description",
+      prop: "pageimages|coordinates",
       piprop: "name",
       pilicense: "free",
       coprop: "country",
       colimit: "max",
     });
-    const isThePlace = ({ title, coordinates, description = "" }: z.infer<typeof articlePage>) => {
-      const at = coordinates?.[0];
-      if (!at) return false;
-      if (at.country) return at.country === country;
-      // Some large cities lack it there, but say "City in Portugal".
-      return title.toLowerCase() === name.toLowerCase() && description.includes(countryName(country));
-    };
-    const article = query?.pages.toSorted((a, b) => a.index - b.index).find(isThePlace);
+    const article = query?.pages.toSorted((a, b) => a.index - b.index)
+      .find(({ coordinates }) => coordinates?.[0]?.country === country);
     // Other formats are mostly flags, maps and logos.
     if (!article?.pageimage || !/\.jpe?g$/i.test(article.pageimage)) return null;
 
