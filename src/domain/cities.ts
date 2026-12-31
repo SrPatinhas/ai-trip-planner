@@ -43,8 +43,16 @@ export const endsWithCountry = (text: string, country: string): boolean =>
 /** "Florence" for "Florence, Italy". */
 export const cityOf = (place: string): string => place.split(",")[0]!.trim();
 
+const AIRPORT_SUFFIX = /\s*\(([A-Z]{3})\)\s*$/;
+
 /** A choice that must be distinguished from another airport by its code. */
-export const choiceAirportCode = (choice: string): string | undefined => /\(([A-Z]{3})\)$/.exec(cityOf(choice))?.[1];
+export const choiceAirportCode = (choice: string): string | undefined => AIRPORT_SUFFIX.exec(cityOf(choice))?.[1];
+
+/** The city and country on a choice, without its airport code. */
+export function withoutChoiceAirportCode(choice: string): string {
+  const [city, ...qualifiers] = choice.split(",");
+  return [city!.replace(AIRPORT_SUFFIX, ""), ...qualifiers].join(",");
+}
 
 /** Adds the country, unless the place already has it. */
 export const withCountry = (place: string, country: string): string =>
@@ -171,12 +179,26 @@ export function isChoiceCountry(value: string, choice: string): boolean {
 /** Words that can stand around an answer without changing it. */
 const FILLERS = new Set("a am an and actually city definitely for go going i id im in is it its let like lets mean meant of ok okay one please sorry thanks that the to us want would yes".split(" "));
 
+// "Let us go" is not the United States.
+const mentionsUS = (answer: string): boolean => /\b(?:US|U\.S\.)(?![\p{L}\p{N}_])/u.test(answer);
+
+/** Whether the reply names just this choice's country, with optional filler words. */
+export function isCountryReply(answer: string, choice: string): boolean {
+  if (answer.includes("?")) return false;
+  const said = ` ${simple(answer)} `;
+  const land = choiceCountry(choice);
+  return [land, ...countryAliases(land)].some((name) => {
+    const phrase = ` ${name} `;
+    if (!said.includes(phrase) || (name === "us" && !mentionsUS(answer))) return false;
+    return said.replace(phrase, " ").trim().split(" ").every((word) => !word || FILLERS.has(word));
+  });
+}
+
 /** The one choice that an answer names, such as "Italy" or "the one in the UK". Anything more, as in "Is Italy warm?", is no answer. */
 export function chosenCity(answer: string, choices: string[]): string | null {
   const said = ` ${simple(answer)} `;
   const isSaid = (name: string) => said.includes(` ${name} `);
-  // "Let us go" is not the United States.
-  const saysUS = /\b(?:US|U\.S\.)(?![\p{L}\p{N}_])/u.test(answer);
+  const saysUS = mentionsUS(answer);
   const airports = choices.filter((choice) => {
     const code = choiceAirportCode(choice);
     return code && isSaid(code.toLowerCase());

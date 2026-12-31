@@ -188,16 +188,28 @@ describe("a trip to a name that several countries have", () => {
     expect((await state()).details).toMatchObject({ origin: "Lisbon", destination: "Florence, Italy" });
   });
 
-  it("asks again if the country leaves two airports", async () => {
+  it.each(["Portland", "Portland, United States", "USA"])("keeps the selected airport when the assistant extracts %s", async (destination) => {
     const { agent, routes, state } = await start("Portland", [airport("Portland", "US", "PDX"), airport("Portland", "US", "PWM")]);
-    const read = async () => ({ changes: { destination: "USA" }, pick: null, watch: null, answer: null });
+    const read = async () => ({ changes: { destination }, pick: null, watch: null, answer: null });
+    await runInDurableObject(agent, (instance: TripAgent) => void Object.assign(instance, { assistant: { read } }));
+    await agent.sendMessage("PWM please");
+    expect((await state()).details.destination).toBe("Portland (PWM), United States");
+    expect(routes).toEqual(["PWM"]);
+  });
+
+  it.each(["origin", "destination"])("asks again if the assistant puts the country in %s", async (field) => {
+    const { agent, routes, state } = await start("Portland", [airport("Portland", "US", "PDX"), airport("Portland", "US", "PWM")]);
+    const read = async (message: string) => ({
+      changes: message === "I'm leaving from Rome" ? { origin: "Rome" } : { [field]: "USA" },
+      pick: null, watch: null, answer: null,
+    });
     await runInDurableObject(agent, (instance: TripAgent) => void Object.assign(instance, { assistant: { read } }));
     await agent.sendMessage("United States");
-    expect((await state()).details.destination).toBe("Portland");
+    expect((await state()).details).toMatchObject({ origin: "Lisbon", destination: "Portland" });
     expect((await state()).messages.at(-1)!.text).toMatch(/Portland \(PDX\).*Portland \(PWM\)/);
     expect(routes).toEqual([]);
-    await agent.sendMessage("PWM please");
-    expect(routes).toEqual(["PWM"]);
+    await agent.sendMessage("I'm leaving from Rome");
+    expect((await state()).details).toMatchObject({ origin: "Rome", destination: "Portland" });
   });
 
   it("takes the country as the answer in the chat", async () => {
