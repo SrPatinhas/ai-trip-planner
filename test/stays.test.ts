@@ -159,6 +159,36 @@ describe("LiteApiStays", () => {
     expect(found.map(({ id }) => id)).toEqual(["it"]);
   });
 
+  it("uses the confirmed stay region instead of the flight's airport code", async () => {
+    const lookups: string[] = [];
+    const searched: string[] = [];
+    const places = [
+      { placeId: "oregon", displayName: "Portland", formattedAddress: "Portland, OR 97201, USA" },
+      { placeId: "maine", displayName: "Portland", formattedAddress: "Portland, ME 04101, USA" },
+    ];
+    vi.stubGlobal("fetch", async (input: URL, init: RequestInit) => {
+      const url = new URL(input);
+      if (url.pathname.endsWith("/places")) {
+        lookups.push(url.searchParams.get("textQuery")!);
+        return Response.json({ data: places });
+      }
+      if (url.pathname.endsWith("/hotelTypes")) return Response.json({ data: [{ id: 201, name: "Apartments" }] });
+      searched.push(JSON.parse(init.body as string).placeId);
+      return Response.json({ data: [] });
+    });
+    const find = (code: string, stayArea: string) => new LiteApiStays("sand_example").search({
+      ...query, destination: `Portland (${code}), United States`, country: "US", stayArea,
+    });
+
+    await expect(find("PWM", "anywhere")).rejects.toThrow(/Add a state or region/);
+    expect(lookups).toEqual([]);
+    await find("PWM", "Portland, ME");
+    await find("PDX", "Portland, OR");
+    await expect(find("PWM", "Portland, TX")).rejects.toThrow(/couldn't verify/);
+    expect(lookups).toEqual(["Portland, ME, United States", "Portland, OR, United States", "Portland, TX, United States"]);
+    expect(searched).toEqual(["maine", "oregon"]);
+  });
+
   it("leaves out a stay whose fees are in several currencies", async () => {
     const mixed = rate(50);
     mixed.retailRate.taxesAndFees.push({ included: false, amount: 5, currency: "USD" });

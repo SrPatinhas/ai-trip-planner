@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { endsWithCountry, withCountry } from "../domain/cities";
+import { choiceAirportCode, cityOf, endsWithCountry, withCountry, withoutChoiceAirportCode } from "../domain/cities";
 import { addUp, type Money } from "../domain/money";
 import type { StayOffer, StayQuery } from "../domain/stays";
 import { ANYWHERE, type StayType } from "../domain/trip";
@@ -201,8 +201,28 @@ export class LiteApiStays implements StayProvider {
     const ask = async (textQuery: string) =>
       (await this.request(`/v3.0/data/places?${new URLSearchParams({ textQuery })}`, places, { signal })).data;
     let place: FoundPlace | undefined;
-    // A stop such as "Bratislava, Slovakia" already says where it is.
-    if (near && !destination.includes(",")) {
+    if (choiceAirportCode(destination)) {
+      // An airport code identifies a flight endpoint, but doesn't qualify a LiteAPI city search.
+      const [area, region, ...extra] = stayArea.split(",").map((part) => part.trim());
+      const city = cityOf(withoutChoiceAirportCode(destination));
+      if (!area || !region || extra.length > 0) {
+        throw new ProviderError("Add a state or region to the stay area. Enter the city or neighborhood, followed by a comma and the state or region abbreviation.");
+      }
+      const land = destination.split(",").at(-1)!.trim();
+      const wholeCity = plain(area) === plain(city);
+      const locality = wholeCity ? city : `${area}, ${city}`;
+      const qualified = `${locality}, ${region}, ${land}`;
+      place = (await ask(qualified)).find(({ displayName, formattedAddress }) => {
+        const address = formattedAddress ?? "";
+        const parts = address.split(",");
+        return plain(displayName ?? "") === plain(area)
+          && (wholeCity || parts.some((part) => plain(part) === plain(city)))
+          && (country ? endsWithCountry(address, country) : plain(parts.at(-1) ?? "") === plain(land))
+          && parts.slice(0, -1).some((part) => plain(part.replace(/\s+\d[\d -]*$/, "")) === plain(region));
+      });
+      if (!place) throw new ProviderError(`I couldn't verify “${qualified}” for stays. Try the city or neighborhood with its state or region abbreviation.`);
+    } else if (near && !destination.includes(",")) {
+      // A stop such as "Bratislava, Slovakia" already says where it is.
       // A stop is mostly in the country of the first destination, but Vienna and Bratislava are not.
       const inside = await ask(withCountry(name, near));
       place = inside.find((found) => isIn(found, destination, stayArea !== ANYWHERE, near));
