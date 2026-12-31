@@ -95,14 +95,15 @@ export async function rememberOpen(id: string): Promise<void> {
   await change((list) => ({ list, openId: list.find((conversation) => conversation.id === id)?.id }));
 }
 
-/** Updates what the list shows. A new message or another trip counts as use. */
+/** Updates what the list shows. A new message or another trip counts as use, but not a flag that was looked up. */
 export async function describeConversation(id: string, summary: ConversationSummary, used: boolean): Promise<void> {
   await change((list) => ({
     list: list.map((conversation) => {
       if (conversation.id !== id) return conversation;
       const keys = Object.keys(summary) as (keyof ConversationSummary)[];
       const same = keys.every((key) => conversation[key] === summary[key]);
-      return same ? conversation : { ...conversation, ...summary, usedAt: used ? Date.now() : conversation.usedAt };
+      const isUse = used && keys.some((key) => key !== "country" && conversation[key] !== summary[key]);
+      return same ? conversation : { ...conversation, ...summary, usedAt: isUse ? Date.now() : conversation.usedAt };
     }),
   }));
 }

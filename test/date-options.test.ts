@@ -4,7 +4,7 @@ import { getAgentByName } from "agents";
 import { describe, expect, it, vi } from "vitest";
 import { inventedPrices } from "../evals/checks";
 import type { Reading } from "../src/agent/assistant";
-import { costsOf, dateOptions, lowest, moveDate } from "../src/agent/date-options";
+import { costsOf, dateOptions, describeCosts, lowest, moveDate } from "../src/agent/date-options";
 import { type DateOption, noChoice, selected, shownList, type TripState } from "../src/agent/state";
 import type { TripAgent } from "../src/agent/trip-agent";
 import { DemoFlights } from "../src/providers/demo-flights";
@@ -228,10 +228,36 @@ describe("what an option costs", () => {
     expect(costsOf({ ...cheap, stays: noChoice }).totals).toBeNull();
   });
 
+  it("does not call a chosen flight the cheapest", () => {
+    const cheap = option("A", 100, 200);
+    expect(describeCosts(cheap)).toBe("The cheapest flight and stay come to €310.00.");
+    expect(describeCosts({ ...cheap, flights: { ...cheap.flights, selectedId: "dear" } })).toBe("With your choice so far, it comes to about €1,209.00.");
+  });
+
+  it("counts the nights from the day the estimated flight lands", async () => {
+    const { agent, state } = await start();
+    const real = DemoFlights.prototype.search;
+    const spy = vi.spyOn(DemoFlights.prototype, "search").mockImplementation(async (query) =>
+      (await real.call(new DemoFlights(), query)).map((flight) => ({
+        ...flight, outbound: { ...flight.outbound, arriveAt: `${moveDate(query.departOn, 1)}T06:00:00` },
+      })),
+    );
+    await agent.addDates({ action: "shift", days: 7 });
+    spy.mockRestore();
+    const [added] = (await state()).alternatives;
+    expect(added!.stays.status).toBe("ready");
+    expect(JSON.parse(added!.stays.inputs!)[1]).toBe(moveDate(later.departOn, 1));
+    // Choosing it keeps those stays, because nothing about them has changed.
+    await agent.chooseDates(added!.id);
+    expect((await state()).stays).toEqual(added!.stays);
+  });
+
   it("names the lowest total only when that is certain", () => {
     expect(lowest([option("A", 100, 200), option("B", 90, 200)])).toBe("B");
     expect(lowest([option("A", 100, 200), option("B", 100, 200)])).toBeNull();
     expect(lowest([option("A", 100, 200)])).toBeNull();
+    expect(lowest([option("A", 100, 200), option("B", 90, 200), { ...option("C", 1, 1), flights: noChoice }])).toBeNull();
+    expect(lowest([option("A", 100, 200), option("B", 90, 200), option("C", 1, 1, "2020-01-01T00:00:00Z")])).toBeNull();
     expect(lowest([option("A", 100, 200), option("B", 90, 200, "2020-01-01T00:00:00Z")])).toBeNull();
   });
 

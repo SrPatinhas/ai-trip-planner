@@ -1,17 +1,10 @@
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
+import { countryName } from "../domain/format";
 
 /** Files and not emoji, because Windows shows letters for those. Each one loads when it is needed. */
 const FLAGS = import.meta.glob<string>("/node_modules/country-flag-icons/3x2/??.svg", { query: "?raw", import: "default" });
 const loaded = new Map<string, string>();
-
-export function countryName(country: string): string {
-  try {
-    return new Intl.DisplayNames(["en"], { type: "region" }).of(country) ?? country;
-  } catch {
-    return country;
-  }
-}
 
 /** The flag of a country. Without one, `fallback` is shown. */
 export function Flag({ country, fallback = null, className }: { country: string | null | undefined; fallback?: React.ReactNode; className?: string }) {
@@ -29,10 +22,11 @@ export function Flag({ country, fallback = null, className }: { country: string 
     );
     return () => void (isCurrent = false);
   }, [country, load]);
-  if (!country || !load) return fallback;
+  const svg = country ? loaded.get(country) : undefined;
+  if (!country || !load || (!svg && fallback)) return fallback;
   return (
     <img
-      src={loaded.get(country)}
+      src={svg}
       alt={countryName(country)}
       width={24}
       height={16}

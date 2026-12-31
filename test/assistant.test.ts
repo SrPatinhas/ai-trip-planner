@@ -255,6 +255,21 @@ describe("requests about other dates", () => {
     ["Option B, please", { action: "choose", letter: "B" }],
   ])("%s", async (message, dates) => expect(await read(message)).toMatchObject({ dates, changes: {} }));
 
+  it("keeps the other details of the message", async () => {
+    expect(await read("Move the trip one week later, and we are 3 people")).toMatchObject({ dates: { action: "shift", days: 7 }, changes: { travellers: 3 } });
+    expect(await read("What about 19 to 23 May for €1200?")).toEqual({
+      changes: { budget: 1200 }, pick: null, watch: null, answer: null,
+      dates: { action: "add", departOn: "2027-05-19", returnOn: "2027-05-23" },
+    });
+  });
+
+  it("does not choose an option that the user only talks about", async () => {
+    for (const message of ["Option B is not what I want", "option b looks expensive", "take option B off the list"]) {
+      expect((await read(message)).dates ?? null).toBeNull();
+    }
+    expect((await read("I'll take option B, thanks!")).dates).toEqual({ action: "choose", letter: "B" });
+  });
+
   it("leaves a change of dates, and other sentences, alone", async () => {
     for (const message of ["19 to 23 May", "sorry, 12 to 17 May", "Is option B cheaper?", "I like the later flight"]) {
       expect((await read(message)).dates ?? null).toBeNull();

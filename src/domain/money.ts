@@ -17,3 +17,7 @@ export function addUp(prices: Money[]): Money[] {
 
 export const samePrice = (a: Money, b: Money): boolean =>
   a.currency === b.currency && round(a.amount) === round(b.amount);
+
+/** The option with the lowest amount, or the first of those. Null when there are none. */
+export const cheapest = <Option>(options: Option[], amount: (option: Option) => number): Option | null =>
+  options.reduce<Option | null>((best, option) => (best && amount(best) <= amount(option) ? best : option), null);
