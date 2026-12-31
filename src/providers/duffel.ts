@@ -200,7 +200,7 @@ export class DuffelFlights implements FlightProvider {
   /** Turns "Lisbon" into LIS. A city code covers all of its airports. */
   private async findPlace(name: string, signal?: AbortSignal): Promise<string> {
     const code = (await this.locate(name, signal))?.code;
-    if (!code) throw new ProviderError(`I couldn't find an airport for "${name}". Try a nearby city, by its English name.`);
+    if (!code) throw new ProviderError(`I couldn't find an airport for "${name}". Try a nearby city, by its English name, or the code of an airport.`);
     return code;
   }
 
