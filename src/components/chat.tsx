@@ -37,7 +37,7 @@ export function Chat({ messages, busy, listId, onSend, children }: ChatProps) {
 
   useEffect(() => {
     if (lastId) list.current?.scrollTo({ top: list.current.scrollHeight });
-  }, [lastId]);
+  }, [lastId, failed.length]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -77,33 +77,37 @@ export function Chat({ messages, busy, listId, onSend, children }: ChatProps) {
             <li className="self-start rounded-xl border bg-card px-4 py-2.5 text-muted-foreground">Working on it…</li>
           )}
         </ol>
+        {failed.length > 0 && (
+          <div className="mx-auto grid max-w-3xl gap-3 px-4 pb-5 sm:px-6">
+            {failed.map((message, index) => (
+              <div
+                key={index}
+                className="flex flex-wrap gap-2 rounded-xl border bg-card p-3"
+                role="group"
+                aria-label="Message not sent"
+              >
+                <p className="basis-full wrap-anywhere">
+                  <strong>Not sent:</strong> {message.text}
+                </p>
+                <Button
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => {
+                    dismiss(index);
+                    void send(message);
+                  }}
+                >
+                  Try again
+                </Button>
+                <Button variant="outline" onClick={() => dismiss(index)}>
+                  Discard
+                </Button>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
       <div className="mx-auto grid w-full max-w-3xl gap-3 px-4 pb-4 sm:px-6">
-        {failed.map((message, index) => (
-          <div
-            key={index}
-            className="flex flex-wrap gap-2 rounded-xl border bg-card p-3"
-            role="group"
-            aria-label="Message not sent"
-          >
-            <p className="basis-full wrap-anywhere">
-              <strong>Not sent:</strong> {message.text}
-            </p>
-            <Button
-              variant="outline"
-              disabled={busy}
-              onClick={() => {
-                dismiss(index);
-                void send(message);
-              }}
-            >
-              Try again
-            </Button>
-            <Button variant="outline" onClick={() => dismiss(index)}>
-              Discard
-            </Button>
-          </div>
-        ))}
         {children}
         <form className="flex gap-2" onSubmit={submit}>
           <label className="sr-only" htmlFor="message">

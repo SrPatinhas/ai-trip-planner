@@ -5,6 +5,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs";
 
 interface PlannerPanelProps {
   stage: Stage;
+  /** Goes up each time the user asks for the next step, which opens its tab again. */
+  asked: number;
   /** What each tab shows. */
   overview: ReactNode;
   flights: ReactNode;
@@ -18,7 +20,7 @@ const TABS: { value: PlannerTab; label: string }[] = [
 ];
 
 /** The trip next to the chat. It opens the tab that the trip needs next, and the user can open any other. */
-export function PlannerPanel({ stage, ...content }: PlannerPanelProps) {
+export function PlannerPanel({ stage, asked, ...content }: PlannerPanelProps) {
   const [tab, setTab] = useState(stage.tab);
   const panel = useRef<HTMLDivElement>(null);
   /** Whether the focus was in a tab that this component is about to hide. */
@@ -26,9 +28,10 @@ export function PlannerPanel({ stage, ...content }: PlannerPanelProps) {
 
   // The action counts too: a flight to approve and then a stay to approve are two steps in one tab.
   useEffect(() => {
-    hadFocus.current = panel.current?.contains(document.activeElement) ?? false;
+    // Only when the tab really changes, or a later click on a tab would move the focus.
+    hadFocus.current = stage.tab !== tab && (panel.current?.contains(document.activeElement) ?? false);
     setTab(stage.tab);
-  }, [stage.tab, stage.action]);
+  }, [stage.tab, stage.action, asked]);
 
   // Hiding a tab would drop the keyboard focus, for example after "Choose this option".
   useEffect(() => {

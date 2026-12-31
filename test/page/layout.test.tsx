@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useRef, useState } from "react";
 import { describe, expect, it } from "vitest";
@@ -15,15 +15,21 @@ const trip: TripState = {
 };
 const idle: Stage = { tab: "overview", action: null };
 
-const shell = (stage = idle) => (
-  <AppShell
+/** Counts the presses of the next step, as the app does. */
+function Shell({ stage }: { stage: Stage }) {
+  const [asked, setAsked] = useState(0);
+  return (
+    <AppShell
     trip={trip}
     stage={stage}
     notices={null}
+    onNextStep={() => setAsked(asked + 1)}
     chat={<p>The chat</p>}
-    planner={<PlannerPanel stage={stage} overview={<input aria-label="Note" />} flights={<button>A flight</button>} stays="Stays" />}
-  />
-);
+    planner={<PlannerPanel stage={stage} asked={asked} overview={<input aria-label="Note" />} flights={<button>A flight</button>} stays="Stays" />}
+    />
+  );
+}
+const shell = (stage = idle) => <Shell stage={stage} />;
 
 describe("the sidebar", () => {
   it("collapses, keeps the conversation reachable by name and remembers the choice", async () => {
@@ -73,6 +79,35 @@ describe("the trip planner", () => {
     expect((await screen.findByRole<HTMLInputElement>("textbox", { name: "Note" })).value).toBe("aisle");
   });
 
+  it("keeps what was typed when the window gets smaller and larger again", async () => {
+    render(shell());
+    await userEvent.type(screen.getByLabelText("Note"), "Rome");
+    act(() => setWidth(820));
+    await userEvent.click(screen.getByRole("button", { name: "Show the trip planner" }));
+    expect((await screen.findByRole<HTMLInputElement>("textbox", { name: "Note" })).value).toBe("Rome");
+    act(() => setWidth(1440));
+    expect(screen.getByRole<HTMLInputElement>("textbox", { name: "Note" }).value).toBe("Rome");
+  });
+
+  it("opens the tab of the next step, also when the user left that tab", async () => {
+    setWidth(390);
+    render(shell({ tab: "flights", action: "Choose a flight" }));
+    await userEvent.click(screen.getByRole("button", { name: "Choose a flight" }));
+    await userEvent.click(await screen.findByRole("tab", { name: "Overview" }));
+    await userEvent.click(screen.getByRole("button", { name: "Close" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Choose a flight" }));
+    expect((await screen.findByRole("tab", { name: /Flights/ })).getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("does not move the focus when the user opens a tab after a step in the same tab", async () => {
+    const { rerender } = render(shell());
+    screen.getByLabelText("Note").focus();
+    rerender(shell({ tab: "overview", action: "Approve the flight" }));
+    const flights = screen.getByRole("tab", { name: "Flights" });
+    await userEvent.click(flights);
+    expect(document.activeElement).toBe(flights);
+  });
+
   it("follows the trip to its next tab without losing the keyboard focus", async () => {
     const { rerender } = render(shell({ tab: "flights", action: "Choose a flight" }));
     screen.getByRole("button", { name: "A flight" }).focus();
@@ -101,6 +136,15 @@ describe("stageOf", () => {
       tab: "overview",
       action: "Approve the flight",
     });
+  });
+
+  it("points to the booking once everything is chosen, until it is booked", () => {
+    const chosen = { status: "ready" as const, selectedId: "1" };
+    const flights = { ...initialTripState.flights, ...chosen, options: [{ id: "1" }] } as unknown as TripState["flights"];
+    const stays = { ...initialTripState.stays, ...chosen, options: [{ id: "1" }] } as unknown as TripState["stays"];
+    expect(stageOf({ flights, stays, booking: null })).toEqual({ tab: "overview", action: "Go to booking" });
+    const items = [{ ...item, status: "booked" as const }, { ...item, kind: "stay" as const, status: "booked" as const }];
+    expect(stageOf({ flights, stays, booking: { id: "1", running: false, items } }).action).toBeNull();
   });
 
   it("points to a booking that was not confirmed", () => {

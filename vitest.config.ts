@@ -4,12 +4,18 @@ import react from "@vitejs/plugin-react";
 import agents from "agents/vite";
 import { defineConfig } from "vitest/config";
 
+/** What the Worker needs to run inside a test. The evals use it too. */
+export const worker = {
+  plugins: () => [agents(), tanstackStart(), cloudflareTest({ config: true })],
+  resolve: { tsconfigPaths: true },
+};
+
 export default defineConfig({
   test: {
     projects: [
       {
-        plugins: [agents(), tanstackStart(), cloudflareTest({ config: true })],
-        resolve: { tsconfigPaths: true },
+        plugins: worker.plugins(),
+        resolve: worker.resolve,
         // The first test in a file also loads the whole Worker.
         test: { name: "worker", include: ["test/*.test.ts"], testTimeout: 20_000 },
       },

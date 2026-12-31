@@ -1,6 +1,6 @@
 import { ArrowRight } from "lucide-react";
-import { type ReactNode, useRef, useState } from "react";
-import { flushSync } from "react-dom";
+import { type ReactNode, useCallback, useRef, useState } from "react";
+import { createPortal, flushSync } from "react-dom";
 import type { TripState } from "../../agent/state";
 import { usePreference } from "../../lib/preferences";
 import type { Stage } from "../../lib/stage";
@@ -17,13 +17,15 @@ interface AppShellProps {
   notices: ReactNode;
   chat: ReactNode;
   planner: ReactNode;
+  /** The user pressed the button for the next step. */
+  onNextStep: () => void;
 }
 
 /**
  * Three columns: conversations, chat and trip. Below 1024 px the trip opens in
  * a sheet, and below 640 px the conversations do too.
  */
-export function AppShell({ trip, stage, notices, chat, planner }: AppShellProps) {
+export function AppShell({ trip, stage, notices, chat, planner, onNextStep }: AppShellProps) {
   const hasSidebar = useMediaQuery("(min-width: 40rem)");
   const hasPlanner = useMediaQuery("(min-width: 64rem)");
   const [expanded, setExpanded] = usePreference("sidebar", window.innerWidth >= 1280);
@@ -31,6 +33,17 @@ export function AppShell({ trip, stage, notices, chat, planner }: AppShellProps)
   const [drawer, setDrawer] = useState(false);
   const [sheet, setSheet] = useState(false);
   const panel = useRef<HTMLElement>(null);
+  /**
+   * The planner is rendered once, into this element, and the element moves
+   * between the column and the sheet. Its forms would lose what was typed if
+   * each had its own planner, for example when a tablet is turned.
+   */
+  const [plannerHost] = useState(() => {
+    const host = document.createElement("div");
+    host.className = "h-full min-h-0";
+    return host;
+  });
+  const holdPlanner = useCallback((slot: HTMLDivElement | null) => void slot?.appendChild(plannerHost), [plannerHost]);
   const shown = hasPlanner ? pinned : sheet;
   const conversation = {
     title: tripTitle(trip.details),
@@ -38,6 +51,7 @@ export function AppShell({ trip, stage, notices, chat, planner }: AppShellProps)
   };
 
   function openPlanner() {
+    onNextStep();
     if (!hasPlanner) return setSheet(true);
     flushSync(() => setPinned(true));
     // The button that called this is gone now.
@@ -85,9 +99,9 @@ export function AppShell({ trip, stage, notices, chat, planner }: AppShellProps)
           tabIndex={-1}
           hidden={!pinned}
           aria-label="Trip planner"
-          className="w-[25rem] shrink-0 border-l bg-secondary outline-none xl:w-[27rem]"
+          className="w-[25rem] shrink-0 border-l bg-secondary -outline-offset-2 xl:w-[27rem]"
         >
-          {planner}
+          <div ref={holdPlanner} className="h-full" />
         </aside>
       ) : (
         <Sheet open={sheet} onOpenChange={setSheet}>
@@ -97,10 +111,11 @@ export function AppShell({ trip, stage, notices, chat, planner }: AppShellProps)
             className="gap-0 bg-secondary data-[side=bottom]:h-[88dvh] data-[side=bottom]:rounded-t-2xl data-[side=right]:w-[26rem] data-[side=right]:max-w-[90vw]"
           >
             <SheetTitle className="sr-only">Trip planner</SheetTitle>
-            {planner}
+            <div ref={holdPlanner} className="h-full min-h-0" />
           </SheetContent>
         </Sheet>
       )}
+      {createPortal(planner, plannerHost)}
     </div>
   );
 }

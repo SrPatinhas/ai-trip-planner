@@ -44,6 +44,8 @@ export function TripApp() {
   const clearedHere = useRef(false);
   const [leftover, setLeftover] = useState(false);
   const [trip, setTrip] = useState<TripState>();
+  /** How often the user asked for the next step. */
+  const [asked, setAsked] = useState(0);
   const [error, setError] = useState<string>();
   const agent = useAgent<TripAgent, TripState>({
     agent: "TripAgent",
@@ -206,6 +208,7 @@ export function TripApp() {
     <AppShell
       trip={trip}
       stage={stage}
+      onNextStep={() => setAsked((times) => times + 1)}
       notices={
         <>
           {/* The trip stays on screen while the connection is down. */}
@@ -236,6 +239,7 @@ export function TripApp() {
       planner={
         <PlannerPanel
           stage={stage}
+          asked={asked}
           overview={
             <>
               <BookingPanel
