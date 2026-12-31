@@ -4,6 +4,11 @@ import { formatDate, formatEuros, formatMoney } from "../domain/format";
 import { NOT_SAVED, type WatchRequest } from "../domain/watch";
 import { supportsPush } from "../lib/notifications";
 import { ActionButton } from "./action-button";
+import { Field, FIELDS, Hint, Section, SourceNote } from "./section";
+import { Badge } from "./ui/badge";
+import { Button } from "./ui/button";
+import { Input } from "./ui/input";
+import { NativeSelect, NativeSelectOption } from "./ui/native-select";
 
 interface PriceWatchProps {
   trip: TripState;
@@ -23,7 +28,7 @@ const moment = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeSty
 export function PriceWatchCard({ trip, saved, onStart, onCheck, onStop, onNotify }: PriceWatchProps) {
   const { watch, flights, demo, busy } = trip;
   const [notice, setNotice] = useState<string>();
-  const card = useRef<HTMLElement>(null);
+  const card = useRef<HTMLDivElement>(null);
   if (!watch && flights.status !== "ready") return null;
 
   async function notify() {
@@ -31,14 +36,17 @@ export function PriceWatchCard({ trip, saved, onStart, onCheck, onStop, onNotify
   }
 
   return (
-    <section className="card" ref={card} tabIndex={-1} aria-label="Price watch">
-      <header className="card-header">
-        <h2>Price watch</h2>
-        <small className="notice">
+    <Section
+      title="Price watch"
+      ref={card}
+      tabIndex={-1}
+      note={
+        <SourceNote>
           {demo ? "Invented prices that fall with each check" : "Live prices from Google Flights"}
-        </small>
-      </header>
-      {!demo && <small>These are real fares. The flights you book here are test ones.</small>}
+        </SourceNote>
+      }
+    >
+      {!demo && <Hint>These are real fares. The flights you book here are test ones.</Hint>}
       {watch ? (
         <>
           <p>
@@ -47,23 +55,23 @@ export function PriceWatchCard({ trip, saved, onStart, onCheck, onStop, onNotify
             {formatEuros(watch.target)} for one traveller.
           </p>
           {watch.typical && (
-            <small>
+            <Hint>
               Usual price: {formatEuros(watch.typical[0])} to {formatEuros(watch.typical[1])}
-            </small>
+            </Hint>
           )}
-          {watch.problem && <p className="error">{watch.problem}</p>}
+          {watch.problem && <p className="text-destructive">{watch.problem}</p>}
           {watch.history.length > 0 && (
-            <table className="summary">
-              <caption className="visually-hidden">Latest checks, newest first</caption>
+            <table className="w-full">
+              <caption className="sr-only">Latest checks, newest first</caption>
               <tbody>
                 {watch.history
                   .slice(-SHOWN_CHECKS)
                   .reverse()
                   .map(({ at, price }) => (
-                    <tr key={at}>
+                    <tr key={at} className="border-b last:border-0 [&>td]:py-2 [&>td]:pl-3 [&>td]:text-right [&>td]:whitespace-nowrap [&>td]:tabular-nums [&>th]:py-2 [&>th]:text-left [&>th]:font-normal">
                       <th scope="row">{moment.format(new Date(at))}</th>
                       <td>
-                        {price.amount <= watch.target && <span className="status booked">On target </span>}
+                        {price.amount <= watch.target && <Badge variant="success" className="mr-2">On target</Badge>}
                         {formatMoney(price)}
                       </td>
                     </tr>
@@ -71,32 +79,32 @@ export function PriceWatchCard({ trip, saved, onStart, onCheck, onStop, onNotify
               </tbody>
             </table>
           )}
-          <small>
+          <Hint>
             {watch.nextCheckAt
               ? `Next check: ${moment.format(new Date(watch.nextCheckAt))}`
               : "This watch has ended."}
-          </small>
-          <div className="actions">
-            <ActionButton className="quiet" blocked={busy} onAction={onCheck}>
+          </Hint>
+          <div className="flex flex-wrap gap-2">
+            <ActionButton quiet blocked={busy} onAction={onCheck}>
               Check now
             </ActionButton>
             {supportsPush() && (
-              <button type="button" className="quiet" onClick={notify}>
+              <Button variant="outline" onClick={notify}>
                 Turn on notifications
-              </button>
+              </Button>
             )}
-            <ActionButton className="quiet" blocked={busy} next={card} onAction={onStop}>
+            <ActionButton quiet blocked={busy} next={card} onAction={onStop}>
               Stop watching
             </ActionButton>
           </div>
-          {notice && <small role="status">{notice}</small>}
+          {notice && <Hint role="status">{notice}</Hint>}
         </>
       ) : saved ? (
         <WatchForm disabled={busy} onStart={onStart} />
       ) : (
         <p>{NOT_SAVED}</p>
       )}
-    </section>
+    </Section>
   );
 }
 
@@ -117,29 +125,26 @@ function WatchForm({ disabled, onStart }: { disabled: boolean; onStart: PriceWat
   }
 
   return (
-    <form className="details" onSubmit={submit}>
-      <label>
-        Tell me at or below (€ per traveller)
-        <input name="target" type="number" min={1} step="any" required />
-      </label>
-      <label>
-        Check every
-        <select name="every">
-          <option value="day">day</option>
-          <option value="week">week</option>
-        </select>
-      </label>
-      <label>
-        At
-        <input name="time" type="time" defaultValue="08:00" required />
-      </label>
-      <button type="submit" aria-disabled={disabled}>
+    <form className={FIELDS} onSubmit={submit}>
+      <Field label="Tell me at or below (€ per traveller)">
+        <Input name="target" type="number" min={1} step="any" required />
+      </Field>
+      <Field label="Check every">
+        <NativeSelect name="every">
+          <NativeSelectOption value="day">day</NativeSelectOption>
+          <NativeSelectOption value="week">week</NativeSelectOption>
+        </NativeSelect>
+      </Field>
+      <Field label="At">
+        <Input name="time" type="time" defaultValue="08:00" required />
+      </Field>
+      <Button type="submit" aria-disabled={disabled}>
         Watch the price
-      </button>
+      </Button>
       {problem && (
-        <small className="error" role="alert">
+        <p className="col-span-full text-destructive" role="alert">
           {problem}
-        </small>
+        </p>
       )}
     </form>
   );

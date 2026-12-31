@@ -1,6 +1,9 @@
+import { Mic, PhoneOff } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useVoiceAgent } from "agents/voice/react";
 import { MAX_CALL_MINUTES } from "../domain/limits";
+import { Hint } from "./section";
+import { Button } from "./ui/button";
 
 const STATUS = {
   idle: "",
@@ -62,21 +65,18 @@ export function VoiceCall({ browserId }: { browserId: string }) {
   }
 
   return (
-    <div className="voice">
-      <div className="actions">
-        <button
-          type="button"
-          className={inCall ? "quiet" : undefined}
-          onClick={inCall ? end : start}
-        >
+    <div className="grid gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant="outline" onClick={inCall ? end : start}>
+          {inCall ? <PhoneOff aria-hidden /> : <Mic aria-hidden />}
           {inCall ? "End call" : "Talk to the planner"}
-        </button>
+        </Button>
         {active && (
-          <button type="button" className="quiet" aria-pressed={voice.isMuted} onClick={voice.toggleMute}>
+          <Button variant="outline" aria-pressed={voice.isMuted} onClick={voice.toggleMute}>
             {voice.isMuted ? "Unmute" : "Mute"}
-          </button>
+          </Button>
         )}
-        <small role="status">
+        <Hint role="status">
           {active
             ? voice.isMuted
               ? "Muted"
@@ -84,11 +84,11 @@ export function VoiceCall({ browserId }: { browserId: string }) {
             : starting
               ? "Connecting…"
               : `In English, up to ${MAX_CALL_MINUTES} minutes. Bookings still need a tap.`}
-        </small>
+        </Hint>
       </div>
-      {voice.interimTranscript && <p className="interim">{voice.interimTranscript}</p>}
+      {voice.interimTranscript && <p className="text-muted-foreground italic">{voice.interimTranscript}</p>}
       {error && (
-        <p className="error" role="alert">
+        <p className="text-destructive" role="alert">
           {error}
         </p>
       )}

@@ -1,4 +1,5 @@
 import { type ReactNode, type RefObject, useCallback, useRef, useState } from "react";
+import { Button } from "./ui/button";
 
 interface ActionButtonProps {
   /** True while the action can't be used. */
@@ -7,7 +8,8 @@ interface ActionButtonProps {
   onAction: () => Promise<string | null>;
   /** Gets the focus when the button had it and disappears. */
   next?: RefObject<HTMLElement | null>;
-  className?: string;
+  /** For everything that is not the main action. */
+  quiet?: boolean;
   label?: string;
   children: ReactNode;
 }
@@ -17,7 +19,7 @@ interface ActionButtonProps {
  * itself why something was not done, and never loses the keyboard focus: a
  * button with `disabled` would drop it each time the planner is busy.
  */
-export function ActionButton({ blocked = false, onAction, next, className, label, children }: ActionButtonProps) {
+export function ActionButton({ blocked = false, onAction, next, quiet = false, label, children }: ActionButtonProps) {
   const [pending, setPending] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const running = useRef(false);
@@ -46,19 +48,18 @@ export function ActionButton({ blocked = false, onAction, next, className, label
 
   return (
     <>
-      <button
-        type="button"
+      <Button
         ref={attach}
-        className={className}
+        variant={quiet ? "outline" : "default"}
         aria-label={label}
         aria-disabled={blocked || pending}
         aria-busy={pending}
         onClick={press}
       >
         {children}
-      </button>
+      </Button>
       {problem && (
-        <small className="error" role="alert">
+        <small className="text-destructive" role="alert">
           {problem}
         </small>
       )}

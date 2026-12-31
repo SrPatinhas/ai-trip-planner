@@ -1,205 +1,108 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "@fontsource-variable/source-sans-3";
+
+/* The generated components have styles for a dark theme. This app has none, so nothing sets this class. */
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --font-sans: "Source Sans 3 Variable", system-ui, sans-serif;
+  --font-heading: var(--font-sans);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary-strong: var(--primary-strong);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--foreground);
+  --color-accent-line: var(--accent-line);
+  --color-destructive: var(--destructive);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-info: var(--info);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-4xl: calc(var(--radius) * 2.6);
+  --shadow-soft: 0 1px 2px rgb(29 63 90 / 0.05), 0 4px 14px rgb(29 63 90 / 0.05);
+}
+
+/*
+ * Coastal Blue. The palette's own muted, primary and status colours are too
+ * light for small text on these backgrounds, so text uses the darker shades
+ * here. Each one has a contrast of at least 4.5:1 on every background below.
+ */
 :root {
-  color-scheme: light dark;
-  --bg: light-dark(#f6f4ef, #14181c);
-  --surface: light-dark(#ffffff, #1d2329);
-  --text: light-dark(#1c2227, #eceae4);
-  --muted: light-dark(#5c656d, #a3abb2);
-  --line: light-dark(#dcd8ce, #343c44);
-  /* At least 3:1 against both backgrounds, so that the edge of a field can be seen. */
-  --field: light-dark(#7d858c, #7a848d);
-  --accent: light-dark(#0b6157, #63cdbd);
-  --on-accent: light-dark(#ffffff, #0b2420);
-  --warn-bg: light-dark(#fdeecb, #3d3115);
-  --danger: light-dark(#a62b1f, #ff9c8f);
-  font-family: system-ui, sans-serif;
-  line-height: 1.5;
+  color-scheme: light;
+  --background: #e5f1f6;
+  --secondary: #edf5f8;
+  --card: #f3f8fb;
+  --popover: #f3f8fb;
+  --foreground: #1d3f5a;
+  --primary: #437b98;
+  --primary-foreground: #ffffff;
+  /* For text and icons in the primary colour, and for a button under the pointer. */
+  --primary-strong: #386a84;
+  --muted: #dceaf0;
+  --muted-foreground: #55656e;
+  --accent: #d0e7ed;
+  --accent-line: #96cad3;
+  --destructive: #b92f2c;
+  --success: #157347;
+  --success-soft: #d5efe3;
+  --warning: #8a5200;
+  --warning-soft: #fdefd3;
+  --info: #2563b8;
+  --border: #d1e2ea;
+  /* The edge of a field. At least 3:1, so that it can be seen. */
+  --input: #6b7c85;
+  --ring: #437b98;
+  --radius: 0.625rem;
 }
 
-* { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--text); }
-h1, h2, h3, p { margin: 0; }
-h1 { font-size: 1.25rem; }
-
-.site-header {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem 1.5rem;
-  align-items: baseline;
-  justify-content: space-between;
-  padding: 1rem 1.5rem;
-  border-bottom: 1px solid var(--line);
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    @apply font-sans;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  a {
+    @apply text-primary-strong underline underline-offset-2;
+  }
+  input[type="radio"] {
+    accent-color: var(--primary);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
 }
-
-.notice {
-  padding: 0.15rem 0.6rem;
-  border-radius: 0.4rem;
-  background: var(--warn-bg);
-  font-size: 0.875rem;
-}
-
-.loading, main { padding: 1.5rem; }
-
-h2 { font-size: 1.05rem; }
-
-.visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-button, input, select { font: inherit; color: inherit; }
-input, select {
-  width: 100%;
-  min-width: 0;
-  padding: 0.5rem 0.65rem;
-  border: 1px solid var(--field);
-  border-radius: 0.4rem;
-  background: var(--bg);
-}
-button {
-  padding: 0.5rem 1rem;
-  border: 1px solid var(--accent);
-  border-radius: 0.4rem;
-  background: var(--accent);
-  color: var(--on-accent);
-  cursor: pointer;
-}
-::placeholder { color: var(--muted); opacity: 1; }
-[aria-invalid="true"] { border-color: var(--danger); }
-button:is(:disabled, [aria-disabled="true"]) { opacity: 0.5; cursor: not-allowed; }
-button.quiet { border-color: var(--field); background: transparent; color: var(--text); }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-
-.planner {
-  display: grid;
-  grid-template-columns: minmax(18rem, 2fr) 3fr;
-  gap: 1.5rem;
-  align-items: start;
-  max-width: 80rem;
-  margin: 0 auto;
-}
-.wide { grid-column: 1 / -1; }
-.error { color: var(--danger); }
-
-.card, .chat {
-  border: 1px solid var(--line);
-  border-radius: 0.6rem;
-  background: var(--surface);
-}
-.card { padding: 1rem; }
-
-.chat {
-  position: sticky;
-  top: 1rem;
-  display: flex;
-  flex-direction: column;
-  height: min(42rem, calc(100dvh - 11rem));
-}
-.messages {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 0.6rem;
-  margin: 0;
-  padding: 1rem;
-  overflow-y: auto;
-  list-style: none;
-}
-.messages li {
-  max-width: 88%;
-  padding: 0.55rem 0.8rem;
-  border-radius: 0.6rem;
-  overflow-wrap: anywhere;
-}
-.messages .assistant { align-self: flex-start; background: var(--bg); }
-.messages .user { align-self: flex-end; background: var(--accent); color: var(--on-accent); }
-.messages .pending { color: var(--muted); }
-.failed { display: flex; flex-wrap: wrap; gap: 0.5rem; padding: 0.75rem; }
-.failed p { flex: 1 1 100%; overflow-wrap: anywhere; }
-.cleared { display: grid; gap: 1rem; justify-items: start; }
-.hint { padding: 0 0.75rem 0.75rem; color: var(--muted); }
-.voice { display: grid; gap: 0.5rem; padding: 0.75rem; }
-.voice .actions { align-items: center; }
-.interim { color: var(--muted); font-style: italic; }
-.composer { display: flex; gap: 0.5rem; padding: 0.75rem; border-top: 1px solid var(--line); }
-
-.trip { display: grid; gap: 1rem; justify-items: start; }
-.trip > .card { width: 100%; }
-.details {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
-  gap: 0.75rem;
-  align-items: end;
-}
-.details h2 { grid-column: 1 / -1; }
-label { display: grid; gap: 0.25rem; font-size: 0.9rem; color: var(--muted); }
-label > * { color: var(--text); }
-
-@media (max-width: 48rem) {
-  .planner { grid-template-columns: minmax(0, 1fr); }
-  .chat { position: static; height: 26rem; }
-}
-
-.card { display: grid; gap: 0.75rem; justify-items: start; }
-.card > * { min-width: 0; }
-.details { justify-items: stretch; }
-.card-header {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem 1rem;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-}
-.options { display: grid; gap: 0.5rem; width: 100%; margin: 0; padding: 0; border: 0; }
-.option {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.75rem;
-  align-items: center;
-  padding: 0.7rem 0.8rem;
-  border: 1px solid var(--line);
-  border-radius: 0.5rem;
-  font-size: 0.95rem;
-  color: var(--text);
-  cursor: pointer;
-}
-.option:has(:checked) { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
-.option input { width: auto; accent-color: var(--accent); }
-.option-number { color: var(--muted); font-variant-numeric: tabular-nums; }
-.option-main { flex: 1 1 11rem; display: grid; min-width: 0; }
-.option-price { display: grid; justify-items: end; font-variant-numeric: tabular-nums; }
-.leg, small { color: var(--muted); font-size: 0.875rem; }
-small.notice { color: var(--text); }
-
-.links { display: grid; gap: 0.6rem; margin: 0; padding: 0; list-style: none; }
-.links li { display: grid; overflow-wrap: anywhere; }
-.links:empty { display: none; }
-a { color: var(--accent); }
-.summary { width: 100%; border-collapse: collapse; }
-.summary th { font-weight: normal; text-align: left; }
-.summary td { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.summary :is(th, td) { padding: 0.4rem 0; border-bottom: 1px solid var(--line); }
-.summary tfoot :is(th, td) { border: 0; font-weight: bold; }
-
-.booking { display: grid; gap: 0.75rem; width: 100%; margin: 0; padding: 0; list-style: none; }
-.booking li {
-  display: grid;
-  gap: 0.4rem;
-  justify-items: start;
-  padding: 0.8rem;
-  border: 1px solid var(--line);
-  border-radius: 0.5rem;
-}
-.status { font-size: 0.875rem; color: var(--muted); }
-.status.approval { padding: 0.1rem 0.5rem; border-radius: 0.4rem; background: var(--warn-bg); color: var(--text); }
-.status.booked { color: var(--accent); }
-.status:is(.failed, .unknown) { color: var(--danger); }
-.actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
-.travellers { width: 100%; }
-.travellers summary { cursor: pointer; }
-.travellers form { display: grid; gap: 1rem; justify-items: start; padding-top: 0.75rem; }
-.travellers fieldset { width: 100%; margin: 0; padding: 0.8rem; border: 1px solid var(--line); border-radius: 0.5rem; }

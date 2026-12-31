@@ -1,26 +1,23 @@
 import type { Choice } from "../agent/state";
 import type { TransportLink } from "../domain/transport";
+import { Hint, Section } from "./section";
 
 export function TransportLinks({ transport }: { transport: Choice<TransportLink> }) {
   if (transport.status === "idle") return null;
   return (
-    <section className="card">
-      <header className="card-header">
-        <h2>Getting to the airport</h2>
-        <small>Links only. Book these on the provider's site.</small>
-      </header>
+    <Section title="Getting to the airport" note={<Hint>Links only. Book these on the provider's site.</Hint>}>
       {transport.status === "searching" && <p>Searching…</p>}
-      {transport.status === "failed" && <p className="error">{transport.problem}</p>}
-      <ul className="links">
+      {transport.status === "failed" && <p className="text-destructive">{transport.problem}</p>}
+      <ul className="grid gap-3 empty:hidden">
         {transport.options.map(({ id, title, url, description }) => (
-          <li key={id}>
+          <li key={id} className="grid wrap-anywhere">
             <a href={url} target="_blank" rel="noreferrer nofollow">
               {title}
             </a>
-            {description && <small>{description}</small>}
+            {description && <Hint>{description}</Hint>}
           </li>
         ))}
       </ul>
-    </section>
+    </Section>
   );
 }

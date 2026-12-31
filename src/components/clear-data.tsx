@@ -1,5 +1,7 @@
 import { useState } from "react";
 import type { BookingItem } from "../domain/booking";
+import { Section } from "./section";
+import { Button } from "./ui/button";
 
 interface ClearDataProps {
   /** Bookings that nobody can cancel or look up here once the trip is gone. */
@@ -14,26 +16,25 @@ export function ClearData({ bookings, onClear }: ClearDataProps) {
 
   if (!asking || bookings.length === 0) {
     return (
-      <button
-        type="button"
-        className="quiet"
+      <Button
+        className="justify-self-start"
+        variant="outline"
         onClick={() => (bookings.length > 0 ? setAsking(true) : onClear([]))}
       >
         Clear my data
-      </button>
+      </Button>
     );
   }
 
   return (
-    <section className="card" role="alert">
-      <h2>This trip still has bookings</h2>
+    <Section title="This trip still has bookings" role="alert">
       <p>
         Clearing doesn't cancel them, and this app can't find them again. Cancel them first, or
         write down what you need.
       </p>
-      <ul className="booking">
+      <ul className="grid w-full gap-3">
         {bookings.map(({ kind, title, status, reference }) => (
-          <li key={kind}>
+          <li key={kind} className="rounded-lg border bg-secondary p-3">
             <strong>{title}</strong>
             <p>
               {status === "booked"
@@ -43,18 +44,17 @@ export function ClearData({ bookings, onClear }: ClearDataProps) {
           </li>
         ))}
       </ul>
-      <div className="actions">
-        <button type="button" onClick={() => setAsking(false)}>
+      <div className="flex flex-wrap gap-2">
+        <Button onClick={() => setAsking(false)}>
           Keep the trip
-        </button>
-        <button
-          type="button"
-          className="quiet"
+        </Button>
+        <Button
+          variant="outline"
           onClick={() => onClear(bookings.map(({ approvalId }) => approvalId!))}
         >
           Clear my data anyway
-        </button>
+        </Button>
       </div>
-    </section>
+    </Section>
   );
 }

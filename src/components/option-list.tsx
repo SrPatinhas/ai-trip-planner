@@ -1,6 +1,7 @@
 import { type ReactNode, useId, useState } from "react";
 import type { Choice } from "../agent/state";
 import { ActionButton } from "./action-button";
+import { Section, SourceNote } from "./section";
 
 interface OptionListProps<Option> {
   title: string;
@@ -42,26 +43,22 @@ export function OptionList<Option extends { id: string }>({
   if (choice.status === "idle" && (disabled || !waiting)) return null;
 
   return (
-    <section className="card">
-      <header className="card-header">
-        <h2>{title}</h2>
-        <small className="notice">{note}</small>
-      </header>
+    <Section title={title} note={<SourceNote>{note}</SourceNote>}>
       {choice.status === "idle" && <p>There is no current list. Search to get one.</p>}
       {choice.status === "searching" && <p>Searching…</p>}
-      {choice.status === "failed" && <p className="error">{choice.problem}</p>}
+      {choice.status === "failed" && <p className="text-destructive">{choice.problem}</p>}
       {choice.status === "ready" && (
-        <fieldset className="options">
-          <legend className="visually-hidden">{title}</legend>
+        <fieldset className="grid w-full gap-2">
+          <legend className="sr-only">{title}</legend>
           {choice.options.map((option, index) => (
-            <label key={option.id} className="option">
+            <label key={option.id} className="flex cursor-pointer flex-wrap items-center gap-3 rounded-lg border bg-secondary p-3 has-checked:border-primary has-checked:ring-1 has-checked:ring-primary has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring">
               <input
                 type="radio"
                 name={name}
                 checked={option.id === marked}
                 onChange={() => setDraft({ list: choice.searchId, id: option.id })}
               />
-              <span className="option-number">{index + 1}</span>
+              <span className="text-muted-foreground tabular-nums">{index + 1}</span>
               {render(option)}
             </label>
           ))}
@@ -73,10 +70,10 @@ export function OptionList<Option extends { id: string }>({
         </ActionButton>
       )}
       {choice.status !== "searching" && (
-        <ActionButton className="quiet" blocked={disabled} onAction={onSearch}>
+        <ActionButton quiet blocked={disabled} onAction={onSearch}>
           {choice.status === "idle" ? "Search" : "Search again"}
         </ActionButton>
       )}
-    </section>
+    </Section>
   );
 }

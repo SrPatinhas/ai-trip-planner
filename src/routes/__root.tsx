@@ -7,7 +7,7 @@ export const Route = createRootRoute({
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "AI Trip Planner" },
+      { title: "TravelAgent AI" },
       { name: "description", content: "Plan a trip by chat or voice. Test bookings only." },
     ],
     links: [

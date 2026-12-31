@@ -7,6 +7,10 @@ import {
   STAY_TYPES,
   type TripDetails,
 } from "../domain/trip";
+import { Field, FIELDS, Hint, Section } from "./section";
+import { Button } from "./ui/button";
+import { Input } from "./ui/input";
+import { NativeSelect, NativeSelectOption } from "./ui/native-select";
 
 interface DetailsFormProps {
   details: TripDetails;
@@ -63,69 +67,59 @@ export function DetailsForm({ details, disabled, onSave }: DetailsFormProps) {
   }
 
   return (
-    <form className="card details" onSubmit={submit}>
-      <h2>Trip details</h2>
-      <label>
-        From
-        <input {...field("origin")} maxLength={80} />
-      </label>
-      <label>
-        To
-        <input {...field("destination")} maxLength={80} />
-      </label>
-      <label>
-        Leave
-        <input {...field("departOn")} type="date" />
-      </label>
-      <label>
-        Return
-        <input {...field("returnOn")} type="date" />
-      </label>
-      <label>
-        Travellers (18 or older)
-        <input {...field("travellers")} type="number" min={1} max={MAX_TRAVELLERS} />
-      </label>
-      <label>
-        Total budget (€)
-        <input {...field("budget")} type="number" min={1} step="any" />
-      </label>
-      <label>
-        Airport transport
-        <select {...field("needsTransport")}>
-          <option value="">Not decided</option>
-          <option value="true">Yes</option>
-          <option value="false">No</option>
-        </select>
-      </label>
-      <label>
-        Leaving for the airport from
-        <input {...field("transportFrom")} maxLength={80} placeholder="an area or station" />
-      </label>
-      <label>
-        Place to stay
-        <select {...field("stayType")}>
-          <option value="">Not decided</option>
-          {STAY_TYPES.map((type) => (
-            <option key={type}>{type}</option>
-          ))}
-        </select>
-      </label>
-      <label>
-        Area
-        <input {...field("stayArea")} maxLength={80} placeholder="anywhere" />
-      </label>
-      <label>
-        Most per night (€)
-        <input {...field("nightlyBudget")} type="number" min={1} step="any" />
-      </label>
-      <button type="submit" aria-disabled={disabled}>
-        Save details
-      </button>
-      {result && (
-        <small className={result.ok ? undefined : "error"} role={result.ok ? "status" : "alert"}>
-          {result.text}
-        </small>
-      )}
-    </form>
+    <Section title="Trip details">
+      <form className={FIELDS} onSubmit={submit}>
+        <Field label="From">
+          <Input {...field("origin")} maxLength={80} />
+        </Field>
+        <Field label="To">
+          <Input {...field("destination")} maxLength={80} />
+        </Field>
+        <Field label="Leave">
+          <Input {...field("departOn")} type="date" />
+        </Field>
+        <Field label="Return">
+          <Input {...field("returnOn")} type="date" />
+        </Field>
+        <Field label="Travellers (18 or older)">
+          <Input {...field("travellers")} type="number" min={1} max={MAX_TRAVELLERS} />
+        </Field>
+        <Field label="Total budget (€)">
+          <Input {...field("budget")} type="number" min={1} step="any" />
+        </Field>
+        <Field label="Airport transport">
+          <NativeSelect {...field("needsTransport")}>
+            <NativeSelectOption value="">Not decided</NativeSelectOption>
+            <NativeSelectOption value="true">Yes</NativeSelectOption>
+            <NativeSelectOption value="false">No</NativeSelectOption>
+          </NativeSelect>
+        </Field>
+        <Field label="Leaving for the airport from">
+          <Input {...field("transportFrom")} maxLength={80} placeholder="an area or station" />
+        </Field>
+        <Field label="Place to stay">
+          <NativeSelect {...field("stayType")}>
+            <NativeSelectOption value="">Not decided</NativeSelectOption>
+            {STAY_TYPES.map((type) => (
+              <NativeSelectOption key={type}>{type}</NativeSelectOption>
+            ))}
+          </NativeSelect>
+        </Field>
+        <Field label="Area">
+          <Input {...field("stayArea")} maxLength={80} placeholder="anywhere" />
+        </Field>
+        <Field label="Most per night (€)">
+          <Input {...field("nightlyBudget")} type="number" min={1} step="any" />
+        </Field>
+        <Button type="submit" aria-disabled={disabled}>
+          Save details
+        </Button>
+        {result && (
+          <Hint className={result.ok ? undefined : "text-destructive"} role={result.ok ? "status" : "alert"}>
+            {result.text}
+          </Hint>
+        )}
+      </form>
+    </Section>
   );
 }

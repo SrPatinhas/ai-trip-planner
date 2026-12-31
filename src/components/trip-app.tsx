@@ -1,5 +1,6 @@
 import { useAgent } from "agents/react";
-import { useEffect, useRef, useState } from "react";
+import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from "react";
+import { cn } from "@/lib/utils";
 import { openList, selected, TRIP_DELETED, type TripState } from "../agent/state";
 import type { SavedDetails, TripAgent } from "../agent/trip-agent";
 import { APPROVAL_ENDED, CLEAR_PROBLEMS, TRIP_NOT_SAVED, unresolved } from "../domain/booking";
@@ -7,16 +8,22 @@ import { PARTY_PROBLEMS } from "../domain/travellers";
 import { type DetailChanges, hasStayWishes, missingForFlights } from "../domain/trip";
 import { type BrowserId, clearBrowserData, getBrowserId, keepTrip } from "../lib/browser-id";
 import { subscribeToPush, unsubscribeFromPush } from "../lib/notifications";
+import { stageOf } from "../lib/stage";
 import { BookingPanel } from "./booking-panel";
 import { Chat } from "./chat";
 import { ClearData } from "./clear-data";
 import { DeletedTrip } from "./deleted-trip";
 import { DetailsForm } from "./details-form";
 import { FlightOptions } from "./flight-options";
+import { FullPage } from "./full-page";
+import { AppShell } from "./layout/app-shell";
+import { PlannerPanel } from "./layout/planner-panel";
 import { PriceWatchCard } from "./price-watch";
+import { Hint } from "./section";
 import { StayOptions } from "./stay-options";
 import { Summary } from "./summary";
 import { TransportLinks } from "./transport-links";
+import { Button } from "./ui/button";
 import { VoiceCall } from "./voice-call";
 
 /** A search can take a minute, so the library's 30 seconds would report failures that are none. */
@@ -37,6 +44,8 @@ export function TripApp() {
   const clearedHere = useRef(false);
   const [leftover, setLeftover] = useState(false);
   const [trip, setTrip] = useState<TripState>();
+  /** How often the user asked for the next step. */
+  const [asked, setAsked] = useState(0);
   const [error, setError] = useState<string>();
   const agent = useAgent<TripAgent, TripState>({
     agent: "TripAgent",
@@ -170,14 +179,15 @@ export function TripApp() {
 
   if (!browserId || !trip) {
     return slow ? (
-      <div className="loading cleared" role="alert">
-        <p>I can't reach your trip yet, and I'm still trying. Check your connection, or wait a minute and load the page again.</p>
-        <button type="button" onClick={() => location.reload()}>
-          Try again
-        </button>
-      </div>
+      <FullPage>
+        <p role="alert">
+          I can't reach your trip yet, and I'm still trying. Check your connection, or wait a minute and load the page
+          again.
+        </p>
+        <Button onClick={() => location.reload()}>Try again</Button>
+      </FullPage>
     ) : (
-      <p className="loading">Connecting to your trip…</p>
+      <FullPage>Connecting to your trip…</FullPage>
     );
   }
 
@@ -193,91 +203,119 @@ export function TripApp() {
   }
 
   const list = openList(trip);
+  const stage = stageOf(trip);
   return (
-    <main className="planner">
-      {!online && (
-        // The trip stays on screen while the connection is down.
-        <p className="error wide" role="status">
-          Connection lost. Reconnecting…
-        </p>
-      )}
-      {!browserId.saved && (
-        <p className="error wide" role="alert">
-          <strong>This browser isn't saving data.</strong> If you refresh or close this page, you
-          lose this trip for good and can no longer delete it. Use "Clear my data" before you leave.
-        </p>
-      )}
-      {trip.demo && (
-        <p className="notice wide">
-          <strong>Demo mode:</strong> everything here is invented, and the chat only understands
-          simple sentences.
-        </p>
-      )}
-      {error && (
-        <p className="error wide" role="alert">
-          {error}
-        </p>
-      )}
-      <Chat
-        messages={trip.messages}
-        busy={trip.busy}
-        listId={list && trip[list].searchId}
-        onSend={send}
-      >
-        {trip.demo ? (
-          <p className="voice">
-            <small>Voice calls need Workers AI, so they are off in demo mode.</small>
-          </p>
-        ) : (
-          <VoiceCall browserId={browserId.id} />
-        )}
-      </Chat>
-      <div className="trip">
-        <DetailsForm
-          details={trip.details}
-          disabled={trip.busy}
-          onSave={saveDetails}
+    <AppShell
+      trip={trip}
+      stage={stage}
+      onNextStep={() => setAsked((times) => times + 1)}
+      notices={
+        <>
+          {/* The trip stays on screen while the connection is down. */}
+          {!online && <Notice role="status">Connection lost. Reconnecting…</Notice>}
+          {!browserId.saved && (
+            <Notice role="alert">
+              <strong>This browser isn't saving data.</strong> If you refresh or close this page, you lose this trip for
+              good and can no longer delete it. Use "Clear my data" before you leave.
+            </Notice>
+          )}
+          {trip.demo && (
+            <Notice warning>
+              <strong>Demo mode:</strong> everything here is invented, and the chat only understands simple sentences.
+            </Notice>
+          )}
+          {error && <Notice role="alert">{error}</Notice>}
+        </>
+      }
+      chat={
+        <Chat messages={trip.messages} busy={trip.busy} listId={list && trip[list].searchId} onSend={send}>
+          {trip.demo ? (
+            <Hint>Voice calls need Workers AI, so they are off in demo mode.</Hint>
+          ) : (
+            <VoiceCall browserId={browserId.id} />
+          )}
+        </Chat>
+      }
+      planner={
+        <PlannerPanel
+          stage={stage}
+          asked={asked}
+          overview={
+            <>
+              <BookingPanel
+                trip={trip}
+                saved={browserId.saved}
+                online={online}
+                onStart={() => attempt(() => agent.stub.startBooking())}
+                onApprove={(id, price, party) => attempt(() => agent.stub.approveItem(id, price, party))}
+                onDecline={(id) => attempt(() => agent.stub.declineItem(id))}
+                onCancel={(id) => attempt(() => agent.stub.cancelItem(id))}
+                onNotBooked={(id) => attempt(() => agent.stub.confirmNotBooked(id))}
+              />
+              <Summary trip={trip} />
+              <DetailsForm
+                details={trip.details}
+                disabled={trip.busy}
+                onSave={saveDetails}
+              />
+              <TransportLinks transport={trip.transport} />
+              <ClearData bookings={unresolved(trip.booking)} onClear={clearData} />
+              <Hint>Test bookings only. Nothing is reserved and no money moves.</Hint>
+            </>
+          }
+          flights={
+            <>
+              <FlightOptions
+                flights={trip.flights}
+                travellers={trip.details.travellers ?? 1}
+                demo={trip.demo}
+                disabled={trip.busy}
+                waiting={missingForFlights(trip.details) === null}
+                onSelect={(id) => attempt(() => agent.stub.selectFlight(id, trip.flights.searchId))}
+                onSearch={() => attempt(() => agent.stub.searchAgain("flights"))}
+              />
+              <PriceWatchCard
+                trip={trip}
+                saved={browserId.saved}
+                onStart={(request) => attempt(() => agent.stub.startWatch(request))}
+                onCheck={() => attempt(() => agent.stub.checkPriceNow())}
+                onStop={() => attempt(() => agent.stub.stopWatch())}
+                onNotify={enableNotifications}
+              />
+              <EmptyTab>Flights appear here once the agent knows your trip.</EmptyTab>
+            </>
+          }
+          stays={
+            <>
+              <StayOptions
+                stays={trip.stays}
+                trip={trip}
+                demo={trip.demo}
+                disabled={trip.busy}
+                waiting={selected(trip.flights) !== null && hasStayWishes(trip.details)}
+                onSelect={(id) => attempt(() => agent.stub.selectStay(id, trip.stays.searchId))}
+                onSearch={() => attempt(() => agent.stub.searchAgain("stays"))}
+              />
+              <EmptyTab>Places to stay appear here after you choose a flight.</EmptyTab>
+            </>
+          }
         />
-        <FlightOptions
-          flights={trip.flights}
-          travellers={trip.details.travellers ?? 1}
-          demo={trip.demo}
-          disabled={trip.busy}
-          waiting={missingForFlights(trip.details) === null}
-          onSelect={(id) => attempt(() => agent.stub.selectFlight(id, trip.flights.searchId))}
-          onSearch={() => attempt(() => agent.stub.searchAgain("flights"))}
-        />
-        <PriceWatchCard
-          trip={trip}
-          saved={browserId.saved}
-          onStart={(request) => attempt(() => agent.stub.startWatch(request))}
-          onCheck={() => attempt(() => agent.stub.checkPriceNow())}
-          onStop={() => attempt(() => agent.stub.stopWatch())}
-          onNotify={enableNotifications}
-        />
-        <TransportLinks transport={trip.transport} />
-        <StayOptions
-          stays={trip.stays}
-          trip={trip}
-          demo={trip.demo}
-          disabled={trip.busy}
-          waiting={selected(trip.flights) !== null && hasStayWishes(trip.details)}
-          onSelect={(id) => attempt(() => agent.stub.selectStay(id, trip.stays.searchId))}
-          onSearch={() => attempt(() => agent.stub.searchAgain("stays"))}
-        />
-        <Summary trip={trip} />
-        <BookingPanel
-          trip={trip}
-          saved={browserId.saved}
-          online={online}
-          onStart={() => attempt(() => agent.stub.startBooking())}
-          onApprove={(id, price, party) => attempt(() => agent.stub.approveItem(id, price, party))}
-          onDecline={(id) => attempt(() => agent.stub.declineItem(id))}
-          onCancel={(id) => attempt(() => agent.stub.cancelItem(id))}
-          onNotBooked={(id) => attempt(() => agent.stub.confirmNotBooked(id))}
-        />
-        <ClearData bookings={unresolved(trip.booking)} onClear={clearData} />
-      </div>
-    </main>
+      }
+    />
   );
 }
+
+/** Shows only while the tab has nothing else. */
+const EmptyTab = ({ children }: { children: ReactNode }) => (
+  <p className="rounded-xl border border-dashed p-6 text-center text-muted-foreground not-only:hidden">{children}</p>
+);
+
+const Notice = ({ warning, ...props }: ComponentProps<"p"> & { warning?: boolean }) => (
+  <p
+    className={cn(
+      "border-b px-4 py-2 text-sm sm:px-6",
+      warning ? "bg-warning-soft" : "bg-card text-destructive",
+    )}
+    {...props}
+  />
+);
