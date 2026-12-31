@@ -31,7 +31,10 @@ const use = async (id: string, tripId: string) => {
   await browser.describeConversation(id, summary, true);
   await browser.keepTrip(id, tripId);
 };
+/** The page loads again after this. Waiting for it keeps one test from cleaning up in the next one. */
+const allForgotten = () => waitFor(() => expect(localStorage.getItem("trip-planner:name")).toBeNull());
 const deleteAll = async () => {
+  localStorage.setItem("trip-planner:name", "Test");
   await userEvent.click(screen.getByRole("button", { name: "Settings" }));
   await userEvent.click(await screen.findByRole("button", { name: "Delete all my data" }));
 };
@@ -99,7 +102,8 @@ describe("with another tab", () => {
     expect(removed).toEqual([first]);
     expect((await browser.openBrowser()).conversations.map(({ id }) => id)).toEqual([second]);
     await userEvent.click(screen.getByRole("button", { name: "Delete everything" }));
-    await waitFor(() => expect(removed).toEqual([first, second]));
+    await allForgotten();
+    expect(removed).toEqual([first, second]);
   });
 });
 
@@ -109,7 +113,8 @@ it("finishes when an earlier deletion ended after the page gave up on it", async
   await act(() => use(first, "trip-that-is-gone"));
   await deleteAll();
   await userEvent.click(await screen.findByRole("button", { name: "Delete everything" }));
-  await waitFor(async () => expect((await browser.openBrowser()).conversations.map(({ id }) => id)).not.toContain(first));
+  await allForgotten();
+  expect((await browser.openBrowser()).conversations.map(({ id }) => id)).not.toContain(first);
   expect(screen.queryByText(/Another tab started a trip/)).toBeNull();
   expect(removed).toEqual([first]);
 });
