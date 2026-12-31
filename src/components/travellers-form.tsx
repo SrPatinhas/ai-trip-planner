@@ -1,5 +1,9 @@
 import { type FormEvent, useState } from "react";
 import { isAdult, type Party, PARTY_PROBLEMS, partySchema } from "../domain/travellers";
+import { Field, FIELDS, Hint } from "./section";
+import { Button } from "./ui/button";
+import { Input } from "./ui/input";
+import { NativeSelect, NativeSelectOption } from "./ui/native-select";
 
 interface TravellersFormProps {
   count: number;
@@ -8,7 +12,7 @@ interface TravellersFormProps {
   onSave: (party: Party) => void;
 }
 
-const FIELDS: Record<string, string> = {
+const FIELD_NAMES: Record<string, string> = {
   title: "title",
   givenName: "first name",
   familyName: "last name",
@@ -16,11 +20,13 @@ const FIELDS: Record<string, string> = {
   bornOn: "date of birth",
 };
 
+const GROUP = `${FIELDS} rounded-lg border p-3`;
+
 /** Says which field to correct, without repeating what was typed. */
 function problemAt([group, index, field]: PropertyKey[]): string {
   if (group === "email") return "Check the email address.";
   if (group === "phone") return "Check the phone number. It starts with + and the country code.";
-  return `Check the ${FIELDS[String(field)] ?? "details"} of traveller ${Number(index) + 1}.`;
+  return `Check the ${FIELD_NAMES[String(field)] ?? "details"} of traveller ${Number(index) + 1}.`;
 }
 
 export function TravellersForm({ count, departOn, saved, onSave }: TravellersFormProps) {
@@ -51,10 +57,10 @@ export function TravellersForm({ count, departOn, saved, onSave }: TravellersFor
   }
 
   return (
-    <details className="travellers" open={!complete}>
-      <summary>Traveller details</summary>
-      <form onSubmit={submit}>
-        <p className="notice">
+    <details className="w-full" open={!complete}>
+      <summary className="cursor-pointer font-medium">Traveller details</summary>
+      <form className="grid justify-items-start gap-4 pt-3" onSubmit={submit}>
+        <p className="rounded-lg bg-warning-soft p-3 text-[0.8125rem]">
           Use invented details, because these are test bookings. They stay in this browser until you
           approve an item, and are never sent to the AI.
         </p>
@@ -62,53 +68,46 @@ export function TravellersForm({ count, departOn, saved, onSave }: TravellersFor
           const traveller = saved?.travellers[index];
           return (
             // The list only depends on the count, so the position identifies a traveller.
-            <fieldset key={index} className="details">
-              <legend>Traveller {index + 1} (18 or older)</legend>
-              <label>
-                Title
-                <select name={`title-${index}`} defaultValue={traveller?.title}>
-                  <option value="ms">Ms</option>
-                  <option value="mr">Mr</option>
-                  <option value="mrs">Mrs</option>
-                  <option value="miss">Miss</option>
-                  <option value="dr">Dr</option>
-                </select>
-              </label>
-              <label>
-                First name
-                <input name={`givenName-${index}`} defaultValue={traveller?.givenName} maxLength={60} required />
-              </label>
-              <label>
-                Last name
-                <input name={`familyName-${index}`} defaultValue={traveller?.familyName} maxLength={60} required />
-              </label>
-              <label>
-                Gender, as the airline asks for it
-                <select name={`gender-${index}`} defaultValue={traveller?.gender}>
-                  <option value="f">Female</option>
-                  <option value="m">Male</option>
-                </select>
-              </label>
-              <label>
-                Date of birth
-                <input name={`bornOn-${index}`} type="date" defaultValue={traveller?.bornOn} required />
-              </label>
+            <fieldset key={index} className={GROUP}>
+              <legend className="px-1 font-medium">Traveller {index + 1} (18 or older)</legend>
+              <Field label="Title">
+                <NativeSelect name={`title-${index}`} defaultValue={traveller?.title}>
+                  <NativeSelectOption value="ms">Ms</NativeSelectOption>
+                  <NativeSelectOption value="mr">Mr</NativeSelectOption>
+                  <NativeSelectOption value="mrs">Mrs</NativeSelectOption>
+                  <NativeSelectOption value="miss">Miss</NativeSelectOption>
+                  <NativeSelectOption value="dr">Dr</NativeSelectOption>
+                </NativeSelect>
+              </Field>
+              <Field label="First name">
+                <Input name={`givenName-${index}`} defaultValue={traveller?.givenName} maxLength={60} required />
+              </Field>
+              <Field label="Last name">
+                <Input name={`familyName-${index}`} defaultValue={traveller?.familyName} maxLength={60} required />
+              </Field>
+              <Field label="Gender, as the airline asks for it">
+                <NativeSelect name={`gender-${index}`} defaultValue={traveller?.gender}>
+                  <NativeSelectOption value="f">Female</NativeSelectOption>
+                  <NativeSelectOption value="m">Male</NativeSelectOption>
+                </NativeSelect>
+              </Field>
+              <Field label="Date of birth">
+                <Input name={`bornOn-${index}`} type="date" defaultValue={traveller?.bornOn} required />
+              </Field>
             </fieldset>
           );
         })}
-        <fieldset className="details">
-          <legend>Contact for everyone</legend>
-          <label>
-            Email
-            <input name="email" type="email" defaultValue={saved?.email} required />
-          </label>
-          <label>
-            Phone
-            <input name="phone" type="tel" defaultValue={saved?.phone} placeholder="+351 210 000 000" required />
-          </label>
+        <fieldset className={GROUP}>
+          <legend className="px-1 font-medium">Contact for everyone</legend>
+          <Field label="Email">
+            <Input name="email" type="email" defaultValue={saved?.email} required />
+          </Field>
+          <Field label="Phone">
+            <Input name="phone" type="tel" defaultValue={saved?.phone} placeholder="+351 210 000 000" required />
+          </Field>
         </fieldset>
-        <button type="submit">Save travellers</button>
-        {message && <small role="status">{message}</small>}
+        <Button type="submit">Save travellers</Button>
+        {message && <Hint role="status">{message}</Hint>}
       </form>
     </details>
   );

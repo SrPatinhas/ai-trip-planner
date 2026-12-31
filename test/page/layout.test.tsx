@@ -1,0 +1,155 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useRef, useState } from "react";
+import { describe, expect, it } from "vitest";
+import { initialTripState, type TripState } from "../../src/agent/state";
+import { ActionButton } from "../../src/components/action-button";
+import { AppShell } from "../../src/components/layout/app-shell";
+import { PlannerPanel } from "../../src/components/layout/planner-panel";
+import { type Stage, stageOf } from "../../src/lib/stage";
+import { setWidth } from "./setup";
+
+const trip: TripState = {
+  ...initialTripState,
+  details: { ...initialTripState.details, destination: "Rome", departOn: "2027-05-12", returnOn: "2027-05-16", travellers: 2 },
+};
+const idle: Stage = { tab: "overview", action: null };
+
+const shell = (stage = idle) => (
+  <AppShell
+    trip={trip}
+    stage={stage}
+    notices={null}
+    chat={<p>The chat</p>}
+    planner={<PlannerPanel stage={stage} overview={<input aria-label="Note" />} flights={<button>A flight</button>} stays="Stays" />}
+  />
+);
+
+describe("the sidebar", () => {
+  it("collapses, keeps the conversation reachable by name and remembers the choice", async () => {
+    const { unmount } = render(shell());
+    await userEvent.click(screen.getByRole("button", { name: "Collapse the sidebar" }));
+    expect(within(screen.getByRole("navigation", { name: "Conversations" })).getByText("Rome")).toBeTruthy();
+    expect(screen.queryByText("TravelAgent AI")).toBeNull();
+    unmount();
+    render(shell());
+    expect(screen.getByRole("button", { name: "Expand the sidebar" })).toBeTruthy();
+  });
+
+  it("starts collapsed on a tablet", () => {
+    setWidth(820);
+    render(shell());
+    expect(screen.getByRole("button", { name: "Expand the sidebar" })).toBeTruthy();
+  });
+
+  it("is a drawer on a phone", async () => {
+    setWidth(390);
+    render(shell());
+    expect(screen.queryByRole("navigation", { name: "Conversations" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Open the conversations" }));
+    expect(await screen.findByRole("navigation", { name: "Conversations" })).toBeTruthy();
+  });
+});
+
+describe("the trip planner", () => {
+  it("keeps what was typed while it is hidden", async () => {
+    render(shell());
+    await userEvent.type(screen.getByLabelText("Note"), "window seat");
+    await userEvent.click(screen.getByRole("button", { name: /Hide the trip planner/ }));
+    expect(screen.queryByRole("textbox", { name: "Note" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: /Show the trip planner/ }));
+    expect(screen.getByRole<HTMLInputElement>("textbox", { name: "Note" }).value).toBe("window seat");
+  });
+
+  it("opens from the next step on a phone, and keeps what was typed", async () => {
+    setWidth(390);
+    render(shell({ tab: "overview", action: "Approve the flight" }));
+    await userEvent.click(screen.getByRole("button", { name: "Approve the flight" }));
+    await userEvent.type(await screen.findByRole("textbox", { name: "Note" }), "aisle");
+    await userEvent.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("textbox", { name: "Note" })).toBeNull());
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Approve the flight" }));
+    await userEvent.click(screen.getByRole("button", { name: "Approve the flight" }));
+    expect((await screen.findByRole<HTMLInputElement>("textbox", { name: "Note" })).value).toBe("aisle");
+  });
+
+  it("follows the trip to its next tab without losing the keyboard focus", async () => {
+    const { rerender } = render(shell({ tab: "flights", action: "Choose a flight" }));
+    screen.getByRole("button", { name: "A flight" }).focus();
+    rerender(shell(idle));
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Overview" }).getAttribute("aria-selected")).toBe("true"));
+    expect(document.activeElement).toBe(screen.getByRole("tabpanel", { name: "Overview" }));
+  });
+
+  it("does not take the focus from the chat", async () => {
+    const { rerender } = render(shell({ tab: "flights", action: "Choose a flight" }));
+    const toggle = screen.getByRole("button", { name: "Collapse the sidebar" });
+    toggle.focus();
+    rerender(shell(idle));
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Overview" }).getAttribute("aria-selected")).toBe("true"));
+    expect(document.activeElement).toBe(toggle);
+  });
+});
+
+describe("stageOf", () => {
+  const item = { kind: "flight", status: "approval" } as NonNullable<TripState["booking"]>["items"][number];
+
+  it("puts an approval before anything else", () => {
+    const flights = { ...initialTripState.flights, status: "ready" as const };
+    expect(stageOf({ ...trip, flights })).toEqual({ tab: "flights", action: "Choose a flight" });
+    expect(stageOf({ ...trip, flights, booking: { id: "1", running: true, items: [item] } })).toEqual({
+      tab: "overview",
+      action: "Approve the flight",
+    });
+  });
+
+  it("points to a booking that was not confirmed", () => {
+    const booking = { id: "1", running: false, items: [{ ...item, status: "unknown" as const }] };
+    expect(stageOf({ ...trip, booking }).action).toBe("Settle the flight");
+  });
+});
+
+describe("ActionButton", () => {
+  function Approval({ onAction }: { onAction: () => Promise<string | null> }) {
+    const [asking, setAsking] = useState(true);
+    const next = useRef<HTMLDivElement>(null);
+    const act = async () => {
+      const refusal = await onAction();
+      if (!refusal) setAsking(false);
+      return refusal;
+    };
+    return (
+      <div ref={next} tabIndex={-1} data-testid="item">
+        {asking && <ActionButton next={next} onAction={act}>Approve</ActionButton>}
+      </div>
+    );
+  }
+
+  it("takes a double tap once, and says why nothing was done", async () => {
+    let answer = (_refusal: string | null) => {};
+    let taps = 0;
+    render(<Approval onAction={() => new Promise((resolve) => ((taps += 1), (answer = resolve)))} />);
+    const button = screen.getByRole("button", { name: "Approve" });
+    await userEvent.dblClick(button);
+    expect(taps).toBe(1);
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    answer("The price has changed.");
+    expect((await screen.findByRole("alert")).textContent).toBe("The price has changed.");
+  });
+
+  it("moves the focus on when it disappears", async () => {
+    render(<Approval onAction={async () => null} />);
+    await userEvent.click(screen.getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("item")));
+  });
+
+  it("does nothing while it is blocked, but keeps the focus", async () => {
+    let taps = 0;
+    render(<ActionButton blocked onAction={async () => ((taps += 1), null)}>Book</ActionButton>);
+    const button = screen.getByRole("button", { name: "Book" });
+    await userEvent.click(button);
+    expect(taps).toBe(0);
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    expect(document.activeElement).toBe(button);
+  });
+});

@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { FullPage } from "./full-page";
+import { Button } from "./ui/button";
 
 interface DeletedTripProps {
   /** True once the server has confirmed that it holds nothing of this trip. */
@@ -24,16 +26,15 @@ export function DeletedTrip({ confirmed, leftover, onRetry, onStartOver }: Delet
 
   if (!confirmed) {
     return (
-      <main className="cleared">
+      <FullPage>
         <p role="status">Deleting this trip…</p>
         {late && (
           <>
-            <p className="error" role="alert">
+            <p className="text-destructive" role="alert">
               The server hasn't confirmed that this trip is deleted. It keeps trying, also when you
               close this page.
             </p>
-            <button
-              type="button"
+            <Button
               onClick={() => {
                 setLate(false);
                 setAttempt(attempt + 1);
@@ -41,34 +42,33 @@ export function DeletedTrip({ confirmed, leftover, onRetry, onStartOver }: Delet
               }}
             >
               Try again
-            </button>
+            </Button>
           </>
         )}
-      </main>
+      </FullPage>
     );
   }
 
   return (
-    <main className="cleared">
+    <FullPage>
       <p role="status">This trip was deleted from the server.</p>
       {leftover && (
         <>
-          <p className="error" role="alert">
+          <p className="text-destructive" role="alert">
             This browser may still keep data from the deleted trip. Try again, or delete this site's
             data in your browser settings.
           </p>
-          <button type="button" onClick={onStartOver}>
+          <Button onClick={onStartOver}>
             Try again
-          </button>
+          </Button>
         </>
       )}
-      <button
-        type="button"
-        className={leftover ? "quiet" : undefined}
+      <Button
+        variant={leftover ? "outline" : "default"}
         onClick={leftover ? () => location.reload() : onStartOver}
       >
         Start a new trip
-      </button>
-    </main>
+      </Button>
+    </FullPage>
   );
 }

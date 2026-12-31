@@ -25,3 +25,17 @@ export const forSpeech = (text: string): string =>
     const whole = `${euros.replaceAll(",", "")} ${euros === "1" ? "euro" : "euros"}`;
     return cents && cents !== "00" ? `${whole} and ${Number(cents)} ${Number(cents) === 1 ? "cent" : "cents"}` : whole;
   });
+
+const parts = (isoDate: string) => {
+  const [year, month, date] = isoDate.split("-");
+  const name = new Intl.DateTimeFormat("en-GB", { month: "short", timeZone: "UTC" }).format(new Date(`${isoDate}T00:00:00Z`));
+  return { year, month, name, date: Number(date) };
+};
+
+/** A trip's dates without repeating what both share: 7 – 20 Aug 2027, or 21 Aug – 3 Sept 2027. */
+export function formatDateRange(from: string, to: string): string {
+  const [start, end] = [parts(from), parts(to)];
+  const last = `${end.date} ${end.name} ${end.year}`;
+  if (start.year !== end.year) return `${start.date} ${start.name} ${start.year} – ${last}`;
+  return start.month === end.month ? `${start.date} – ${last}` : `${start.date} ${start.name} – ${last}`;
+}

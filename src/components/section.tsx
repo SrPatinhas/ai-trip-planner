@@ -1,0 +1,44 @@
+import type { ComponentProps, ReactNode } from "react";
+import { cn } from "@/lib/utils";
+import { Card, CardContent, CardHeader } from "./ui/card";
+
+interface SectionProps extends Omit<ComponentProps<typeof Card>, "title"> {
+  title: string;
+  /** Says where the data comes from, or what to know about it. */
+  note?: ReactNode;
+}
+
+/** One part of the trip, with its heading. */
+export function Section({ title, note, children, ...props }: SectionProps) {
+  return (
+    <Card role="region" aria-label={title} {...props}>
+      <CardHeader className="flex flex-wrap items-center justify-between gap-x-3">
+        <h2 className="text-base font-semibold">{title}</h2>
+        {note}
+      </CardHeader>
+      <CardContent className="grid justify-items-start gap-3 *:min-w-0">{children}</CardContent>
+    </Card>
+  );
+}
+
+/** Says that something is invented or a test, so that nobody takes it for real. */
+export const SourceNote = ({ children }: { children: ReactNode }) => (
+  <small className="rounded-md bg-warning-soft px-2 py-0.5 text-xs text-warning">{children}</small>
+);
+
+export const Hint = ({ className, ...props }: ComponentProps<"small">) => (
+  <small className={cn("text-[0.8125rem] leading-snug text-muted-foreground", className)} {...props} />
+);
+
+/** A label above its field. */
+export function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <label className="grid content-end gap-1 text-[0.8125rem] text-muted-foreground *:w-full *:text-foreground">
+      {label}
+      {children}
+    </label>
+  );
+}
+
+/** As many columns of fields as fit. */
+export const FIELDS = "grid w-full grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] items-end gap-3";

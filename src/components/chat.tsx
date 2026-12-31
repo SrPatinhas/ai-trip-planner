@@ -1,5 +1,10 @@
+import { Send } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { type ChatMessage, MAX_MESSAGE_LENGTH } from "../agent/state";
+import { cn } from "@/lib/utils";
+import { Hint } from "./section";
+import { Button } from "./ui/button";
+import { Input } from "./ui/input";
 
 interface ChatProps {
   messages: ChatMessage[];
@@ -27,7 +32,7 @@ export function Chat({ messages, busy, listId, onSend, children }: ChatProps) {
   const returned = useRef<Message>(undefined);
   const latestDraft = useRef(draft);
   latestDraft.current = draft;
-  const list = useRef<HTMLOListElement>(null);
+  const list = useRef<HTMLDivElement>(null);
   const lastId = messages.at(-1)?.id;
 
   useEffect(() => {
@@ -53,57 +58,73 @@ export function Chat({ messages, busy, listId, onSend, children }: ChatProps) {
   const dismiss = (index: number) => setFailed((all) => all.filter((_message, at) => at !== index));
 
   return (
-    <section className="chat" aria-label="Chat">
-      <ol className="messages" ref={list} aria-live="polite">
-        {messages.map((message) => (
-          <li key={message.id} className={message.role}>
-            <span className="visually-hidden">
-              {message.role === "user" ? "You: " : "Planner: "}
-            </span>
-            {message.text}
-          </li>
-        ))}
-        {busy && <li className="assistant pending">Working on it…</li>}
-      </ol>
-      {failed.map((message, index) => (
-        <div key={index} className="failed" role="group" aria-label="Message not sent">
-          <p>
-            <strong>Not sent:</strong> {message.text}
-          </p>
-          <button
-            type="button"
-            className="quiet"
-            disabled={busy}
-            onClick={() => {
-              dismiss(index);
-              void send(message);
-            }}
+    <section className="flex min-h-0 flex-1 flex-col" aria-label="Chat">
+      <div className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain" ref={list}>
+        <ol className="mx-auto flex max-w-3xl flex-col gap-3 px-4 py-5 sm:px-6" aria-live="polite">
+          {messages.map(({ id, role, text }) => (
+            <li
+              key={id}
+              className={cn(
+                "max-w-[85%] rounded-xl px-4 py-2.5 wrap-anywhere",
+                role === "user" ? "self-end bg-accent" : "self-start border bg-card",
+              )}
+            >
+              <span className="sr-only">{role === "user" ? "You: " : "Planner: "}</span>
+              {text}
+            </li>
+          ))}
+          {busy && (
+            <li className="self-start rounded-xl border bg-card px-4 py-2.5 text-muted-foreground">Working on it…</li>
+          )}
+        </ol>
+      </div>
+      <div className="mx-auto grid w-full max-w-3xl gap-3 px-4 pb-4 sm:px-6">
+        {failed.map((message, index) => (
+          <div
+            key={index}
+            className="flex flex-wrap gap-2 rounded-xl border bg-card p-3"
+            role="group"
+            aria-label="Message not sent"
           >
-            Try again
-          </button>
-          <button type="button" className="quiet" onClick={() => dismiss(index)}>
-            Discard
-          </button>
-        </div>
-      ))}
-      {children}
-      <form className="composer" onSubmit={submit}>
-        <label className="visually-hidden" htmlFor="message">
-          Message
-        </label>
-        <input
-          id="message"
-          value={draft}
-          maxLength={MAX_MESSAGE_LENGTH}
-          placeholder="Lisbon to Rome, 12 to 16 May, 2 people, €900"
-          autoComplete="off"
-          onChange={(event) => setDraft(event.target.value)}
-        />
-        <button type="submit" aria-disabled={busy || !draft.trim()}>
-          Send
-        </button>
-      </form>
-      <small className="hint">Please leave out names, birth dates and contact details.</small>
+            <p className="basis-full wrap-anywhere">
+              <strong>Not sent:</strong> {message.text}
+            </p>
+            <Button
+              variant="outline"
+              disabled={busy}
+              onClick={() => {
+                dismiss(index);
+                void send(message);
+              }}
+            >
+              Try again
+            </Button>
+            <Button variant="outline" onClick={() => dismiss(index)}>
+              Discard
+            </Button>
+          </div>
+        ))}
+        {children}
+        <form className="flex gap-2" onSubmit={submit}>
+          <label className="sr-only" htmlFor="message">
+            Message
+          </label>
+          <Input
+            id="message"
+            className="h-11"
+            value={draft}
+            maxLength={MAX_MESSAGE_LENGTH}
+            placeholder="Lisbon to Rome, 12 to 16 May, 2 people, €900"
+            autoComplete="off"
+            onChange={(event) => setDraft(event.target.value)}
+          />
+          <Button type="submit" size="lg" aria-disabled={busy || !draft.trim()}>
+            <Send aria-hidden />
+            Send
+          </Button>
+        </form>
+        <Hint>Please leave out names, birth dates and contact details.</Hint>
+      </div>
     </section>
   );
 }

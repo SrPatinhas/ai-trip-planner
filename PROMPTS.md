@@ -2710,3 +2710,16 @@ An audit of the interface and a plan in 12 pull requests, in `docs/REDESIGN.md`.
 **Outcome**
 
 The finding was right: a hotel and room alone could match a stay of another length or with other terms. The plan now lists what has to be the same, and shows no price change when that is not certain.
+
+## 021: Start the first phase of the redesign
+
+- **Date:** 2026-12-31
+- **Tool:** Claude Code (Claude Opus 5.6)
+
+**Prompt**
+
+> #13 is merged, start Phase 1
+
+**Outcome**
+
+Step R1a: the Coastal Blue design system on shadcn/ui and Base UI, and the three-column layout. The trip, booking and voice logic did not change. Conversations follow in their own pull request (R1b).

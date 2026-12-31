@@ -6,7 +6,10 @@ import type { Money } from "../domain/money";
 import type { Party } from "../domain/travellers";
 import { loadParty, saveParty } from "../lib/party";
 import { ActionButton } from "./action-button";
+import { Hint, Section } from "./section";
 import { TravellersForm } from "./travellers-form";
+import { Badge } from "./ui/badge";
+import { Button } from "./ui/button";
 
 interface BookingPanelProps {
   trip: TripState;
@@ -33,12 +36,24 @@ const STATUS: Record<ItemStatus, string> = {
   cancelled: "Cancelled",
 };
 
+const BADGE: Record<ItemStatus, "secondary" | "warning" | "success" | "destructive"> = {
+  waiting: "secondary",
+  checking: "secondary",
+  approval: "warning",
+  booking: "secondary",
+  booked: "success",
+  failed: "destructive",
+  unknown: "destructive",
+  cancelled: "secondary",
+};
+
 const clock = new Intl.DateTimeFormat(undefined, { timeStyle: "short" });
 
 export function BookingPanel({ trip, saved: tripSaved, online, onStart, onNotBooked, ...answers }: BookingPanelProps) {
   const { booking, details } = trip;
   const [saved, setSaved] = useState(() => loadParty());
   const [kept, setKept] = useState(true);
+  const panel = useRef<HTMLDivElement>(null);
   // Details saved for another number of travellers have to be completed first.
   const party = saved?.travellers.length === details.travellers ? saved : null;
 
@@ -48,10 +63,9 @@ export function BookingPanel({ trip, saved: tripSaved, online, onStart, onNotBoo
   if (!booking && !hasTrip) return null;
 
   return (
-    <section className="card">
-      <h2>Booking</h2>
+    <Section title="Booking" ref={panel} tabIndex={-1}>
       {booking && (
-        <ul className="booking">
+        <ul className="grid w-full gap-3">
           {booking.items.map((item) => (
             <Item
               key={item.kind}
@@ -83,17 +97,21 @@ export function BookingPanel({ trip, saved: tripSaved, online, onStart, onNotBoo
         />
       )}
       {!kept && (
-        <p className="error" role="alert">
+        <p className="text-destructive" role="alert">
           This browser couldn't save the traveller details. You can use them now, but they are gone
           once you refresh or close this page.
         </p>
       )}
       {hasTrip && !done && !booking?.running && (
         <>
-          <ActionButton blocked={!online || !tripSaved || !party || trip.busy || open !== null} onAction={onStart}>
+          <ActionButton
+            blocked={!online || !tripSaved || !party || trip.busy || open !== null}
+            next={panel}
+            onAction={onStart}
+          >
             Book this trip
           </ActionButton>
-          <small>
+          <Hint>
             {!tripSaved
               ? `${TRIP_NOT_SAVED}.`
               : open
@@ -101,10 +119,10 @@ export function BookingPanel({ trip, saved: tripSaved, online, onStart, onNotBoo
                 : party
                 ? "You approve each item and its exact price before it is booked."
                 : "Save the traveller details first."}
-          </small>
+          </Hint>
         </>
       )}
-    </section>
+    </Section>
   );
 }
 
@@ -128,27 +146,32 @@ function Item({ item, idle, online, hasParty, readParty, onApprove, onDecline, o
   }
 
   return (
-    <li ref={self} tabIndex={-1} aria-label={`${title}: ${STATUS[status]}`}>
-      <div className="card-header">
+    <li
+      ref={self}
+      tabIndex={-1}
+      className="grid justify-items-start gap-2 rounded-lg border bg-secondary p-3"
+      aria-label={`${title}: ${STATUS[status]}`}
+    >
+      <div className="flex w-full flex-wrap items-center justify-between gap-2">
         <strong>{title}</strong>
-        <span className={`status ${status}`}>{STATUS[status]}</span>
+        <Badge variant={BADGE[status]}>{STATUS[status]}</Badge>
       </div>
       {facts?.map((fact) => (
-        <small key={fact}>{fact}</small>
+        <Hint key={fact}>{fact}</Hint>
       ))}
       <p>
         {formatMoney(price)}
         {payAtStay && ` plus ${formatMoney(payAtStay)} paid at the stay`}
         {status === "approval" && previousPrice && (
-          <span className="error"> changed from {formatMoney(previousPrice)}</span>
+          <span className="text-destructive"> changed from {formatMoney(previousPrice)}</span>
         )}
       </p>
       {reference && status === "booked" && <p>Confirmation code: {reference}</p>}
-      {problem && <p className="error">{problem}</p>}
+      {problem && <p className="text-destructive">{problem}</p>}
       {status === "unknown" && providerId && <p>The provider calls it {providerId}.</p>}
       {status === "approval" && approvalId && (
         <>
-          <div className="actions">
+          <div className="flex flex-wrap gap-2">
             <ActionButton
               blocked={!online || !hasParty}
               next={self}
@@ -157,16 +180,16 @@ function Item({ item, idle, online, hasParty, readParty, onApprove, onDecline, o
             >
               Approve {formatMoney(price)}
             </ActionButton>
-            <ActionButton className="quiet" blocked={!online} next={self} onAction={() => onDecline(approvalId)}>
+            <ActionButton quiet blocked={!online} next={self} onAction={() => onDecline(approvalId)}>
               Don't book
             </ActionButton>
           </div>
-          {approveBy && <small>Answer before {clock.format(new Date(approveBy))}. After that, it is not booked.</small>}
+          {approveBy && <Hint>Answer before {clock.format(new Date(approveBy))}. After that, it is not booked.</Hint>}
         </>
       )}
       {status === "booked" && approvalId && !asking && (
         <ActionButton
-          className="quiet"
+          quiet
           blocked={!idle}
           next={self}
           onAction={async () => {
@@ -180,9 +203,9 @@ function Item({ item, idle, online, hasParty, readParty, onApprove, onDecline, o
       {status === "booked" && approvalId && asking && (
         <div role="group" aria-label={`Cancel ${title}?`}>
           <p>Cancel it for good? The provider may keep part of the price.</p>
-          <div className="actions">
+          <div className="flex flex-wrap gap-2">
             <ActionButton
-              className="quiet"
+              quiet
               blocked={!idle}
               next={self}
               onAction={async () => {
@@ -193,24 +216,23 @@ function Item({ item, idle, online, hasParty, readParty, onApprove, onDecline, o
             >
               Yes, cancel it
             </ActionButton>
-            <button
-              type="button"
+            <Button
               onClick={() => {
                 setAsking(false);
                 self.current?.focus();
               }}
             >
               Keep it
-            </button>
+            </Button>
           </div>
         </div>
       )}
       {status === "unknown" && approvalId && (
         <>
-          <ActionButton className="quiet" blocked={!idle} next={self} onAction={() => onNotBooked(approvalId)}>
+          <ActionButton quiet blocked={!idle} next={self} onAction={() => onNotBooked(approvalId)}>
             It was not booked
           </ActionButton>
-          <small>Tap this only after you, or whoever runs this app, looked in the provider's dashboard.</small>
+          <Hint>Tap this only after you, or whoever runs this app, looked in the provider's dashboard.</Hint>
         </>
       )}
     </li>

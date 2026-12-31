@@ -4,6 +4,7 @@ import { selected, type TripState } from "../agent/state";
 import { isHeld } from "../domain/booking";
 import { formatEuros, formatMoney } from "../domain/format";
 import { summarise } from "../domain/summary";
+import { Hint, Section } from "./section";
 
 /** Every chosen item and one total. Choosing another option above swaps the item. */
 export function Summary({ trip }: { trip: TripState }) {
@@ -19,38 +20,37 @@ export function Summary({ trip }: { trip: TripState }) {
   if (items.length === 0) return null;
 
   return (
-    <section className="card">
-      <h2>Trip summary</h2>
-      <table className="summary">
+    <Section title="Trip summary">
+      <table className="w-full">
         <tbody>
           {items.map(({ kind, title, price }) => (
-            <tr key={kind}>
+            <tr key={kind} className="border-b last:border-0 [&>td]:py-2 [&>td]:pl-3 [&>td]:text-right [&>td]:whitespace-nowrap [&>td]:tabular-nums [&>th]:py-2 [&>th]:text-left [&>th]:font-normal">
               <th scope="row">{title}</th>
               <td>{formatMoney(price)}</td>
             </tr>
           ))}
           {stay?.payAtStay && (
-            <tr>
+            <tr className="border-b last:border-0 [&>td]:py-2 [&>td]:pl-3 [&>td]:text-right [&>td]:whitespace-nowrap [&>td]:tabular-nums [&>th]:py-2 [&>th]:text-left [&>th]:font-normal">
               <th scope="row">Taxes and fees paid at the stay</th>
               <td>{formatMoney(stay.payAtStay)}</td>
             </tr>
           )}
         </tbody>
         <tfoot>
-          <tr>
-            <th scope="row">Total</th>
-            <td>{totals.map(formatMoney).join(" + ")}</td>
+          <tr className="border-t text-lg font-semibold *:pt-3">
+            <th scope="row" className="text-left">Total</th>
+            <td className="text-right tabular-nums">{totals.map(formatMoney).join(" + ")}</td>
           </tr>
         </tfoot>
       </table>
-      {expired && <p className="error">The flight's price has expired. {SEARCH_AGAIN}</p>}
+      {expired && <p className="text-destructive">The flight's price has expired. {SEARCH_AGAIN}</p>}
       {left !== null && (
-        <p className={left < 0 ? "error" : undefined}>
+        <p className={left < 0 ? "text-destructive" : undefined}>
           {left < 0 ? `${formatEuros(-left)} over your budget` : `${formatEuros(left)} left from your budget`}
         </p>
       )}
-      <small>To swap an item, choose another option from its list.</small>
-    </section>
+      <Hint>To swap an item, choose another option from its list.</Hint>
+    </Section>
   );
 }
 
