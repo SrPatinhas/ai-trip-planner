@@ -11,13 +11,14 @@ interface TripHeaderProps {
   /** Opens the conversations on a small screen. Left out when the sidebar is always there. */
   onMenu?: () => void;
   menuButtonRef?: Ref<HTMLButtonElement>;
+  modes?: ReactNode;
   /** Left out until the trip is there. */
   planner?: { open: boolean; toggle: () => void; buttonRef: Ref<HTMLButtonElement> };
   /** Whether the user just moved here from another conversation, so that the focus follows. */
   focus: boolean;
 }
 
-export function TripHeader({ trip, onMenu, menuButtonRef, planner, focus }: TripHeaderProps) {
+export function TripHeader({ trip, onMenu, menuButtonRef, modes, planner, focus }: TripHeaderProps) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (focus) heading.current?.focus();
@@ -32,6 +33,7 @@ export function TripHeader({ trip, onMenu, menuButtonRef, planner, focus }: Trip
         </Button>
       )}
       <h1 ref={heading} tabIndex={-1} className="outline-none min-w-0 flex-1 truncate text-xl leading-9 font-semibold sm:text-2xl sm:leading-9">{tripTitle(details)}</h1>
+      {modes}
       {planner && (
         <Button
           ref={planner.buttonRef}

@@ -1,4 +1,4 @@
-import { useCallback, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
 
 export interface UnsentMessage {
   /** Stays the same when it is sent again, so that the agent takes it once. */
@@ -16,6 +16,8 @@ export interface Unsent {
 }
 
 type Change = (now: Unsent) => Unsent;
+/** Resolves to false when the message could not be sent. `listId` names the open list, because a choice only counts for that one. */
+export type Send = (text: string, listId: string | null, id: string) => Promise<boolean>;
 
 const NOTHING: Unsent = { draft: "", failed: [] };
 /** By conversation, outside the page's components, because a message can fail while another one is open. */
@@ -40,8 +42,8 @@ export function withoutReceived(now: Unsent, received: ReadonlySet<string>): Uns
   return { failed, draft: now.draft.trim() === returned.text ? "" : now.draft };
 }
 
-/** What was not sent yet in one conversation, and how to change it. It is lost with the page. */
-export function useUnsent(id: string): [Unsent, (change: Change) => void] {
+/** What was not sent yet in one conversation, and how to change and send it. It is lost with the page. */
+export function useUnsent(id: string, onSend: Send, messages: readonly { id: string }[]) {
   const now = useSyncExternalStore(listen, () => read(id), () => NOTHING);
   const change = useCallback(
     (change: Change) => {
@@ -50,5 +52,35 @@ export function useUnsent(id: string): [Unsent, (change: Change) => void] {
     },
     [id],
   );
-  return [now, change];
+  const { draft, failed, returned } = now;
+
+  useEffect(() => {
+    if (failed.length || returned) change((now) => withoutReceived(now, new Set(messages.map(({ id }) => id))));
+  }, [messages, failed, returned, change]);
+
+  async function send(message: UnsentMessage): Promise<void> {
+    if (await onSend(message.text, message.listId, message.id)) return;
+    // The user may have typed the next one, or gone to another conversation and back.
+    change((now) =>
+      now.draft ? { ...now, failed: [...now.failed, message] } : { ...now, draft: message.text, returned: message },
+    );
+  }
+  const discard = ({ id }: UnsentMessage) =>
+    change((now) => ({
+      failed: now.failed.filter((message) => message.id !== id),
+      ...(now.returned?.id === id ? { draft: now.draft.trim() === now.returned.text ? "" : now.draft } : { draft: now.draft, returned: now.returned }),
+    }));
+  const retry = (message: UnsentMessage) => {
+    discard(message);
+    return send(message);
+  };
+  /** The failed message that is in the message box, until the user changes it. */
+  const inBox = returned && draft.trim() === returned.text ? returned : undefined;
+  /** Sends a text. The same one that failed before keeps its ID, because the agent may have it after all. */
+  const say = (text: string, listId: string | null) => {
+    const before = [...failed, ...(inBox ? [inBox] : [])].find((message) => message.text === text && message.listId === listId);
+    return before ? retry(before) : send({ id: crypto.randomUUID(), text, listId });
+  };
+
+  return { draft, failed, inBox, change, retry, discard, say };
 }

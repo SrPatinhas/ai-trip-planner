@@ -1,0 +1,133 @@
+import { Hand, Mic, MicOff, PhoneOff, Volume2, VolumeX } from "lucide-react";
+import { useRef } from "react";
+import { cn } from "@/lib/utils";
+import { openList, type Searches, type TripState } from "../../agent/state";
+import { DAILY_LIMITS, MAX_CALL_MINUTES } from "../../domain/limits";
+import { quickActions } from "../../lib/quick-actions";
+import type { PlannerTab } from "../../lib/stage";
+import { type Send, useUnsent } from "../../lib/unsent";
+import { NotSent } from "../chat/not-sent";
+import { OptionCards } from "../chat/option-cards";
+import { QuickActions } from "../chat/quick-actions";
+import { Hint } from "../section";
+import { Button } from "../ui/button";
+import { describeCall } from "./call-bar";
+import { useCall } from "./call-provider";
+import { Orb } from "./orb";
+
+interface VoiceModeProps {
+  conversationId: string;
+  trip: TripState;
+  onSend: Send;
+  onChoose: (list: "flights" | "stays", id: string, searchId: string | null) => Promise<string | null>;
+  onSearch: (part: keyof Searches) => Promise<string | null>;
+  onPlanner: (tab: PlannerTab) => void;
+}
+
+/** How many of the last messages are shown. The chat has all of them. Cards need the room on a phone. */
+const LINES = 4;
+const LINES_WITH_CARDS = 1;
+
+/** Talking to the planner. Opening it starts no call, because there are only a few a day. */
+export function VoiceMode({ conversationId, trip, onSend, onChoose, onSearch, onPlanner }: VoiceModeProps) {
+  const call = useCall();
+  const { failed, inBox, retry, discard, say } = useUnsent(conversationId, onSend, trip.messages);
+  // There is no message box here, so a message that went back to it is shown with the others.
+  const notSent = inBox ? [...failed, inBox] : failed;
+  const view = useRef<HTMLDivElement>(null);
+  const list = openList(trip);
+  const lines = trip.messages.slice(-(list ? LINES_WITH_CARDS : LINES));
+
+  return (
+    <section className="flex min-h-0 flex-1 flex-col" aria-label="Voice">
+      <div
+        ref={view}
+        // Gets the focus when a card or an answer that was pressed goes away.
+        tabIndex={-1}
+        role="group"
+        aria-label="Conversation"
+        className="relative flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain py-5 -outline-offset-2"
+      >
+        <div className="mx-auto my-auto flex w-full max-w-2xl flex-col items-center gap-4 px-4 sm:px-6">
+          <Orb state={call.state} level={call.level} small={list !== null} />
+          <p role="status" className="text-lg font-semibold">
+            {trip.demo ? "Calls are off in demo mode" : describeCall(call)}
+          </p>
+          <ol className="grid w-full gap-2 text-center" aria-live="polite" aria-label="Last messages">
+            {lines.map(({ id, role, text }, index) => (
+              <li
+                key={id}
+                className={cn("wrap-anywhere", index === lines.length - 1 ? "text-lg" : "text-sm text-muted-foreground")}
+              >
+                <span className="font-semibold">{role === "user" ? "You: " : "Planner: "}</span>
+                {text}
+              </li>
+            ))}
+          </ol>
+          {call.hearing && <p className="text-center text-muted-foreground italic">{call.hearing}</p>}
+          {notSent.length > 0 && <NotSent messages={notSent} busy={trip.busy} onRetry={retry} onDiscard={discard} next={view} />}
+        </div>
+        {list && (
+          <div className="pt-4">
+            <OptionCards trip={trip} list={list} onChoose={onChoose} onDetails={() => onPlanner(list)} next={view} />
+          </div>
+        )}
+      </div>
+      <div className="mx-auto grid w-full max-w-3xl justify-items-center gap-3 px-4 pt-1 pb-4 sm:px-6">
+        <QuickActions
+          actions={quickActions(trip)}
+          busy={trip.busy}
+          onSay={(text) => say(text, list && trip[list].searchId)}
+          onSearch={onSearch}
+          onPlanner={onPlanner}
+          next={view}
+        />
+        {call.error && (
+          <p className="text-destructive" role="alert">
+            {call.error}
+          </p>
+        )}
+        {trip.demo ? (
+          <Hint>Voice calls need Workers AI. Use the chat to try the demo.</Hint>
+        ) : (
+          <>
+            <Controls />
+            <Hint className="text-center">
+              In English, up to {MAX_CALL_MINUTES} minutes and {DAILY_LIMITS.calls.browser} calls a day. Bookings still need a tap.
+            </Hint>
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function Controls() {
+  const { state, inCall, active, isMuted, hasSound, start, end, toggleMute, toggleSound, interrupt } = useCall();
+  const isSpeaking = state === "speaking";
+  return (
+    <div role="group" aria-label="Call" className="flex flex-wrap items-center justify-center gap-2">
+      {/* One button for both, so that it keeps the focus. */}
+      <Button size="lg" onClick={inCall ? end : start}>
+        {inCall ? <PhoneOff aria-hidden /> : <Mic aria-hidden />}
+        {inCall ? "End call" : "Start a call"}
+      </Button>
+      {active && (
+        <>
+          <Button size="lg" variant="outline" aria-pressed={isMuted} onClick={toggleMute}>
+            {isMuted ? <MicOff aria-hidden /> : <Mic aria-hidden />}
+            {isMuted ? "Unmute" : "Mute"}
+          </Button>
+          <Button size="lg" variant="outline" aria-disabled={!isSpeaking} onClick={() => isSpeaking && interrupt()}>
+            <Hand aria-hidden />
+            Interrupt
+          </Button>
+          <Button size="lg" variant="outline" aria-pressed={!hasSound} onClick={toggleSound}>
+            {hasSound ? <Volume2 aria-hidden /> : <VolumeX aria-hidden />}
+            {hasSound ? "Sound off" : "Sound on"}
+          </Button>
+        </>
+      )}
+    </div>
+  );
+}
