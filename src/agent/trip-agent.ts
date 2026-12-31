@@ -95,6 +95,7 @@ import {
   describeStay,
   describeStayPrice,
   describeSummary,
+  EXPIRED_FLIGHT_PRICE,
   stopsNote,
 } from "./replies";
 import {
@@ -673,6 +674,10 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
 
       const waiting = itemsToBook(this.state);
       if (waiting.length === 0) throw new Error("Everything is booked");
+      const flight = selected(this.state.flights);
+      if (waiting.some(({ kind }) => kind === "flight") && flight && Date.parse(flight.expiresAt) <= Date.now()) {
+        return this.refuse(EXPIRED_FLIGHT_PRICE);
+      }
       const day = this.today();
       if (!(await this.mayUse("bookings"))) return this.refuse(limitMessage("bookings"));
 

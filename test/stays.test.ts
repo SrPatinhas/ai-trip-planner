@@ -124,6 +124,11 @@ describe("LiteApiStays", () => {
       ],
       "Santa Croce, Florence, Italy": [{ placeId: "duomo", displayName: "Piazza del Duomo", formattedAddress: "Florence, Italy" }, { placeId: "croce", displayName: "Santa Croce", formattedAddress: "Florence, Metropolitan City of Florence, Italy" }],
       "near the Duomo, Florence, Italy": [{ placeId: "venice", displayName: "Duomo", formattedAddress: "Venice, Italy" }, { placeId: "duomo", displayName: "Piazza del Duomo", formattedAddress: "Piazza del Duomo, Florence, Italy" }],
+      "City Centre, Cambridge, United Kingdom": [
+        { placeId: "north-cambridge", displayName: "City Centre", formattedAddress: "North Cambridge CB2 1TN, UK" },
+        { placeId: "cambridge-centre", displayName: "City Centre", formattedAddress: "Cambridge CB2 1TN, UK" },
+      ],
+      "City Centre, Cambridge": [{ placeId: "us-fallback", displayName: "City Centre", formattedAddress: "Cambridge, United States" }],
       "Cambridge, United Kingdom": [{ placeId: "cambridge", displayName: "Cambridge", formattedAddress: "UK" }],
     };
     const searched: string[] = [];
@@ -145,10 +150,12 @@ describe("LiteApiStays", () => {
     await find("Florence", "IT", "Santa Croce");
     await find("Florence", "IT", "near the Duomo");
     await find("Cambridge", "GB");
+    await find("Cambridge", "GB", "City Centre");
+    expect(asked).not.toContain("City Centre, Cambridge");
     await find("Rome", "US", "Downtown");
     // A hotel abroad is no mistake here, and its country is passed on for the screen.
     expect(await find("Bratislava", "AT")).toMatchObject([{ country: "SK" }]);
-    expect(searched).toEqual(["siena", "valencia", "croce", "duomo", "cambridge", "right-rome", "bratislava"]);
+    expect(searched).toEqual(["siena", "valencia", "croce", "duomo", "cambridge", "cambridge-centre", "right-rome", "bratislava"]);
     expect(asked.slice(-2)).toEqual(["Bratislava, Austria", "Bratislava"]);
   });
 

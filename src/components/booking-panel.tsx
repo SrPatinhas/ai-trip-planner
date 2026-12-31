@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { itemsToBook, reviewItems } from "../agent/booking-items";
-import { SEARCH_AGAIN } from "../agent/replies";
+import { EXPIRED_FLIGHT_PRICE } from "../agent/replies";
 import { isAllHeld, isComplete, selected, type TripState } from "../agent/state";
 import { type BookingItem, itemKey, itemName, type ItemStatus, TRIP_NOT_SAVED, unconfirmed } from "../domain/booking";
 import { formatMoney } from "../domain/format";
@@ -113,7 +113,7 @@ export function BookingPanel({ trip, saved: tripSaved, online, onStart, onNotBoo
           </span>
         </p>
       )}
-      {expired && <p className="text-destructive">The flight's price has expired. {SEARCH_AGAIN}</p>}
+      {expired && <p className="text-destructive">{EXPIRED_FLIGHT_PRICE}</p>}
       {hasTrip && !done && (
         <TravellersForm
           key={details.travellers}

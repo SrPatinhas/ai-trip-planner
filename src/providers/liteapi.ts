@@ -210,7 +210,7 @@ export class LiteApiStays implements StayProvider {
       if (stayArea === ANYWHERE) {
         place = local.find(({ displayName }) => plain(displayName ?? "") === city);
       } else {
-        const inCity = local.filter(({ formattedAddress }) => addressHasCity(formattedAddress ?? "", city));
+        const inCity = local.filter(({ formattedAddress }) => addressHasCity(formattedAddress ?? "", city, near));
         place = inCity.find(({ displayName }) => plain(displayName ?? "") === plain(stayArea)) ?? inCity[0];
       }
       place ??= (await ask(name))[0];
@@ -270,9 +270,19 @@ function readBookingError(error: unknown): BookResult {
 
 const plain = (text: string): string => text.normalize("NFD").replace(/\p{M}/gu, "").trim().toLowerCase();
 
-/** Match a city component, allowing for a numeric postal code before or after it. */
-const addressHasCity = (address: string, city: string): boolean =>
-  address.split(",").some((part) => plain(part).replace(/^\d[\d-]*\s+|\s+\d[\d-]*$/g, "") === city);
+/** Match a whole city component, optionally preceded or followed by a postal code. */
+function addressHasCity(address: string, city: string, country: string): boolean {
+  // Keep alphanumeric rules specific to the country so other place names aren't stripped.
+  const postal = country === "GB"
+    ? /^(?:\d[\d-]*|(?:[a-z]{1,2}\d[a-z\d]?|gir)\s*\d[a-z]{2})$/
+    : /^\d[\d-]*$/;
+  return address.split(",").some((part) => {
+    const component = plain(part);
+    return component === city ||
+      (component.startsWith(`${city} `) && postal.test(component.slice(city.length).trim())) ||
+      (component.endsWith(` ${city}`) && postal.test(component.slice(0, -city.length).trim()));
+  });
+}
 
 /** Two adults to a room, so five travellers get three rooms. */
 function rooms(travellers: number): { adults: number }[] {
