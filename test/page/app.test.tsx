@@ -93,6 +93,8 @@ describe("with another tab", () => {
       },
       close: () => {},
     }));
+    // Wait for local cleanup too: the server mock records deletion before IndexedDB finishes.
+    localStorage.setItem("trip-planner:name", "Test");
     await deleteAll();
     await userEvent.click(await screen.findByRole("button", { name: "Delete everything" }));
     expect(await screen.findByText(/Another tab started a trip/)).toBeTruthy();
@@ -100,6 +102,7 @@ describe("with another tab", () => {
     expect((await browser.openBrowser()).conversations.map(({ id }) => id)).toEqual([second]);
     await userEvent.click(screen.getByRole("button", { name: "Delete everything" }));
     await waitFor(() => expect(removed).toEqual([first, second]));
+    await waitFor(() => expect(localStorage.getItem("trip-planner:name")).toBeNull());
   });
 });
 
@@ -107,8 +110,10 @@ it("finishes when an earlier deletion ended after the page gave up on it", async
   render(<App />);
   const first = await openId();
   await act(() => use(first, "trip-that-is-gone"));
+  localStorage.setItem("trip-planner:name", "Test");
   await deleteAll();
   await userEvent.click(await screen.findByRole("button", { name: "Delete everything" }));
+  await waitFor(() => expect(localStorage.getItem("trip-planner:name")).toBeNull());
   await waitFor(async () => expect((await browser.openBrowser()).conversations.map(({ id }) => id)).not.toContain(first));
   expect(screen.queryByText(/Another tab started a trip/)).toBeNull();
   expect(removed).toEqual([first]);
