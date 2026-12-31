@@ -55,6 +55,26 @@ describe("the sidebar", () => {
     await userEvent.click(screen.getByRole("button", { name: "Open the conversations" }));
     expect(await screen.findByRole("navigation", { name: "Conversations" })).toBeTruthy();
   });
+
+  it("moves focus to the conversations button when the sidebar disappears", async () => {
+    setWidth(820);
+    render(shell());
+    screen.getByRole("button", { name: "Expand the sidebar" }).focus();
+    act(() => setWidth(390));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Open the conversations" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await userEvent.keyboard("{Enter}");
+    expect(await screen.findByRole("navigation", { name: "Conversations" })).toBeTruthy();
+  });
+
+  it("keeps focus outside the sidebar when the sidebar disappears", () => {
+    setWidth(820);
+    render(shell());
+    const tripButton = screen.getByRole("button", { name: "Show the trip planner" });
+    tripButton.focus();
+    act(() => setWidth(390));
+    expect(document.activeElement).toBe(tripButton);
+  });
 });
 
 describe("the trip planner", () => {

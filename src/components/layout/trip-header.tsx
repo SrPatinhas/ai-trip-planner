@@ -9,6 +9,7 @@ interface TripHeaderProps {
   trip: Pick<TripState, "details" | "demo">;
   /** Opens the conversations on a small screen. Left out when the sidebar is always there. */
   onMenu?: () => void;
+  menuButtonRef?: Ref<HTMLButtonElement>;
   planner: { open: boolean; toggle: () => void; buttonRef: Ref<HTMLButtonElement> };
 }
 
@@ -17,13 +18,13 @@ export const tripTitle = ({ destination }: TripState["details"]): string => dest
 export const tripDates = ({ departOn, returnOn }: TripState["details"]): string | null =>
   departOn && returnOn ? formatDateRange(departOn, returnOn) : null;
 
-export function TripHeader({ trip, onMenu, planner }: TripHeaderProps) {
+export function TripHeader({ trip, onMenu, menuButtonRef, planner }: TripHeaderProps) {
   const { details, demo } = trip;
   const dates = tripDates(details);
   return (
     <header className="flex flex-wrap items-center gap-2 border-b px-4 py-3 sm:px-6">
       {onMenu && (
-        <Button variant="ghost" size="icon" aria-label="Open the conversations" onClick={onMenu}>
+        <Button ref={menuButtonRef} variant="ghost" size="icon" aria-label="Open the conversations" onClick={onMenu}>
           <Menu />
         </Button>
       )}

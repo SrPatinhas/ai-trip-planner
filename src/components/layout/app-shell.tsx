@@ -32,6 +32,23 @@ export function AppShell({ trip, stage, notices, chat, planner, onNextStep }: Ap
   const [pinned, setPinned] = usePreference("planner", true);
   const [drawer, setDrawer] = useState(false);
   const [sheet, setSheet] = useState(false);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const sidebarHadFocus = useRef(false);
+  const holdSidebar = useCallback((node: HTMLElement | null) => {
+    sidebarHadFocus.current = false;
+    if (node) {
+      // Check before the sidebar is removed and the browser drops focus.
+      return () => {
+        sidebarHadFocus.current = node.contains(document.activeElement);
+      };
+    }
+  }, []);
+  useLayoutEffect(() => {
+    if (!hasSidebar && !drawer && !sheet && sidebarHadFocus.current && document.activeElement === document.body) {
+      menuButton.current?.focus();
+    }
+    sidebarHadFocus.current = false;
+  }, [hasSidebar, drawer, sheet]);
   const panel = useRef<HTMLElement>(null);
   const plannerToggle = useRef<HTMLButtonElement>(null);
   const desktopHadFocus = useRef(false);
@@ -74,7 +91,7 @@ export function AppShell({ trip, stage, notices, chat, planner, onNextStep }: Ap
   return (
     <div className="flex h-dvh overflow-hidden">
       {hasSidebar ? (
-        <aside className={`relative shrink-0 overflow-y-auto border-r bg-secondary ${expanded ? "w-72" : "w-16"}`}>
+        <aside ref={holdSidebar} className={`relative shrink-0 overflow-y-auto border-r bg-secondary ${expanded ? "w-72" : "w-16"}`}>
           <Sidebar expanded={expanded} onToggle={() => setExpanded(!expanded)} trip={conversation} />
         </aside>
       ) : (
@@ -90,6 +107,7 @@ export function AppShell({ trip, stage, notices, chat, planner, onNextStep }: Ap
         <TripHeader
           trip={trip}
           onMenu={hasSidebar ? undefined : () => setDrawer(true)}
+          menuButtonRef={menuButton}
           planner={{ open: shown, toggle: () => (hasPlanner ? setPinned(!pinned) : setSheet(!sheet)), buttonRef: plannerToggle }}
         />
         {notices}
