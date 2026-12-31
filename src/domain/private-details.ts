@@ -3,7 +3,8 @@ const MONTH =
 const DAY = "\\d{1,2}(?:st|nd|rd|th)?";
 /** A date with a four-digit year, in digits or with the month in words. */
 const FULL_DATE = `(?:\\d{4}[-/.]\\d{1,2}[-/.]\\d{1,2}|\\d{1,2}[-/.]\\d{1,2}[-/.]\\d{4}|${DAY}(?: of)? ${MONTH},? \\d{4}|${MONTH} ${DAY},? \\d{4})`;
-const SHORT_DATE = `(?:\\d{1,2}[-/.]\\d{1,2}(?:[-/.]\\d{2})?|${DAY}(?: of)? ${MONTH}|${MONTH} ${DAY}|\\d{4})`;
+/** What counts as a date only where a birth date is expected, such as a year alone or "19850503". */
+const SHORT_DATE = `(?:\\d{1,2}[-/.]\\d{1,2}(?:[-/.]\\d{2})?|${DAY}(?: of)? ${MONTH}|${MONTH} ${DAY}|(?:19|20)\\d{2}|\\d{8}|\\d{6})`;
 
 /** The same with a two-digit year. */
 const TWO_DIGIT_YEAR = "\\d{1,2}[-/.]\\d{1,2}[-/.]\\d{2}(?!\\d)";
@@ -13,7 +14,7 @@ const DOCUMENT =
   /\b(?:passport|id card|identity card|driving licen[cs]e)(?:\s+(?:number|no\.?|is|number is))?[\s:#]*(?=[a-z]*\d)[a-z0-9]{5,}/gi;
 /** The date is never a part of a longer number, or the rest of a phone number would stay. */
 const BIRTH_DATE = new RegExp(
-  `(?:\\b(?:born|date[ -]of[ -]birth|birth[ -]?date|birthday(?: is|:|'s))|\\bd\\.? ?o\\.? ?b\\.?)(?!\\p{L})[^.;!?]{0,30}?(?<!\\d)(?:${FULL_DATE}|${SHORT_DATE})(?!\\d)`,
+  `(?:\\b(?:born|date[ -]of[ -]birth|birth[ -]?date|birthday(?: is|:|'s))|\\bd\\.? ?o\\.? ?b\\.?)(?!\\p{L})[^.;!?]{0,30}?(?<!\\d)(?:${FULL_DATE}|${SHORT_DATE})(?![-/.]?\\d)`,
   "giu",
 );
 const DATE_WITH_YEAR = new RegExp(`\\b(?:${FULL_DATE}|${TWO_DIGIT_YEAR})\\b`, "gi");
@@ -74,8 +75,8 @@ export function removePrivateDetails(
   const clean = text
     .replace(EMAIL, REMOVED)
     .replace(DOCUMENT, REMOVED)
-    .replace(BIRTH_DATE, REMOVED)
     .replace(DIGIT_GROUPS, (groups) => (isPhoneWithDate(groups) ? REMOVED : groups))
+    .replace(BIRTH_DATE, REMOVED)
     .replace(DATE_WITH_YEAR, (date) => {
       if (!isTripDate(date)) return REMOVED;
       return `${marker}${dates.push(date) - 1}\u0000`;

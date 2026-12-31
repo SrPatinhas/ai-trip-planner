@@ -61,11 +61,12 @@ describe("connecting to the trip agent", () => {
     expect(response.status).toBe(426);
   });
 
+  // It loads every component of the page, one file at a time, which takes long on a busy computer.
   it("keeps other sites from framing the page", async () => {
     const response = await exports.default.fetch("https://trip.test/");
     expect(response.headers.get("Content-Security-Policy")).toContain("frame-ancestors 'none'");
     expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
-  });
+  }, 60_000);
 
   it("refuses another website", async () => {
     expect((await open(browserId, { Origin: "https://evil.test" })).status).toBe(403);

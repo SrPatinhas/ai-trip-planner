@@ -7,7 +7,7 @@ export interface UnsentMessage {
   listId: string | null;
 }
 
-interface Unsent {
+export interface Unsent {
   draft: string;
   /** Messages that failed while the user was already typing the next one. */
   failed: UnsentMessage[];
@@ -27,6 +27,18 @@ const listen = (listener: () => void) => {
   listeners.add(listener);
   return () => void listeners.delete(listener);
 };
+
+/**
+ * Takes out what the agent has after all. A request can fail after the agent
+ * stored its message, for example when the user opens another conversation.
+ */
+export function withoutReceived(now: Unsent, received: ReadonlySet<string>): Unsent {
+  const failed = now.failed.filter(({ id }) => !received.has(id));
+  const { returned } = now;
+  if (!returned || !received.has(returned.id)) return failed.length < now.failed.length ? { ...now, failed } : now;
+  // A text that the user has changed since is a new message.
+  return { failed, draft: now.draft === returned.text ? "" : now.draft };
+}
 
 /** What was not sent yet in one conversation, and how to change it. It is lost with the page. */
 export function useUnsent(id: string): [Unsent, (change: Change) => void] {

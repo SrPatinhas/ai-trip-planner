@@ -49,6 +49,12 @@ describe("removePrivateDetails", () => {
     ["I was born in Lisbon\n+351912345678", "I was born in Lisbon\n[removed]"],
     ["born in Lisbon\n912345678", "born in Lisbon\n[removed]"],
     ["born in Lisbon 912345678", "born in Lisbon [removed]"],
+    ["born in London +44 7911 123456", "[removed]"],
+    ["born in Lisbon +351 12-05-85 123", "born in Lisbon [removed]"],
+    ["dob 19850503, to Rome", "[removed], to Rome"],
+    ["date of birth 030585", "[removed]"],
+    ["born 1985, 2 people", "[removed], 2 people"],
+    ["born 1985-05-03 912345678", "[removed] [removed]"],
     ["passport number\nCA123456", "[removed]"],
   ])("cleans %s", (text, expected) => expect(clean(text)).toBe(expected));
 

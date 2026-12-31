@@ -107,6 +107,31 @@ describe("several conversations in one browser", () => {
     await linked!.stopWatch();
   });
 
+  it("give a unit back to the browser when the move to it stopped halfway", async () => {
+    const owner = crypto.randomUUID();
+    const request = { target: 100, every: "day", time: "08:00" } as const;
+    const [late, linked] = await Promise.all([agentFor(), agentFor()]);
+    for (const agent of [late, linked]) await agent.updateDetails(trip);
+    await late.setTimeZone("UTC", true);
+    await late.startWatch(request);
+    await linked.setTimeZone("UTC", true, owner);
+    await linked.startWatch(request);
+    await late.sendMessage("to Rome");
+    const release = vi.spyOn(UsageLimits.prototype, "releaseWatch").mockImplementationOnce(() => {
+      throw new Error("no connection");
+    });
+    await runInDurableObject(late, async (instance: TripAgent) => {
+      await expect(instance.setTimeZone("UTC", true, owner)).rejects.toThrow("no connection");
+      release.mockRestore();
+      // The counts have moved, so this is where the next one belongs and where it is given back.
+      expect(Reflect.get(instance, "owner")).toBe(owner);
+    });
+    expect(await counted(owner)).toEqual([{ what: "messages", count: 1 }]);
+    await late.setTimeZone("UTC", true, owner);
+    expect(await watches(owner)).toHaveLength(1);
+    await linked.stopWatch();
+  });
+
   it("keep the count of a trip that names itself as its owner", async () => {
     const name = crypto.randomUUID();
     const agent = await agentFor(name);

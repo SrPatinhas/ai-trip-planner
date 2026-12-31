@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useRef } from "react";
 import { openList, type Searches, type TripState } from "../agent/state";
 import { quickActions } from "../lib/quick-actions";
 import type { PlannerTab } from "../lib/stage";
-import { type UnsentMessage, useUnsent } from "../lib/unsent";
+import { type UnsentMessage, useUnsent, withoutReceived } from "../lib/unsent";
 import { Composer } from "./chat/composer";
 import { Message, Working } from "./chat/message";
 import { OptionCards } from "./chat/option-cards";
@@ -34,6 +34,10 @@ export function Chat({ conversationId, trip, onSend, onChoose, onSearch, onPlann
   useEffect(() => {
     if (lastId || failed.length) scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
   }, [lastId, failed.length, listId]);
+
+  useEffect(() => {
+    if (failed.length || returned) changeUnsent((now) => withoutReceived(now, new Set(messages.map(({ id }) => id))));
+  }, [messages, failed, returned, changeUnsent]);
 
   async function submit() {
     const text = draft.trim();

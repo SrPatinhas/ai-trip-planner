@@ -2,8 +2,9 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { initialTripState, type TripState } from "../../src/agent/state";
+import { type ChatMessage, initialTripState, type TripState } from "../../src/agent/state";
 import { Chat } from "../../src/components/chat";
+import { withoutReceived } from "../../src/lib/unsent";
 
 const empty: TripState = { ...initialTripState, messages: [] };
 const idle = { trip: empty, onChoose: async () => null, onSearch: async () => null, onPlanner: () => {} };
@@ -128,4 +129,28 @@ it("sends a quick answer without touching what is being typed", async () => {
   await userEvent.click(screen.getByRole("button", { name: "No transport" }));
   expect(onSend.mock.calls[0]![0]).toBe("No, I don't need transport to the airport.");
   expect(box().value).toBe("half a thought");
+});
+
+it("takes a message back out of the box when the agent has it after all, but not what was typed since", async () => {
+  const { sent, open } = waitingChat("received");
+  const { rerender } = open();
+  const show = (messages: ChatMessage[]) =>
+    rerender(<Chat conversationId="received" {...idle} trip={{ ...empty, messages }} onSend={async () => true} />);
+  await userEvent.type(box(), "to Rome{Enter}");
+  await act(async () => sent[0]!.answer(false));
+  expect(box().value).toBe("to Rome");
+  const received: ChatMessage[] = [{ id: sent[0]!.id, role: "user", text: "to Rome" }];
+  show(received);
+  expect(box().value).toBe("");
+  await userEvent.type(box(), "in May");
+  show([...received]);
+  expect(box().value).toBe("in May");
+});
+
+it("takes away the card of a failed message that the agent has after all", () => {
+  const failed = [{ id: "a", text: "to Rome", listId: null }, { id: "b", text: "in May", listId: null }];
+  const returned = { id: "c", text: "for two", listId: null };
+  expect(withoutReceived({ draft: "for three", failed, returned }, new Set(["a", "c"]))).toEqual({ draft: "for three", failed: [failed[1]] });
+  const same = { draft: "", failed };
+  expect(withoutReceived(same, new Set())).toBe(same);
 });

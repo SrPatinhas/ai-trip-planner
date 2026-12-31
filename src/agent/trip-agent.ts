@@ -196,6 +196,8 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
    * Until the browser says who it is, the trip counts for itself.
    */
   private savedOwner: string | null = null;
+  /** "counted" once the daily counts are under the owner's name, and "saved" once nothing of the move is left to do. */
+  private ownerMove: "none" | "counted" | "saved" = "none";
 
   private readonly assistant: Assistant = chooseAssistant(this.env);
   /** Stops searches that are still running when the trip is cleared. */
@@ -249,6 +251,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
    */
   override async onStart(): Promise<void> {
     this.savedOwner = (await this.ctx.storage.get<string>(OWNER_KEY)) ?? null;
+    if (this.savedOwner) this.ownerMove = "saved";
     const saved: TripState = { ...this.initialState, ...this.state };
     const resume = <Option>(choice: Choice<Option>) =>
       choice.status === "searching" ? noChoice : choice;
@@ -743,19 +746,24 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
 
   /** The first browser that says so keeps the trip, so that nobody can move to new limits halfway. */
   private async setOwner(owner: string): Promise<void> {
-    if (this.state.cleared || this.savedOwner || owner === this.name) return;
+    if (this.state.cleared || this.ownerMove === "saved" || owner === this.name) return;
+    if (this.savedOwner && this.savedOwner !== owner) return;
     this.savedOwner = owner;
     try {
-      if (!(await this.usage.adopt(this.name, owner))) {
+      const isAlone = await this.usage.adopt(this.name, owner);
+      // From here on, a unit that is given back has to come off the owner's count.
+      this.ownerMove = "counted";
+      if (!isAlone) {
         // Another trip of this browser got the one watch before this trip was known to be of the same browser.
         if (await this.dropWatch()) this.say("assistant", WATCH_ENDED_ELSEWHERE);
         if (!(await this.usage.adopt(this.name, owner))) throw new Error("This trip still has a second price watch");
       }
       // A cleared trip stores nothing new.
       if (!this.state.cleared) await this.ctx.storage.put(OWNER_KEY, owner);
+      this.ownerMove = "saved";
     } catch (error) {
       // The next connection tries again.
-      this.savedOwner = null;
+      if (this.ownerMove === "none") this.savedOwner = null;
       throw error;
     }
   }
