@@ -1,13 +1,16 @@
 import { CalendarDays, Menu, PanelRightClose, PanelRightOpen, Users } from "lucide-react";
 import { type ReactNode, type Ref, useEffect, useRef } from "react";
-import type { TripState } from "../../agent/state";
+import { placeOf, type TripState } from "../../agent/state";
 import { plural } from "../../domain/format";
+import { Flag } from "../flag";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { tripDates, tripTitle } from "./sidebar";
 
 interface TripHeaderProps {
-  trip: Pick<TripState, "details" | "demo">;
+  trip: Pick<TripState, "details" | "demo" | "place" | "option" | "alternatives">;
+  /** Opens the date options in the planner. */
+  onDates?: () => void;
   /** Opens the conversations on a small screen. Left out when the sidebar is always there. */
   onMenu?: () => void;
   menuButtonRef?: Ref<HTMLButtonElement>;
@@ -18,12 +21,12 @@ interface TripHeaderProps {
   focus: boolean;
 }
 
-export function TripHeader({ trip, onMenu, menuButtonRef, modes, planner, focus }: TripHeaderProps) {
+export function TripHeader({ trip, onMenu, menuButtonRef, modes, planner, onDates, focus }: TripHeaderProps) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (focus) heading.current?.focus();
   }, [focus]);
-  const { details, demo } = trip;
+  const { details, demo, option, alternatives } = trip;
   const dates = tripDates(details);
   return (
     <header className="flex flex-wrap items-center gap-2 border-b px-4 py-3 sm:px-6">
@@ -32,6 +35,7 @@ export function TripHeader({ trip, onMenu, menuButtonRef, modes, planner, focus 
           <Menu />
         </Button>
       )}
+      <Flag country={placeOf(trip)?.country} className="w-8" />
       <h1 ref={heading} tabIndex={-1} className="outline-none min-w-0 flex-1 truncate text-xl leading-9 font-semibold sm:text-2xl sm:leading-9">{tripTitle(details)}</h1>
       {modes}
       {planner && (
@@ -48,6 +52,14 @@ export function TripHeader({ trip, onMenu, menuButtonRef, modes, planner, focus 
       )}
       <ul className="flex basis-full flex-wrap gap-2 text-sm">
         <Fact icon={<CalendarDays aria-hidden />}>{dates ?? "No dates yet"}</Fact>
+        {alternatives.length > 0 && (
+          <li>
+            <Button variant="outline" size="sm" className="h-7 px-2.5 text-sm" onClick={onDates}>
+              Option {option.letter} of {alternatives.length + 1}
+              <span className="sr-only">: compare the dates</span>
+            </Button>
+          </li>
+        )}
         {details.travellers && <Fact icon={<Users aria-hidden />}>{plural(details.travellers, "traveller")}</Fact>}
         <li>
           <Badge variant="warning" className="h-7 rounded-lg px-2.5">

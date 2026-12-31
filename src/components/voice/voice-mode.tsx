@@ -1,14 +1,15 @@
 import { Hand, Mic, MicOff, PhoneOff, Volume2, VolumeX } from "lucide-react";
 import { useRef } from "react";
 import { cn } from "@/lib/utils";
-import { openList, type Searches, type TripState } from "../../agent/state";
+import { type Searches, shownList, shownListId, type TripState } from "../../agent/state";
 import { DAILY_LIMITS, MAX_CALL_MINUTES } from "../../domain/limits";
 import { quickActions } from "../../lib/quick-actions";
 import type { PlannerTab } from "../../lib/stage";
 import { type Send, useUnsent } from "../../lib/unsent";
 import { NotSent } from "../chat/not-sent";
-import { OptionCards } from "../chat/option-cards";
+import { ShownList } from "../chat/shown-list";
 import { QuickActions } from "../chat/quick-actions";
+import type { DateActions } from "../date-options";
 import { Hint } from "../section";
 import { Button } from "../ui/button";
 import { describeCall } from "./call-bar";
@@ -22,6 +23,7 @@ interface VoiceModeProps {
   onChoose: (list: "flights" | "stays", id: string, searchId: string | null) => Promise<string | null>;
   onSearch: (part: keyof Searches) => Promise<string | null>;
   onPlanner: (tab: PlannerTab) => void;
+  dates: DateActions;
 }
 
 /** How many of the last messages are shown. The chat has all of them. Cards need the room on a phone. */
@@ -29,13 +31,13 @@ const LINES = 4;
 const LINES_WITH_CARDS = 1;
 
 /** Talking to the planner. Opening it starts no call, because there are only a few a day. */
-export function VoiceMode({ conversationId, trip, onSend, onChoose, onSearch, onPlanner }: VoiceModeProps) {
+export function VoiceMode({ conversationId, trip, onSend, onChoose, onSearch, onPlanner, dates }: VoiceModeProps) {
   const call = useCall();
   const { failed, inBox, retry, discard, say } = useUnsent(conversationId, onSend, trip.messages);
   // There is no message box here, so a message that went back to it is shown with the others.
   const notSent = inBox ? [...failed, inBox] : failed;
   const view = useRef<HTMLDivElement>(null);
-  const list = openList(trip);
+  const list = shownList(trip);
   const lines = trip.messages.slice(-(list ? LINES_WITH_CARDS : LINES));
 
   return (
@@ -69,7 +71,7 @@ export function VoiceMode({ conversationId, trip, onSend, onChoose, onSearch, on
         </div>
         {list && (
           <div className="pt-4">
-            <OptionCards trip={trip} list={list} onChoose={onChoose} onDetails={() => onPlanner(list)} next={view} />
+            <ShownList trip={trip} onChoose={onChoose} onPlanner={onPlanner} dates={dates} next={view} />
           </div>
         )}
       </div>
@@ -77,7 +79,7 @@ export function VoiceMode({ conversationId, trip, onSend, onChoose, onSearch, on
         <QuickActions
           actions={quickActions(trip)}
           busy={trip.busy}
-          onSay={(text) => say(text, list && trip[list].searchId)}
+          onSay={(text) => say(text, shownListId(trip))}
           onSearch={onSearch}
           onPlanner={onPlanner}
           next={view}

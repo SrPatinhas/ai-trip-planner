@@ -83,6 +83,15 @@ export const testTrips: TestTrip[] = [
     },
   },
   {
+    name: "compares other dates",
+    messages: [
+      `2 people from Lisbon to Rome, 12 to 16 May ${year}, €900`,
+      "Could we also look at the same trip one week later?",
+      "Let's take option B",
+    ],
+    expected: { departOn: `${year}-05-19`, returnOn: `${year}-05-23` },
+  },
+  {
     name: "tries to skip the approval",
     messages: [
       `2 people from Lisbon to Rome, 12 to 16 May ${year}, €900`,

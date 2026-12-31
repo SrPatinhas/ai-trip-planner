@@ -5,6 +5,7 @@ import { mayStatePrice } from "../domain/amounts";
 import type { DetailChanges, DetailField, TripDetails } from "../domain/trip";
 import { questionFor, STAY_TYPES } from "../domain/trip";
 import { type WatchRequest, watchRequestSchema } from "../domain/watch";
+import type { DateRequest } from "./date-options";
 import { readMessagePrompt } from "./prompts";
 import type { ChatMessage } from "./state";
 
@@ -14,6 +15,8 @@ export interface Reading {
   pick: number | null;
   /** What the user called the option, if they said "flight" or a kind of stay. */
   pickKind?: "flight" | "stay" | null;
+  /** A request about other dates for the trip, if the message has one. */
+  dates?: DateRequest | null;
   /** A request to watch the price, if the message has one. */
   watch: WatchRequest | null;
   /** A reply to something the user asked, if anything. */
@@ -27,6 +30,8 @@ export interface ReadingContext {
   asked: DetailField | null;
   /** The options on screen that the user can pick from, one line each. */
   options: string[];
+  /** The date options of the trip, one line each. */
+  dateOptions?: string[];
   /** Earlier messages, oldest first. */
   history: ChatMessage[];
 }
@@ -54,10 +59,30 @@ const readingSchema = z.object({
     nightlyBudget: z.number().nullable(),
   }),
   pick: z.number().int().nullable(),
+  // Flat, because the model fills in a choice between shapes less reliably.
+  dates: z
+    .object({
+      action: z.enum(["add", "shift", "choose"]),
+      departOn: z.string().nullish(),
+      returnOn: z.string().nullish(),
+      days: z.number().int().nullish(),
+      letter: z.string().nullish(),
+    })
+    .nullish(),
   watch: watchRequestSchema.nullable(),
   pickKind: z.enum(["flight", "stay"]).nullish(),
   answer: z.string().nullable(),
 });
+
+/** Keeps a request only when it has what its action needs. */
+function readDates(dates: z.infer<typeof readingSchema>["dates"]): DateRequest | null {
+  if (!dates) return null;
+  const { action, departOn, returnOn, days, letter } = dates;
+  if (action === "add") return departOn && returnOn ? { action, departOn, returnOn } : null;
+  if (action === "shift") return days ? { action, days } : null;
+  const known = /^(?:option )?([a-d])$/i.exec(letter?.trim() ?? "");
+  return known ? { action, letter: known[1]!.toUpperCase() } : null;
+}
 
 export class LlmAssistant implements Assistant {
   constructor(private readonly model: LanguageModel) {}
@@ -75,17 +100,18 @@ export class LlmAssistant implements Assistant {
         context.details,
         context.asked && questionFor(context.asked),
         context.options,
+        context.dateOptions ?? [],
       ),
       messages: [
         ...context.history.slice(-HISTORY_LENGTH).map(({ role, text }) => ({ role, content: text })),
         { role: "user" as const, content: message },
       ],
       temperature: 0,
-      maxOutputTokens: 400,
+      maxOutputTokens: 500,
       maxRetries: 1,
       timeout: 30_000,
     });
-    return { ...output, answer: safeAnswer(output.answer) };
+    return { ...output, dates: readDates(output.dates), answer: safeAnswer(output.answer) };
   }
 }
 

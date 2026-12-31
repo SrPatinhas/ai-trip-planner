@@ -26,6 +26,15 @@ export const forSpeech = (text: string): string =>
     return cents && cents !== "00" ? `${whole} and ${Number(cents)} ${Number(cents) === 1 ? "cent" : "cents"}` : whole;
   });
 
+/** The English name of a country code, or the code itself when it is not known. */
+export function countryName(country: string): string {
+  try {
+    return new Intl.DisplayNames(["en"], { type: "region" }).of(country) ?? country;
+  } catch {
+    return country;
+  }
+}
+
 const parts = (isoDate: string) => {
   const [year, month, date] = isoDate.split("-");
   const name = new Intl.DateTimeFormat("en-GB", { month: "short", timeZone: "UTC" }).format(new Date(`${isoDate}T00:00:00Z`));

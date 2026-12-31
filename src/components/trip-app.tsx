@@ -1,7 +1,7 @@
 import { useAgent } from "agents/react";
 import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
-import { selected, TRIP_DELETED, type TripState } from "../agent/state";
+import { initialTripState, placeOf, selected, TRIP_DELETED, type TripState } from "../agent/state";
 import type { SavedDetails, TripAgent } from "../agent/trip-agent";
 import { APPROVAL_ENDED, CLEAR_PROBLEMS, TRIP_NOT_SAVED, unresolved } from "../domain/booking";
 import { PARTY_PROBLEMS } from "../domain/travellers";
@@ -11,6 +11,7 @@ import { subscribeToPush, unsubscribeFromPush } from "../lib/notifications";
 import { type PlannerTab, stageOf } from "../lib/stage";
 import { BookingPanel } from "./booking-panel";
 import { Chat } from "./chat";
+import { type DateActions, DateOptions } from "./date-options";
 import { DeleteTrip } from "./delete-trip";
 import { DeletedTrip } from "./deleted-trip";
 import { DetailsForm } from "./details-form";
@@ -22,6 +23,7 @@ import { PriceWatchCard } from "./price-watch";
 import { Hint } from "./section";
 import { StayOptions } from "./stay-options";
 import { Summary } from "./summary";
+import { TripOverview } from "./trip-overview";
 import { TransportLinks } from "./transport-links";
 import { Button } from "./ui/button";
 import { CallBar } from "./voice/call-bar";
@@ -107,14 +109,15 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
   }, [agent, online, saved, openTrip]);
 
   const destination = trip?.details.destination ?? null;
+  const country = (trip && placeOf(trip)?.country) ?? null;
   const departOn = trip?.details.departOn ?? null;
   const returnOn = trip?.details.returnOn ?? null;
   const lastMessageId = trip?.messages.at(-1)?.id ?? null;
   const used = destination !== null || (trip?.messages.length ?? 0) > 1;
   useEffect(() => {
-    if (openTrip && saved) onDescribe({ destination, departOn, returnOn, lastMessageId }, used);
+    if (openTrip && saved) onDescribe({ destination, country, departOn, returnOn, lastMessageId }, used);
     // Only what the list shows counts, not a new function from the parent.
-  }, [openTrip, saved, destination, departOn, returnOn, lastMessageId, used]);
+  }, [openTrip, saved, destination, country, departOn, returnOn, lastMessageId, used]);
 
   /** Tells the agent the time zone, and whether this browser can open this trip again. */
   async function reportBrowser(tripId: string) {
@@ -205,10 +208,14 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
   }
 
   if (!trip) {
-    const { destination = null, departOn = null, returnOn = null } = summary ?? {};
+    const { destination = null, country = null, departOn = null, returnOn = null } = summary ?? {};
     return (
       <AppShell
-        trip={{ details: { ...emptyDetails, destination, departOn, returnOn }, demo: false }}
+        trip={{
+          ...initialTripState,
+          details: { ...emptyDetails, destination, departOn, returnOn },
+          place: destination ? { name: destination, country, photo: null } : null,
+        }}
         sidebar={sidebar}
         moved={moved}
         onTab={() => {}}
@@ -245,6 +252,12 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
   }
 
   const stage = stageOf(trip);
+  const dates: DateActions = {
+    onAdd: (request) => attempt(() => agent.stub.addDates(request)),
+    onChoose: (option) => attempt(() => agent.stub.chooseDates(option)),
+    onPrice: (option) => attempt(() => agent.stub.priceDates(option)),
+    onRemove: (option) => attempt(() => agent.stub.removeDates(option)),
+  };
   return (
     <CallProvider conversationId={id}>
       <AppShell
@@ -280,6 +293,7 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
               attempt(() => (list === "flights" ? agent.stub.selectFlight(option, searchId) : agent.stub.selectStay(option, searchId))),
             onSearch: (part: "flights" | "transport" | "stays") => attempt(() => agent.stub.searchAgain(part)),
             onPlanner: openPlanner,
+            dates,
           };
           return mode === "voice" ? (
             <VoiceMode {...talk} />
@@ -305,7 +319,9 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
                   onCancel={(id) => attempt(() => agent.stub.cancelItem(id))}
                   onNotBooked={(id) => attempt(() => agent.stub.confirmNotBooked(id))}
                 />
+                <TripOverview trip={trip} />
                 <Summary trip={trip} />
+                <DateOptions trip={trip} {...dates} />
                 <DetailsForm
                   details={trip.details}
                   disabled={trip.busy}

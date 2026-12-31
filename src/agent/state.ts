@@ -1,5 +1,7 @@
 import { type Booking, isHeld } from "../domain/booking";
 import type { FlightOffer } from "../domain/flights";
+import { cheapest } from "../domain/money";
+import type { Place } from "../domain/place";
 import type { StayOffer } from "../domain/stays";
 import type { TransportLink } from "../domain/transport";
 import type { PriceWatch } from "../domain/watch";
@@ -26,6 +28,18 @@ export interface Choice<Option> {
 
 export const noChoice = { status: "idle", options: [], selectedId: null, searchId: null, inputs: null, problem: null } satisfies Choice<never>;
 
+/** One set of dates for the trip, with what was found for them. Everything else about the trip is shared. */
+export interface DateOption {
+  id: string;
+  /** What the user calls it: A, B, C or D. It stays the same while the option is there. */
+  letter: string;
+  departOn: string | null;
+  returnOn: string | null;
+  flights: Choice<FlightOffer>;
+  transport: Choice<TransportLink>;
+  stays: Choice<StayOffer>;
+}
+
 /** Everything the browser sees. It is sent to the page, so it must never hold personal data. */
 export interface TripState {
   version: 1;
@@ -38,6 +52,14 @@ export interface TripState {
   /** True once the user has cleared the trip. Nothing can change it after that. */
   cleared: boolean;
   messages: ChatMessage[];
+  /** What is known about the destination. It can be about an earlier one while the lookup runs, so use `placeOf`. */
+  place: Place | null;
+  /** The date option that the trip uses now. Its dates and searches are the ones below. */
+  option: Pick<DateOption, "id" | "letter">;
+  /** The other date options. Choosing one swaps it with the trip's own. */
+  alternatives: DateOption[];
+  /** True while the chat shows the date options to choose from. */
+  comparing: boolean;
   details: TripDetails;
   flights: Choice<FlightOffer>;
   /** Links only, so nothing is ever selected here. */
@@ -71,6 +93,10 @@ export const initialTripState: TripState = {
       text: "Tell me about your trip: where you're going, from where, when, how many of you and your budget. I'll ask for anything that's missing.",
     },
   ],
+  place: null,
+  option: { id: "first", letter: "A" },
+  alternatives: [],
+  comparing: false,
   details: emptyDetails,
   flights: noChoice,
   transport: noChoice,
@@ -92,15 +118,32 @@ export function openList(trip: Pick<TripState, "flights" | "stays">): "flights" 
   return isOpen("stays") ? "stays" : null;
 }
 
+/** The list that the chat shows, which is what "the second one" is about. */
+export const shownList = (
+  trip: Pick<TripState, "flights" | "stays" | "comparing" | "alternatives">,
+): "dates" | "flights" | "stays" | null => (trip.comparing && trip.alternatives.length > 0 ? "dates" : openList(trip));
+
+/** Names what is in that list, so that a choice from an older one is not mixed up. */
+export function shownListId(trip: Pick<TripState, "flights" | "stays" | "comparing" | "alternatives" | "option">): string | null {
+  const list = shownList(trip);
+  if (list === "dates") return [trip.option, ...trip.alternatives].map(({ id }) => id).toSorted().join();
+  return list && trip[list].searchId;
+}
+
+export const placeOf = ({ place, details }: Pick<TripState, "place" | "details">): Place | null =>
+  place && place.name === details.destination ? place : null;
+
 /** The searchable parts of the trip and what each one finds. */
 export type Searches = Pick<TripState, "flights" | "transport" | "stays">;
 
 /**
  * The nights that a stay has to cover. They start on the day the chosen flight
- * lands, which is not the day it leaves when it flies overnight.
+ * lands, which is not the day it leaves when it flies overnight. Until one is
+ * chosen, the cheapest one counts, because estimates use it too.
  */
 export function stayDates({ details, flights }: Pick<TripState, "details" | "flights">) {
-  const checkIn = selected(flights)?.outbound.arriveAt.slice(0, 10) ?? details.departOn;
+  const flight = selected(flights) ?? cheapest(flights.options, ({ price }) => price.amount);
+  const checkIn = flight?.outbound.arriveAt.slice(0, 10) ?? details.departOn;
   return checkIn && details.returnOn ? { checkIn, checkOut: details.returnOn } : null;
 }
 
