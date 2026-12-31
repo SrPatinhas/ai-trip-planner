@@ -3,6 +3,7 @@ import { generateText, type LanguageModel, Output } from "ai";
 import { z } from "zod";
 import { mayStatePrice } from "../domain/amounts";
 import { FLIGHT_FILTERS, FLIGHT_SORTS, type ListName } from "../domain/list-view";
+import { MAX_STOPS, type StopRequest } from "../domain/stops";
 import type { DetailChanges, DetailField, TripDetails } from "../domain/trip";
 import { questionFor, STAY_TYPES } from "../domain/trip";
 import { type WatchRequest, watchRequestSchema } from "../domain/watch";
@@ -18,6 +19,8 @@ export interface Reading {
   pickKind?: "flight" | "stay" | null;
   /** A request about other dates for the trip, if the message has one. */
   dates?: DateRequest | null;
+  /** Requests about places to stay at after the first destination, in the order of the trip. */
+  stops?: StopRequest[] | null;
   /** A request to sort or filter a list, if the message has one. */
   view?: ViewRequest | null;
   /** A request to watch the price, if the message has one. */
@@ -45,6 +48,8 @@ export interface ReadingContext {
   options: string[];
   /** The date options of the trip, one line each. */
   dateOptions?: string[];
+  /** The places after the first destination, one line each. */
+  stops?: string[];
   /** Earlier messages, oldest first. */
   history: ChatMessage[];
 }
@@ -81,6 +86,16 @@ const readingSchema = z.object({
       days: z.number().int().nullish(),
       letter: z.string().nullish(),
     })
+    .nullish(),
+  stops: z
+    .array(
+      z.object({
+        action: z.enum(["set", "remove"]),
+        destination: z.string(),
+        nights: z.number().int().nullish(),
+        area: z.string().nullish(),
+      }),
+    )
     .nullish(),
   view: z
     .object({
@@ -128,17 +143,18 @@ export class LlmAssistant implements Assistant {
         context.asked && questionFor(context.asked),
         context.options,
         context.dateOptions ?? [],
+        context.stops ?? [],
       ),
       messages: [
         ...context.history.slice(-HISTORY_LENGTH).map(({ role, text }) => ({ role, content: text })),
         { role: "user" as const, content: message },
       ],
       temperature: 0,
-      maxOutputTokens: 500,
+      maxOutputTokens: 700,
       maxRetries: 1,
       timeout: 30_000,
     });
-    return { ...output, dates: readDates(output.dates), view: readView(output.view), answer: safeAnswer(output.answer) };
+    return { ...output, dates: readDates(output.dates), view: readView(output.view), stops: output.stops?.slice(0, MAX_STOPS * 2) ?? null, answer: safeAnswer(output.answer) };
   }
 }
 

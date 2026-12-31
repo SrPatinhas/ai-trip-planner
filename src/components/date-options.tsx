@@ -1,12 +1,14 @@
 import { CalendarPlus } from "lucide-react";
 import { type FormEvent, type RefObject, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
-import { canPrice, costsOf, type DateRequest, dateOptions, datesLocked, lowest, MAX_DATE_OPTIONS, viewOf } from "../agent/date-options";
-import { type DateOption, stayDates, type TripState } from "../agent/state";
-import { isHeld } from "../domain/booking";
+import { canPrice, costsOf, type DateRequest, dateOptions, datesLocked, lowest, MAX_DATE_OPTIONS, staysOf } from "../agent/date-options";
+import { type DateOption, tripNights, type TripState } from "../agent/state";
+import { isHeld, itemKey } from "../domain/booking";
 import { formatDateRange, formatMoney, plural } from "../domain/format";
+import { addUp } from "../domain/money";
 import { fullPrice } from "../domain/stays";
-import { hasStayWishes, nights } from "../domain/trip";
+import { stayKeys } from "../domain/stops";
+import { hasStayWishes } from "../domain/trip";
 import { useRenderAt } from "../lib/use-render-at";
 import { ActionButton } from "./action-button";
 import { Field, FIELDS, Hint, Section } from "./section";
@@ -96,8 +98,8 @@ export function DateCards({ trip, next, className, itemClassName, onChoose, onPr
   const expiries = options.flatMap((option) => costsOf(option).flight?.expiresAt ?? []);
   // After each one, the next one counts.
   useRenderAt(expiries.filter((time) => Date.parse(time) > Date.now()).toSorted()[0]);
-  const isBooked = (["flight", "stay"] as const).every((kind) =>
-    trip.booking?.items.some((item) => item.kind === kind && item.status === "booked"),
+  const isBooked = ["flight", ...stayKeys(trip)].every((key) =>
+    trip.booking?.items.some((item) => itemKey(item) === key && item.status === "booked"),
   );
   const flightSettled = Boolean(trip.booking?.running || isHeld(trip.booking, "flight"));
   const locked = datesLocked(trip);
@@ -122,7 +124,7 @@ export function DateCards({ trip, next, className, itemClassName, onChoose, onPr
               {isOwn && <Badge>Your trip</Badge>}
               {id === cheapest && <Badge variant="success">Lowest total</Badge>}
             </div>
-            <Costs option={option} dates={stayDates(viewOf(trip, id))} isBooked={isOwn && isBooked} flightSettled={isOwn && flightSettled} />
+            <Costs option={option} nightCount={departOn && returnOn ? tripNights({ details: { ...trip.details, departOn, returnOn }, flights: option.flights }) : null} isBooked={isOwn && isBooked} flightSettled={isOwn && flightSettled} />
             {!isOwn && !locked && (
               <div className="mt-auto flex flex-wrap items-center gap-2">
                 <ActionButton blocked={trip.busy} next={next} label={`Choose option ${letter}`} onAction={() => onChoose(id)}>
@@ -145,23 +147,25 @@ export function DateCards({ trip, next, className, itemClassName, onChoose, onPr
   );
 }
 
-function Costs({ option, dates, isBooked, flightSettled }: { option: DateOption; dates: ReturnType<typeof stayDates>; isBooked: boolean; flightSettled: boolean }) {
-  const { flights, stays } = option;
-  const { flight, stay, totals, chosen, expired } = costsOf(option);
-  const isSearching = flights.status === "searching" || stays.status === "searching";
-  const part = (choice: DateOption["flights"] | DateOption["stays"], price: string | null) => {
-    if (price) return choice.selectedId ? price : `from ${price}`;
-    if (choice.status === "searching") return "Searching…";
-    return choice.status === "failed" ? "None found" : "Not checked yet";
+function Costs({ option, nightCount, isBooked, flightSettled }: { option: DateOption; nightCount: number | null; isBooked: boolean; flightSettled: boolean }) {
+  const { flights } = option;
+  const choices = staysOf(option);
+  const { flight, stays, totals, chosen, expired } = costsOf(option);
+  const isSearching = [flights, ...choices].some(({ status }) => status === "searching");
+  const part = (of: Pick<DateOption["flights"], "status" | "selectedId">[], price: string | null) => {
+    if (price) return of.every(({ selectedId }) => selectedId) ? price : `from ${price}`;
+    const has = (status: string) => of.some((choice) => choice.status === status);
+    if (has("searching")) return "Searching…";
+    return has("failed") ? "None found" : "Not checked yet";
   };
   return (
     <div className="grid gap-1 text-sm">
-      {dates && <span className="text-muted-foreground">{plural(nights(dates), "night")}</span>}
+      {nightCount !== null && <span className="text-muted-foreground">{plural(nightCount, "night")}</span>}
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 [&>dd]:text-right [&>dd]:tabular-nums">
         <dt>Flights</dt>
-        <dd>{part(flights, flight && formatMoney(flight.price))}</dd>
-        <dt>Stay</dt>
-        <dd>{part(stays, stay && formatMoney(fullPrice(stay)))}</dd>
+        <dd>{part([flights], flight && formatMoney(flight.price))}</dd>
+        <dt>{choices.length > 1 ? `${choices.length} stays` : "Stay"}</dt>
+        <dd>{part(choices, stays && addUp(stays.map(fullPrice)).map(formatMoney).join(" + "))}</dd>
         {totals && (
           <>
             <dt className="font-semibold">{isBooked ? "Booked" : chosen ? "Your choices" : "Estimated total"}</dt>
@@ -170,7 +174,7 @@ function Costs({ option, dates, isBooked, flightSettled }: { option: DateOption;
         )}
       </dl>
       {expired && !flightSettled && !isSearching && <span className="text-warning">These prices have expired.</span>}
-      {[flights, stays].map(({ problem }, index) => problem && <Hint key={index}>{problem}</Hint>)}
+      {[flights, ...choices].map(({ problem }, index) => problem && <Hint key={index}>{problem}</Hint>)}
     </div>
   );
 }

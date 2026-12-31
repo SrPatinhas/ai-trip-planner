@@ -33,11 +33,19 @@ describe("LlmAssistant", () => {
       JSON.stringify({ changes: { ...nothing, destination: "Rome" }, pick: null, watch: null, answer: null }),
     );
     const reading = await new LlmAssistant(model).read("Rome please", context);
-    expect(reading).toEqual({ changes: { ...nothing, destination: "Rome" }, dates: null, view: null, pick: null, watch: null, answer: null });
+    expect(reading).toEqual({ changes: { ...nothing, destination: "Rome" }, dates: null, view: null, stops: null, pick: null, watch: null, answer: null });
 
     const prompt = JSON.stringify(model.doGenerateCalls[0]!.prompt);
     expect(prompt).toContain("Today is 2027-03-01");
     expect(prompt).toContain("Rome please");
+  });
+
+  it("reads places after the first destination, and tells the LLM which ones there are", async () => {
+    const stops = [{ action: "set", destination: "Florence", nights: 2, area: null }];
+    const model = modelReturning(JSON.stringify({ changes: nothing, stops, pick: null, watch: null, answer: null }));
+    const reading = await new LlmAssistant(model).read("then two nights in Florence", { ...context, stops: ["Siena, 1 night"] });
+    expect(reading.stops).toEqual(stops);
+    expect(JSON.stringify(model.doGenerateCalls[0]!.prompt)).toContain("Siena, 1 night");
   });
 
   it("fails when the LLM does not return the expected data", async () => {
@@ -254,6 +262,15 @@ describe("requests about other dates", () => {
     ["go back to option a", { action: "choose", letter: "A" }],
     ["Option B, please", { action: "choose", letter: "B" }],
   ])("%s", async (message, dates) => expect(await read(message)).toMatchObject({ dates, changes: {} }));
+
+  it("tells places to stay at from other wishes", async () => {
+    const stops = async (message: string) => (await read(message)).stops ?? null;
+    expect(await stops("Then 2 nights in Florence")).toEqual([{ action: "set", destination: "Florence", nights: 2 }]);
+    expect(await stops("add San Gimignano")).toEqual([{ action: "set", destination: "San Gimignano", nights: null }]);
+    for (const message of ["4 nights in Rome", "add breakfast", "Remove Florence", "add 19 to 23 May", "the second one"]) {
+      expect(await stops(message)).toBeNull();
+    }
+  });
 
   it("does not take a wish for a route", async () => {
     expect((await read("I want to return two days later.")).changes).toEqual({});

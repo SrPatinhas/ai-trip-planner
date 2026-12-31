@@ -1,6 +1,7 @@
 import { namesOtherCurrency } from "../domain/amounts";
 import { ANYWHERE, type DetailChanges, STAY_TYPES } from "../domain/trip";
 import type { Assistant, Reading, ReadingContext, ViewRequest } from "./assistant";
+import { samePlace, type StopRequest } from "../domain/stops";
 import type { DateRequest } from "./date-options";
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
@@ -34,6 +35,15 @@ export class DemoAssistant implements Assistant {
         new RegExp(`\\b(\\d{1,2})(?= ?(?:to|-|–) ?\\d{1,2} ${MONTH})`, "gi"),
         (_match, day, month) => `${day} ${month}`,
       );
+
+    const { stops, rest } = readStops(text, context);
+    if (stops.length > 0) {
+      const { changes: others } = await this.read(rest, context);
+      // What is left of the sentence is no answer to the last question.
+      const asked = context.asked;
+      if (asked && others[asked] === rest.trim()) delete others[asked];
+      return { ...onlyChanges(others), stops };
+    }
 
     const other = readDates(text, context);
     if (other?.action === "choose") return { ...onlyChanges({}), dates: other };
@@ -134,6 +144,32 @@ function readDates(text: string, { today, details }: ReadingContext): DateReques
   const isNew = dates.length === 2 && (dates[0] !== details.departOn || dates[1] !== details.returnOn);
   if (isNew && ASKS_TO_COMPARE.test(text)) return { action: "add", departOn: dates[0]!, returnOn: dates[1]! };
   return null;
+}
+
+const COUNT = "(\\d+|an?|one|two|three|four|five|six|seven|eight|nine)";
+/** A name starts with a capital letter, so "add breakfast" is no place. */
+const NAME = "(\\p{Lu}[\\p{L}'-]*(?: \\p{Lu}[\\p{L}'-]*)*)";
+const NIGHTS_IN = new RegExp(`,?(?: ?(?:[Aa]nd|[Tt]hen|[Aa]lso))* ?\\b${COUNT} nights? in ${NAME}`, "gu");
+const ADD = new RegExp(`^(?:[Pp]lease )?(?:[Aa]dd|[Aa]lso (?:visit|stay in)) ${NAME}(?: for ${COUNT} nights?)?`, "u");
+const REMOVE = new RegExp(`^(?:[Pp]lease )?(?:[Rr]emove|[Dd]rop|[Ss]kip) ${NAME}`, "u");
+
+/** Understands "then 2 nights in Florence", "add Siena for 1 night" and "remove Siena". `rest` is the message without them. */
+function readStops(text: string, { details, stops: known = [] }: ReadingContext): { stops: StopRequest[]; rest: string } {
+  const none = { stops: [], rest: text };
+  const isKnown = (name: string) => known.some((stop) => samePlace(stop.split(",")[0]!, name));
+  const removed = REMOVE.exec(text);
+  if (removed) return isKnown(removed[1]!) ? { stops: [{ action: "remove", destination: removed[1]! }], rest: text.replace(REMOVE, "") } : none;
+  const added = ADD.exec(text);
+  const count = (word: string | undefined) => (!word ? null : /^an?$/i.test(word) ? 1 : (toNumber(word) ?? null));
+  if (added && details.destination) {
+    return { stops: [{ action: "set", destination: added[1]!, nights: count(added[2]) }], rest: text.replace(ADD, "") };
+  }
+  const found = [...text.matchAll(NIGHTS_IN)].map((match) => ({ action: "set" as const, destination: match[2]!, nights: count(match[1]) }));
+  const first = details.destination ?? new RegExp(`\\b(?:to|visit) ${NAME}`, "u").exec(text)?.[1];
+  // "5 nights in Rome" alone is about the trip itself.
+  const stops = first ? found.filter(({ destination }) => known.length > 0 || !samePlace(destination, first)) : [];
+  if (stops.length === 0) return none;
+  return { stops, rest: text.replace(NIGHTS_IN, "") };
 }
 
 const SORTS: [RegExp, string][] = [

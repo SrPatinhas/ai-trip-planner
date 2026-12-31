@@ -1,19 +1,20 @@
+import { Fragment } from "react";
 import { SEARCH_AGAIN } from "../agent/replies";
-import { selected, type TripState } from "../agent/state";
+import { chosenStays, selected, type TripState } from "../agent/state";
 import { isHeld } from "../domain/booking";
 import { formatEuros, formatMoney } from "../domain/format";
+import type { Money } from "../domain/money";
 import { summarise } from "../domain/summary";
 import { useRenderAt } from "../lib/use-render-at";
 import { Hint, Section } from "./section";
 
 /** Every chosen item and one total. Choosing another option above swaps the item. */
 export function Summary({ trip }: { trip: TripState }) {
-  const stay = selected(trip.stays);
   const flight = selected(trip.flights);
   useRenderAt(flight?.expiresAt);
   const { items, totals, left, expired } = summarise({
     flight,
-    stay,
+    stays: chosenStays(trip),
     budget: trip.details.budget,
     settled: trip.booking?.running || isHeld(trip.booking, "flight"),
   });
@@ -23,18 +24,12 @@ export function Summary({ trip }: { trip: TripState }) {
     <Section title="Trip summary">
       <table className="w-full">
         <tbody>
-          {items.map(({ kind, title, price }) => (
-            <tr key={kind} className="border-b last:border-0 [&>td]:py-2 [&>td]:pl-3 [&>td]:text-right [&>td]:whitespace-nowrap [&>td]:tabular-nums [&>th]:py-2 [&>th]:text-left [&>th]:font-normal">
-              <th scope="row">{title}</th>
-              <td>{formatMoney(price)}</td>
-            </tr>
+          {items.map(({ key, title, price, payAtStay }) => (
+            <Fragment key={key}>
+              <Row label={title} price={price} />
+              {payAtStay && <Row label={`Taxes and fees paid at ${title}`} price={payAtStay} />}
+            </Fragment>
           ))}
-          {stay?.payAtStay && (
-            <tr className="border-b last:border-0 [&>td]:py-2 [&>td]:pl-3 [&>td]:text-right [&>td]:whitespace-nowrap [&>td]:tabular-nums [&>th]:py-2 [&>th]:text-left [&>th]:font-normal">
-              <th scope="row">Taxes and fees paid at the stay</th>
-              <td>{formatMoney(stay.payAtStay)}</td>
-            </tr>
-          )}
         </tbody>
         <tfoot>
           <tr className="border-t text-lg font-semibold *:pt-3">
@@ -53,3 +48,10 @@ export function Summary({ trip }: { trip: TripState }) {
     </Section>
   );
 }
+
+const Row = ({ label, price }: { label: string; price: Money }) => (
+  <tr className="border-b last:border-0">
+    <th scope="row" className="py-2 text-left font-normal">{label}</th>
+    <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{formatMoney(price)}</td>
+  </tr>
+);

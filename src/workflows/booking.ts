@@ -1,6 +1,6 @@
 import { AgentWorkflow, type AgentWorkflowEvent, type AgentWorkflowStep } from "agents/workflows";
 import type { TripAgent } from "../agent/trip-agent";
-import { APPROVAL_MINUTES, type Approval, type BookResult, type ItemKind } from "../domain/booking";
+import { APPROVAL_MINUTES, type Approval, type BookResult, itemKey, type ItemKind } from "../domain/booking";
 import type { Party } from "../domain/travellers";
 import { bookingProvider, type Offer } from "../providers/booking";
 import { messageFor, ProviderError } from "../providers/errors";
@@ -8,7 +8,8 @@ import { isRefusal } from "../providers/http";
 
 export interface BookingParams {
   bookingId: string;
-  items: { kind: ItemKind; offer: Offer }[];
+  /** Runs from before there were several stays have no key, and then the kind is the key. */
+  items: { key?: string; kind: ItemKind; offer: Offer }[];
 }
 
 /** Price checks can be repeated safely. Bookings cannot, so they never are. */
@@ -28,8 +29,8 @@ export class BookingWorkflow extends AgentWorkflow<TripAgent, BookingParams> {
   ): Promise<{ booked: number }> {
     const { bookingId, items } = event.payload;
     let booked = 0;
-    for (const { kind, offer } of items) {
-      if (!(await this.bookItem(step, bookingId, kind, offer))) break;
+    for (const item of items) {
+      if (!(await this.bookItem(step, bookingId, item))) break;
       booked += 1;
     }
     await step.do("finish", () => this.agent.finishBooking(bookingId));
@@ -39,22 +40,23 @@ export class BookingWorkflow extends AgentWorkflow<TripAgent, BookingParams> {
   private async bookItem(
     step: AgentWorkflowStep,
     bookingId: string,
-    kind: ItemKind,
-    offer: Offer,
+    item: BookingParams["items"][number],
   ): Promise<boolean> {
+    const { kind, offer } = item;
+    const key = itemKey(item);
     let current = offer;
     for (let attempt = 1; attempt <= MAX_PRICE_CHANGES; attempt++) {
       // Names the steps. The browser sees the approval ID.
-      const id = `${kind}-${attempt}`;
+      const id = `${key}-${attempt}`;
       const approval = approvalId(bookingId, id);
-      const checked = await this.check(step, bookingId, id, kind, current);
-      if (!checked.quote) return this.fail(step, bookingId, id, kind, checked.problem);
+      const checked = await this.check(step, bookingId, id, item, current);
+      if (!checked.quote) return this.fail(step, bookingId, id, key, checked.problem);
       const { token, price } = checked.quote;
 
-      await step.do(`ask ${id}`, () => this.agent.askApproval(bookingId, kind, approval, price));
+      await step.do(`ask ${id}`, () => this.agent.askApproval(bookingId, key, approval, price));
       const answer = await this.waitForAnswer(step, id, approval);
-      if (!answer) return this.fail(step, bookingId, id, kind, "The approval timed out.");
-      if (!answer.approved) return this.fail(step, bookingId, id, kind, "You chose not to book it.");
+      if (!answer) return this.fail(step, bookingId, id, key, "The approval timed out.");
+      if (!answer.approved) return this.fail(step, bookingId, id, key, "You chose not to book it.");
 
       const result = await step.do(`book ${id}`, ONCE, async (): Promise<BookResult> => {
         // The step can run again if the Worker stops before its result is saved.
@@ -69,19 +71,20 @@ export class BookingWorkflow extends AgentWorkflow<TripAgent, BookingParams> {
         });
       });
       if (result.status !== "price-changed") {
-        await step.do(`record ${id}`, () => this.agent.recordResult(bookingId, kind, result));
+        await step.do(`record ${id}`, () => this.agent.recordResult(bookingId, key, result));
         return result.status === "booked";
       }
       current = { id: offer.id, price: result.price };
     }
-    return this.fail(step, bookingId, `${kind}-last`, kind, "The price keeps changing. Try another option.");
+    return this.fail(step, bookingId, `${key}-last`, key, "The price keeps changing. Try another option.");
   }
 
   /** Asks for the price again, and says why when there is none. A provider that does not answer is asked again. */
-  private async check(step: AgentWorkflowStep, bookingId: string, id: string, kind: ItemKind, offer: Offer) {
+  private async check(step: AgentWorkflowStep, bookingId: string, id: string, item: BookingParams["items"][number], offer: Offer) {
+    const { kind } = item;
     try {
       return await step.do(`check ${id}`, CHECK, async () => {
-        await this.agent.checkingItem(bookingId, kind);
+        await this.agent.checkingItem(bookingId, itemKey(item));
         try {
           return { quote: await bookingProvider(this.env, kind).quote(offer), problem: null };
         } catch (error) {
@@ -115,11 +118,11 @@ export class BookingWorkflow extends AgentWorkflow<TripAgent, BookingParams> {
     step: AgentWorkflowStep,
     bookingId: string,
     id: string,
-    kind: ItemKind,
+    key: string,
     problem: string,
   ): Promise<false> {
     await step.do(`record ${id}`, () =>
-      this.agent.recordResult(bookingId, kind, { status: "failed", problem }),
+      this.agent.recordResult(bookingId, key, { status: "failed", problem }),
     );
     return false;
   }

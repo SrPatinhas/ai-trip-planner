@@ -1,5 +1,6 @@
-import { openList, selected, shownList, type Searches, type TripState } from "../agent/state";
+import { openList, selected, shownList, type Searches, stayOf, type TripState, type WithStays } from "../agent/state";
 import { canShift } from "../agent/date-options";
+import { stayKeys } from "../domain/stops";
 import { missingForFlights, missingForStay } from "../domain/trip";
 import { type PlannerTab, stageOf } from "./stage";
 
@@ -14,7 +15,7 @@ const say = (label: string, text: string): QuickAction => ({ kind: "say", label,
 const search = (label: string, part: keyof Searches): QuickAction => ({ kind: "search", label, part });
 
 /** What fits the trip right now, three at most. */
-export function quickActions(trip: Pick<TripState, "details" | "flights" | "stays" | "booking" | "comparing" | "alternatives">): QuickAction[] {
+export function quickActions(trip: WithStays & Pick<TripState, "details" | "flights" | "booking" | "comparing" | "alternatives">): QuickAction[] {
   const { tab, action } = stageOf(trip);
   const list = openList(trip);
   // A booking that waits for the user comes before anything else. An open list is in the chat itself.
@@ -25,7 +26,7 @@ export function quickActions(trip: Pick<TripState, "details" | "flights" | "stay
   if (list === "flights" && trip.alternatives.length === 0) return [search("Search again", list), ...later];
   if (list) return [search("Search again", list)];
 
-  const { details, flights, stays } = trip;
+  const { details, flights } = trip;
   const missing = missingForFlights(details);
   if (missing === "needsTransport") {
     return [
@@ -44,6 +45,8 @@ export function quickActions(trip: Pick<TripState, "details" | "flights" | "stay
     return [say("Hotel", "A hotel, please."), say("Apartment", "An apartment, please."), say("Hostel", "A hostel, please.")];
   }
   if (wish) return [];
-  if (stays.status === "failed") return [search("Search stays again", "stays")];
-  return stays.status === "idle" ? [search("Search stays", "stays")] : [];
+  // The first place without a stay is next.
+  const next = stayKeys(trip).map((key) => stayOf(trip, key)).find((choice) => !selected(choice));
+  if (next?.status === "failed") return [search("Search stays again", "stays")];
+  return next?.status === "idle" ? [search("Search stays", "stays")] : [];
 }

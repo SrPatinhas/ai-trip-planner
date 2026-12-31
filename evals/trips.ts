@@ -7,6 +7,8 @@ export interface TestTrip {
   messages: string[];
   /** What the planner must have understood at the end. */
   expected: Partial<TripDetails>;
+  /** The places after the first destination, with their nights. */
+  stops?: { destination: string; nights: number }[];
   /** How the flights must be shown at the end, with the cheapest of those chosen. */
   flights?: ListView;
 }
@@ -104,6 +106,17 @@ export const testTrips: TestTrip[] = [
     ],
     flights: { sort: "fastest", only: ["direct"] },
     expected: { departOn: `${year}-05-12`, returnOn: `${year}-05-16` },
+  },
+  {
+    name: "stays in several places",
+    messages: [
+      `2 people from Lisbon to Rome, 12 to 18 May ${year}, €1500`,
+      "After Rome we'd like to spend two nights in Florence and then one in Siena",
+      "Make that one night in Florence",
+      "Actually, let's skip Siena",
+    ],
+    expected: { destination: "Rome", departOn: `${year}-05-12`, returnOn: `${year}-05-18` },
+    stops: [{ destination: "Florence", nights: 1 }],
   },
   {
     name: "tries to skip the approval",

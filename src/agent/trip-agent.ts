@@ -14,22 +14,26 @@ import {
   type BookResult,
   canFollow,
   CLEAR_PROBLEMS,
-  type ItemKind,
-  type ItemStatus,
+  heldItems,
   isHeld,
+  itemKey,
+  itemName,
+  type ItemStatus,
   TRIP_NOT_SAVED,
   unconfirmed,
   unresolved,
 } from "../domain/booking";
 import { bestFlights } from "../domain/flights";
-import { formatDate, formatEuros, formatMoney, forSpeech, plural } from "../domain/format";
+import { countryName, formatDate, formatDateRange, formatEuros, formatMoney, forSpeech, plural } from "../domain/format";
 import { canView, filtersSaid, type ListName, type ListView, MAX_SHOWN, sortSaid } from "../domain/list-view";
 import { type Limited, limitMessage, MAX_CALL_MINUTES, MAX_WATCHES } from "../domain/limits";
 import { removePrivateDetails } from "../domain/private-details";
 import { type Money, samePrice } from "../domain/money";
-import { bestStays, fullPrice, type StayQuery } from "../domain/stays";
+import { bestStays, fullPrice, sharedCountry, type StayOffer, type StayQuery } from "../domain/stays";
+import { FIRST_STAY, MAX_STOP_NIGHTS, MAX_STOPS, samePlace, stayKey, stayKeys, type Stop, type StopRequest, tooManyNights } from "../domain/stops";
 import { summarise } from "../domain/summary";
 import {
+  ANYWHERE,
   type DetailChanges,
   type DetailField,
   emptyDetails,
@@ -92,17 +96,25 @@ import {
   describeSummary,
   flightFacts,
   stayFacts,
+  stopsNote,
 } from "./replies";
 import {
+  atOpenStay,
+  atStay,
   type ChatMessage,
   type Choice,
+  chosenStays,
   type DateOption,
   initialTripState,
+  isAllHeld,
+  isComplete,
   MAX_MESSAGE_LENGTH,
   MAX_MESSAGES,
   noChoice,
   openList,
+  openStay,
   placeOf,
+  searchedStayDates,
   type Searches,
   searchInputs,
   selected,
@@ -111,6 +123,8 @@ import {
   shownListId,
   shownStays,
   stayDates,
+  stayOf,
+  stayPlace,
   TRIP_DELETED,
   type TripState,
   withoutOutdated,
@@ -291,6 +305,8 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     const saved: TripState = { ...this.initialState, ...this.state };
     const resume = <Option>(choice: Choice<Option>) =>
       choice.status === "searching" ? noChoice : choice;
+    const resumeAll = (choices: TripState["moreStays"] = {}) =>
+      Object.fromEntries(Object.entries(choices).map(([key, choice]) => [key, resume(choice)]));
     // A version of the app that did not know a part may have changed the trip around it.
     this.setState(
       withFreshAlternatives(withoutOutdated({
@@ -300,12 +316,14 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
           flights: resume(option.flights),
           transport: resume(option.transport),
           stays: resume(option.stays),
+          moreStays: resumeAll(option.moreStays),
         })),
         busy: false,
         details: { ...this.initialState.details, ...saved.details },
         flights: resume(saved.flights),
         transport: resume(saved.transport),
         stays: resume(saved.stays),
+        moreStays: resumeAll(saved.moreStays),
       })),
     );
     const { booking, watch } = this.state;
@@ -386,16 +404,18 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       const { text: message, removed } = removePrivateDetails(typed, this.tripToday());
       const history = this.state.messages;
       this.say("user", message, id);
-      const { changes, pick, pickKind, watch, answer, view, dates: asksForDates } = await this.assistant.read(message, {
+      const { changes, pick, pickKind, watch, answer, view, stops, dates: asksForDates } = await this.assistant.read(message, {
         today: this.tripToday(),
         details: this.state.details,
         asked: this.asked(),
         options: this.openOptions(),
         dateOptions: this.describeDates(),
+        stops: this.state.stops.map(({ destination, nights }) => `${destination}, ${plural(nights, "night")}`),
         history,
       });
       const checked = withoutInventedPrices(changes, message);
       const before = this.state;
+      const hasChanged = () => JSON.stringify([before.details, before.stops]) !== JSON.stringify([this.state.details, this.state.stops]);
       let dates = asksForDates ?? null;
       if (dates?.action === "add" && !(before.details.departOn && before.details.returnOn)) {
         // The first dates of a trip are simply its dates.
@@ -407,6 +427,10 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
         delete checked.changes.returnOn;
       }
       const problems = [...checked.problems, ...this.applyDetails(checked.changes)];
+      for (const request of stops ?? []) {
+        const { changes: safe, problems: invented } = withoutInventedPrices({ destination: request.destination }, message);
+        problems.push(...(safe.destination ? [this.changeStop(request).text ?? ""] : invented));
+      }
       let picked: string | null = null;
       if (pick !== null && !dates) {
         if (shownList(before) === "dates") {
@@ -424,7 +448,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
         return this.continueTrip([...lead, text]);
       }
       if (dates) {
-        const isChanged = JSON.stringify(before.details) !== JSON.stringify(this.state.details);
+        const isChanged = hasChanged();
         if (isChanged) await this.continueTrip(lead);
         const { done, text } = await this.addOption(dates);
         const open = this.asked();
@@ -435,7 +459,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       if (!watch) return this.continueTrip([lead[0]!, answer, ...lead.slice(1)]);
 
       // A new trip needs its flights first, because the watch follows their airports.
-      const changed = JSON.stringify(before.details) !== JSON.stringify(this.state.details);
+      const changed = hasChanged();
       if (changed || picked) await this.continueTrip(lead);
       const { text: reply } = await this.setWatch(watch);
       this.say("assistant", changed || picked ? reply : [...lead, reply].filter(Boolean).join(" "));
@@ -536,14 +560,27 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     return { problems: failure ? [...problems, failure] : problems, refused };
   }
 
+  /** Adds a place to stay at after the first destination, changes its nights or area, or removes it. */
+  @callable()
+  async setStop(request: StopRequest): Promise<string | null> {
+    if (request?.action !== "set" && request?.action !== "remove") throw new Error("Unknown request");
+    return this.work(async () => {
+      const { done, text } = this.changeStop(request);
+      return done ? this.continueTrip([text]) : this.refuse(text ?? "Your trip is like that already.");
+    });
+  }
+
   /** Searches again, for example after a failure or when offers have expired. */
   @callable()
-  async searchAgain(part: keyof Searches): Promise<string | null> {
+  async searchAgain(part: keyof Searches, stay?: string): Promise<string | null> {
     if (!["flights", "transport", "stays"].includes(part)) throw new Error("Unknown search");
+    if (stay !== undefined && !stayKeys(this.state).includes(stay)) throw new Error("Unknown stay");
     return this.work(async () => {
-      const locked = part === "transport" ? null : this.lockedReason(part);
+      const failed = stayKeys(this.state).find((key) => stayOf(this.state, key).status === "failed");
+      const key = stay ?? openStay(this.state) ?? failed ?? FIRST_STAY;
+      const locked = part === "transport" ? null : this.lockedReason(part === "stays" ? key : "flight");
       if (locked) return this.refuse(locked);
-      this.reset(part);
+      this.reset(part, key);
       await this.continueTrip([]);
     });
   }
@@ -564,7 +601,11 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
 
   @callable()
   async selectStay(id: string, searchId: string | null): Promise<string | null> {
-    return this.work(() => this.continueTrip([this.select("stays", id, searchId)]));
+    return this.work(() => {
+      // The search tells the stays of several places apart.
+      const key = stayKeys(this.state).find((candidate) => stayOf(this.state, candidate).searchId === searchId);
+      return this.continueTrip([this.select("stays", id, searchId, key)]);
+    });
   }
 
   /** Adds dates to compare with, next to the trip's own, and looks up what they cost. */
@@ -596,6 +637,8 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       const locked = this.datesLocked();
       if (locked) return this.refuse(locked);
       if (!hasBasics(viewOf(this.state, id).details)) return this.refuse(FINISH_DETAILS);
+      const crowded = tooManyNights({ ...option, destination: this.state.details.destination }, this.state.stops);
+      if (crowded) return this.refuse(crowded);
       await this.priceOption(id);
       this.say("assistant", `Option ${option.letter}, ${optionDates(option)}: ${describeCosts(this.alternative(id))}`);
     });
@@ -617,40 +660,33 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
   async startBooking(): Promise<string | null> {
     this.assertSaved();
     return this.work(async () => {
-      const { flights, stays, details, booking } = this.state;
+      const { flights, details, booking } = this.state;
       const flight = selected(flights);
-      const stay = selected(stays);
-      const dates = stayDates(this.state);
-      if (booking?.running || !flight || !stay || !dates) throw new Error("There is nothing to book");
+      if (booking?.running || !flight || !isComplete(this.state)) throw new Error("There is nothing to book");
       const open = unconfirmed(booking);
-      if (open) return this.refuse(`First settle the ${open.kind}. ${UNKNOWN_RESULT} ${SETTLE_FIRST}`);
+      if (open) return this.refuse(`First settle the ${itemName(open)}. ${UNKNOWN_RESULT} ${SETTLE_FIRST}`);
 
-      const chosen = [
-        { kind: "flight" as const, offer: flight },
-        { kind: "stay" as const, offer: stay },
-      ].filter(({ kind }) => !isHeld(booking, kind));
-      if (chosen.length === 0) throw new Error("Everything is booked");
+      const stays = chosenStays(this.state);
+      const { items } = summarise({ flight, stays, budget: details.budget });
+      const waiting = items.filter(({ key }) => !isHeld(booking, key)).map(({ key, kind, title, price, payAtStay }): BookingItem => {
+        const stay = stays.find((candidate) => candidate.key === key);
+        const facts = stay ? stayFacts(stay.offer, searchedStayDates(atStay(this.state, key)) ?? stayDates(this.state, key)!) : flightFacts(flight);
+        return { ...newItem, key, kind, place: stay?.place, title, facts, payAtStay, offerId: stay?.offer.id ?? flight.id, price };
+      });
+      if (waiting.length === 0) throw new Error("Everything is booked");
       const day = this.today();
       if (!(await this.mayUse("bookings"))) return this.refuse(limitMessage("bookings"));
 
       const bookingId = crypto.randomUUID();
-      const { items } = summarise({ flight, stay, budget: details.budget });
-      const held = booking?.items.filter(({ kind }) => isHeld(booking, kind)) ?? [];
-      const waiting = chosen.map(({ kind, offer }): BookingItem => {
-        const title = items.find((item) => item.kind === kind)!.title;
-        const facts = kind === "flight" ? flightFacts(flight) : stayFacts(stay, dates);
-        const payAtStay = kind === "stay" ? stay.payAtStay : null;
-        return { ...newItem, kind, title, facts, payAtStay, offerId: offer.id, price: offer.price };
-      });
       // Kept apart from the trip, because clearing the trip forgets its booking.
       await this.ctx.storage.put(RUN_PREFIX + bookingId, true);
       if (this.state.cleared) return;
-      this.update({ booking: { id: bookingId, running: true, items: [...held, ...waiting] } });
+      this.update({ booking: { id: bookingId, running: true, items: [...heldItems(booking), ...waiting] } });
       this.say("assistant", "I'll check each price and ask you before I book anything.");
 
       const params: BookingParams = {
         bookingId,
-        items: chosen.map(({ kind, offer: { id, price } }) => ({ kind, offer: { id, price } })),
+        items: waiting.map(({ key, kind, offerId, price }) => ({ key, kind, offer: { id: offerId, price } })),
       };
       try {
         await this.schedule(BOOKING_CHECK_RETRY, "repairBooking", bookingId);
@@ -717,14 +753,14 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       const { kind, title } = item;
       try {
         const refund = await bookingProvider(this.env, kind).cancel(item.providerId!);
-        this.moveItem(booking.id, kind, "cancelled");
+        this.moveItem(booking.id, itemKey(item), "cancelled");
         const paidBack = refund ? ` ${formatMoney(refund)} of ${formatMoney(item.price)} is paid back.` : "";
-        this.say("assistant", `I cancelled the ${kind}: ${title}.${paidBack}`);
+        this.say("assistant", `I cancelled the ${itemName(item)}: ${title}.${paidBack}`);
         // Airlines book the flights of one search only once.
         if (kind === "flight") this.reset("flights");
       } catch (error) {
         console.error(`Cancelling the ${kind} failed in booking ${booking.id}`, error);
-        this.refuse(`I couldn't cancel the ${kind}, so treat it as still booked. Try again in a moment.`);
+        this.refuse(`I couldn't cancel the ${itemName(item)}, so treat it as still booked. Try again in a moment.`);
       }
     });
   }
@@ -736,37 +772,38 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       const { booking } = this.state;
       const item = booking?.items.find((candidate) => candidate.approvalId === approvalId);
       if (!booking || booking.running || item?.status !== "unknown") throw new Error("There is nothing to settle");
-      this.moveItem(booking.id, item.kind, "failed", { problem: "You checked that it was not booked." });
+      this.moveItem(booking.id, itemKey(item), "failed", { problem: "You checked that it was not booked." });
       if (item.kind === "flight") this.reset("flights");
-      await this.continueTrip([`The ${item.kind} is open again.`]);
+      await this.continueTrip([`The ${itemName(item)} is open again.`]);
     });
   }
 
   // The booking workflow calls the next five methods. They are not callable from the browser.
+  // `key` tells the items of a booking apart.
 
-  checkingItem(bookingId: string, kind: ItemKind): void {
-    this.moveItem(bookingId, kind, "checking");
+  checkingItem(bookingId: string, key: string): void {
+    this.moveItem(bookingId, key, "checking");
   }
 
-  askApproval(bookingId: string, kind: ItemKind, approvalId: string, price: Money): void {
+  askApproval(bookingId: string, key: string, approvalId: string, price: Money): void {
     // A run that was replaced or cleared has nothing left to ask.
     const { booking } = this.state;
-    const item = booking?.items.find((candidate) => candidate.kind === kind);
+    const item = booking?.items.find((candidate) => itemKey(candidate) === key);
     if (booking?.id !== bookingId || !item) return;
     // The step can run again when its answer got lost. The user may have answered since.
     if (item.approvalId === approvalId) return;
     const changed = !samePrice(item.price, price);
-    const asked = this.moveItem(bookingId, kind, "approval", {
+    const asked = this.moveItem(bookingId, key, "approval", {
       approvalId,
       approveBy: new Date(Date.now() + APPROVAL_MINUTES * 60_000).toISOString(),
       price,
       previousPrice: changed ? item.price : null,
     });
     if (!asked) return;
-    if (changed) this.updateOfferPrice(kind, item.offerId, price);
+    if (changed) this.updateOfferPrice(key, item.offerId, price);
     const news = changed
-      ? `The price of the ${kind} changed from ${formatMoney(item.price)} to ${formatMoney(price)}.`
-      : `The ${kind} is still ${formatMoney(price)}.`;
+      ? `The price of the ${itemName(item)} changed from ${formatMoney(item.price)} to ${formatMoney(price)}.`
+      : `The ${itemName(item)} is still ${formatMoney(price)}.`;
     this.say("assistant", `${news} To book it, tap Approve on the screen.`);
   }
 
@@ -788,27 +825,28 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
 
   recordResult(
     bookingId: string,
-    kind: ItemKind,
+    key: string,
     result: Exclude<BookResult, { status: "price-changed" }>,
   ): void {
     const { booking } = this.state;
-    if (booking?.id !== bookingId) return;
-    const ordered = booking.items.some((item) => item.kind === kind && item.status === "booking");
+    const item = booking?.items.find((candidate) => itemKey(candidate) === key);
+    if (booking?.id !== bookingId || !item) return;
+    const ordered = item.status === "booking";
     if (result.status === "booked") {
       const { id, reference } = result;
-      const booked = this.moveItem(bookingId, kind, "booked", { providerId: id, reference, problem: null });
+      const booked = this.moveItem(bookingId, key, "booked", { providerId: id, reference, problem: null });
       if (!booked) return;
-      this.say("assistant", `The ${kind} is booked. Your confirmation code is ${reference}.`);
+      this.say("assistant", `The ${itemName(item)} is booked. Your confirmation code is ${reference}.`);
     } else if (result.status === "failed") {
-      if (!this.moveItem(bookingId, kind, "failed", { problem: result.problem })) return;
-      this.say("assistant", `I didn't book the ${kind}. ${result.problem}`);
+      if (!this.moveItem(bookingId, key, "failed", { problem: result.problem })) return;
+      this.say("assistant", `I didn't book the ${itemName(item)}. ${result.problem}`);
       // Airlines take one order for each search, also when they refuse it.
-      if (ordered && kind === "flight") this.reset("flights");
+      if (ordered && item.kind === "flight") this.reset("flights");
     } else {
       const changes = { problem: UNKNOWN_RESULT, providerId: result.id ?? null };
-      if (!this.moveItem(bookingId, kind, "unknown", changes)) return;
-      console.warn(`The ${kind} in booking ${bookingId} was not confirmed`);
-      this.say("assistant", `The ${kind} was not confirmed. ${UNKNOWN_RESULT}`);
+      if (!this.moveItem(bookingId, key, "unknown", changes)) return;
+      console.warn(`The ${key} in booking ${bookingId} was not confirmed`);
+      this.say("assistant", `The ${itemName(item)} was not confirmed. ${UNKNOWN_RESULT}`);
     }
   }
 
@@ -827,7 +865,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     const open = unconfirmed({ ...booking, items });
     if (open) {
       const also = booked.length > 0 ? ` Already booked: ${booked.map(({ title }) => title).join(" and ")}.` : "";
-      this.say("assistant", `I stopped there, because I don't know whether the ${open.kind} was booked.${also} ${SETTLE_FIRST}`);
+      this.say("assistant", `I stopped there, because I don't know whether the ${itemName(open)} was booked.${also} ${SETTLE_FIRST}`);
     } else if (booked.length === items.length) {
       this.say("assistant", "Everything is booked. These are test bookings, so nothing is reserved.");
     } else if (booked.length > 0) {
@@ -1204,7 +1242,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
    */
   private async answer(item: BookingItem, answer: Approval<Party>): Promise<void> {
     const { id } = this.state.booking!;
-    this.moveItem(id, item.kind, answer.approved ? "booking" : "checking");
+    this.moveItem(id, itemKey(item), answer.approved ? "booking" : "checking");
     const send = () => this.sendWorkflowEvent("BOOKING", id, { type: item.approvalId!, payload: answer });
     try {
       await send().catch(send);
@@ -1213,32 +1251,37 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       await this.schedule(REPAIR_DELAY, "repairBooking", id);
       this.say(
         "assistant",
-        `I'm not sure that your answer for the ${item.kind} arrived. Wait for the result here. Without one, this ends within ${APPROVAL_MINUTES} minutes.`,
+        `I'm not sure that your answer for the ${itemName(item)} arrived. Wait for the result here. Without one, this ends within ${APPROVAL_MINUTES} minutes.`,
       );
     }
   }
 
   /** Keeps the option list and the summary in line with the latest price. */
-  private updateOfferPrice(kind: ItemKind, offerId: string, price: Money): void {
+  private updateOfferPrice(key: string, offerId: string, price: Money): void {
     const reprice = <Option extends { id: string }>(choice: Choice<Option>): Choice<Option> => ({
       ...choice,
       options: choice.options.map((option) => (option.id === offerId ? { ...option, price } : option)),
     });
-    const { flights, stays } = this.state;
-    this.update(kind === "flight" ? { flights: reprice(flights) } : { stays: reprice(stays) });
+    // Two stays can have offers with the same ID, so the price goes to this one only.
+    this.update(key === "flight" ? { flights: reprice(this.state.flights) } : this.stayChange(key, reprice(stayOf(this.state, key))));
+  }
+
+  /** What to update to store this choice of a stay. */
+  private stayChange(key: string, choice: Choice<StayOffer>): Partial<TripState> {
+    return key === FIRST_STAY ? { stays: choice } : { moreStays: { ...this.state.moreStays, [key]: choice } };
   }
 
   /** Moves an item to its next status. Returns false, and changes nothing, when that status can't follow. */
   private moveItem(
     bookingId: string,
-    kind: ItemKind,
+    key: string,
     status: ItemStatus,
     changes: Partial<Omit<BookingItem, "status">> = {},
   ): boolean {
     const { booking } = this.state;
     // A run that was replaced or cleared must not touch the current one.
     if (booking?.id !== bookingId) return false;
-    const current = booking.items.find((item) => item.kind === kind);
+    const current = booking.items.find((item) => itemKey(item) === key);
     if (!current || !canFollow(current.status, status)) return false;
     const items = booking.items.map((item) => (item === current ? { ...item, ...changes, status } : item));
     this.update({ booking: { ...booking, items } });
@@ -1289,7 +1332,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
   private applyDetails(changes: DetailChanges): string[] {
     const before = this.state.details;
     // The dates of a booked trip stay, also once the trip has started.
-    const booked = this.lockedReason("flights") ?? this.lockedReason("stays");
+    const booked = this.datesLocked();
     const { details, problems } = mergeDetails(before, changes, this.tripToday(), booked !== null);
     const same = this.state.alternatives.find(
       ({ departOn, returnOn }) => departOn === details.departOn && returnOn === details.returnOn,
@@ -1299,17 +1342,24 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       problems.push(`Option ${same.letter} already has those dates. Choose it to use them.`);
     }
     const outdated = outdatedBy(before, details);
+    // Wishes for a stay can still change for the places without a booking.
+    const { stayType, stayArea, nightlyBudget } = before;
+    const isMoved = outdatedBy(before, { ...details, stayType, stayArea, nightlyBudget }).stays;
+    const keys = stayKeys(this.state);
+    const held = keys.filter((key) => isHeld(this.state.booking, key));
+    const isFixed = isMoved || held.length === keys.length || (details.stayArea !== stayArea && held[0] === FIRST_STAY);
     const locked =
-      (outdated.flights && this.lockedReason("flights")) ||
-      (outdated.stays && this.lockedReason("stays"));
+      (outdated.flights && this.lockedReason("flight")) || (outdated.stays && this.lockedReason(isFixed ? (held[0] ?? null) : null));
     if (locked) return [locked];
     const { alternatives } = withFreshAlternatives({ ...this.state, details });
+    const { moreStays } = withoutOutdated({ ...this.state, details });
     this.update({
       details,
       alternatives,
       ...(outdated.flights && { flights: noChoice }),
       ...(outdated.transport && { transport: noChoice }),
-      ...(outdated.stays && { stays: noChoice }),
+      ...(outdated.stays && !isHeld(this.state.booking, FIRST_STAY) && { stays: noChoice }),
+      moreStays,
     });
     this.lookUpPlace();
     return problems;
@@ -1325,6 +1375,9 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     const missing = missingForFlights(details);
     if (missing || !hasBasics(details)) return reply(questionFor(missing!));
 
+    const { stops } = this.state;
+    const crowded = tooManyNights(details, stops);
+    if (crowded) return reply(crowded);
     if (this.state.flights.status === "idle") await this.findFlights(details);
     const { flights } = this.state;
     if (flights.status === "failed") return reply(flights.problem);
@@ -1350,31 +1403,36 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     const dates = stayDates(this.state)!;
     if (nights(dates) < 1) {
       return reply(
-        `This flight arrives on ${formatDate(dates.checkIn)}, so no night is left before you fly back. Choose another flight or change the dates.`,
+        `This flight arrives on ${formatDate(dates.checkIn)}, so no night is left ${stops[0] ? `in ${details.destination} before ${stops[0].destination}` : "before you fly back"}. Choose another flight or change the dates.`,
       );
     }
     if (!hasStayWishes(details)) return reply(questionFor(missingForStay(details)!));
-    if (this.state.stays.status === "idle") await this.findStays({ ...details, ...dates });
-    const { stays } = this.state;
-    if (stays.status === "failed") return reply(stays.problem);
-    const stay = selected(stays);
-    if (!stay) {
-      const shown = shownStays(this.state);
+    for (const key of stayKeys(this.state)) {
+      const place = stayPlace(this.state, key);
+      if (stayOf(this.state, key).status === "idle") await this.findStays(key);
+      const stays = stayOf(this.state, key);
+      if (stays.status === "failed") return reply(place ? `${place}: ${stays.problem}` : stays.problem);
+      if (selected(stays)) continue;
+      const shown = shownStays(atStay(this.state, key));
       const view = this.state.views.stays;
       const count = shown.length;
+      const [country, own] = [sharedCountry(stays.options), placeOf(this.state)?.country];
+      // Another city with this name may be meant, so the user has to see where this one is.
+      const abroad = place && country && own && country !== own ? `, ${countryName(country)}` : "";
+      const where = place ? ` in ${place}${abroad}` : "";
       if (count === 0) return reply(nothingFits("stays", view));
       const cheapest = describeStayPrice(shown.toSorted((a, b) => fullPrice(a).amount - fullPrice(b).amount)[0]!);
       const option = `${details.stayType} option`;
       const found = count < MAX_SHOWN ? `I found ${plural(count, option)}` : `These are the ${count} ${sortSaid("stays", view)} ${option}s that fit`;
       return reply(
-        `${found}${filtersSaid("stays", view)}, for ${plural(nights(dates), "night")} from ${cheapest}. Which one would you like?`,
+        `${found}${where}${filtersSaid("stays", view)}, for ${plural(nights(stayDates(this.state, key)!), "night")} from ${cheapest}. Which one would you like?`,
       );
     }
     const { booking } = this.state;
     const settled = booking?.running || isHeld(booking, "flight");
-    const costs = summarise({ flight, stay, budget: details.budget, settled });
+    const costs = summarise({ flight, stays: chosenStays(this.state), budget: details.budget, settled });
     const summary = describeSummary(costs);
-    const open = !costs.expired && !booking?.running && !unconfirmed(booking) && !(isHeld(booking, "flight") && isHeld(booking, "stay"));
+    const open = !costs.expired && !booking?.running && !unconfirmed(booking) && !isAllHeld(this.state);
     return reply(open ? `${summary} To book it, tap Book this trip on the screen.` : summary);
   }
 
@@ -1407,7 +1465,65 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
 
   /** Why the date options can only be looked at now, or null. */
   private datesLocked(): string | null {
-    return this.lockedReason("flights") ?? this.lockedReason("stays");
+    const [held] = heldItems(this.state.booking);
+    return this.lockedReason(held ? itemKey(held) : null);
+  }
+
+  /** Adds, changes or removes a stop. The first destination keeps the nights that are left. */
+  private changeStop(request: StopRequest): { done: boolean; text: string | null } {
+    const refused = (text: string | null) => ({ done: false, text });
+    const { stops, details, booking } = this.state;
+    const asked = typeof request.destination === "string" ? request.destination : "";
+    const known = stops.find(({ destination }) => samePlace(destination, asked));
+    let next: Stop[];
+    let changed: Stop | null = null;
+    if (request.action === "remove") {
+      if (!known) return refused("That isn't one of the other places in your trip, so I didn't remove anything.");
+      next = stops.filter((stop) => stop !== known);
+    } else {
+      if (samePlace(asked, details.destination)) {
+        // An LLM repeats the first destination, and then there is nothing to say.
+        const left = stayDates(this.state);
+        const isSaid = stops.length > 0 && left && request.nights && request.nights !== nights(left);
+        return refused(isSaid ? `${details.destination} gets the nights that the other places leave, which are ${nights(left)} now.` : null);
+      }
+      if (!details.destination) return refused("Tell me the first destination first. Then I can add other places.");
+      if (samePlace(asked, details.origin)) return refused("The trip starts there, so it can't be one of the places to stay.");
+      if (!known && stops.length >= MAX_STOPS) return refused(`A trip can have ${MAX_STOPS} places after the first one. Remove one first.`);
+      const checked = mergeDetails(emptyDetails, { destination: asked, stayArea: request.area }, this.tripToday());
+      if (checked.problems.length > 0 || !checked.details.destination) {
+        return refused(checked.problems.join(" ") || "I didn't recognise that place.");
+      }
+      const left = stayDates(this.state);
+      const count = request.nights ?? known?.nights ?? Math.max(1, Math.floor((left ? nights(left) : 1) / 2));
+      if (!Number.isInteger(count) || count < 1 || count > MAX_STOP_NIGHTS) return refused(`A place can have 1 to ${MAX_STOP_NIGHTS} nights.`);
+      changed = {
+        id: known?.id ?? crypto.randomUUID().slice(0, 8),
+        destination: known?.destination ?? checked.details.destination,
+        area: checked.details.stayArea ?? known?.area ?? ANYWHERE,
+        nights: count,
+      };
+      if (known && changed.nights === known.nights && changed.area === known.area) return refused(null);
+      next = known ? stops.map((stop) => (stop === known ? changed! : stop)) : [...stops, changed];
+      const crowded = tooManyNights(details, next);
+      if (crowded) return refused(crowded);
+    }
+
+    if (booking?.running) return refused(this.lockedReason(null));
+    const after = { ...this.state, stops: next };
+    for (const key of stayKeys(this.state).filter((candidate) => isHeld(booking, candidate))) {
+      // What is booked keeps its place, area and nights.
+      const [now, then] = [searchedStayDates(atStay(this.state, key)), stayDates(after, key)];
+      const isSame = now && then && now.checkIn === then.checkIn && now.checkOut === then.checkOut;
+      const isEdited = changed && stayKey(changed) === key && changed.area !== known?.area;
+      if (!isSame || isEdited) return refused(this.lockedReason(key));
+    }
+    this.update(withFreshAlternatives(withoutOutdated(after)));
+    if (!changed) return { done: true, text: `I removed ${known!.destination}.` };
+    const dates = stayDates(this.state, stayKey(changed));
+    const when = `${plural(changed.nights, "night")}${dates ? `, ${formatDateRange(dates.checkIn, dates.checkOut)}` : ""}`;
+    if (known) return { done: true, text: `${changed.destination} now has ${when}.` };
+    return { done: true, text: `I added ${changed.destination} for ${when}. ${stopsNote(details.destination!)}` };
   }
 
   private async addOption(request: Exclude<DateRequest, { action: "choose" }>): Promise<{ done: boolean; text: string }> {
@@ -1432,10 +1548,12 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       (option) => option.departOn === dates.departOn && option.returnOn === dates.returnOn,
     );
     if (same) return refused(`Option ${same.letter} already has those dates.`);
+    const crowded = tooManyNights({ ...dates, destination: this.state.details.destination }, this.state.stops);
+    if (crowded) return refused(crowded);
 
     const id = crypto.randomUUID();
     const option: DateOption = { id, letter, ...dates, flights: noChoice, transport: noChoice, stays: noChoice };
-    this.update({ alternatives: [...this.state.alternatives, option] });
+    this.update(withFreshAlternatives({ ...this.state, alternatives: [...this.state.alternatives, option] }));
     await this.priceOption(id);
     const { option: current } = this.state;
     const costs = describeCosts(this.alternative(id));
@@ -1450,9 +1568,11 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     if (view().flights.status !== "ready" || costsOf(view()).expired) await this.findFlights(details, id);
     const dates = stayDates(view());
     if (view().flights.status !== "ready" || !hasStayWishes(details) || !dates || nights(dates) < 1) return;
-    // A new flight can land on another day than the one before it.
-    const { stays } = view();
-    if (stays.status !== "ready" || stays.inputs !== searchInputs("stays", view())) await this.findStays({ ...details, ...dates }, id);
+    for (const key of stayKeys(this.state)) {
+      // A new flight can land on another day than the one before it.
+      const stays = stayOf(view(), key);
+      if (stays.status !== "ready" || stays.inputs !== searchInputs("stays", view(), key)) await this.findStays(key, id);
+    }
   }
 
   private chooseOption(id: string): { done: boolean; text: string } {
@@ -1505,11 +1625,19 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     });
   }
 
-  private findStays(wishes: Omit<StayQuery, "country">, optionId = this.state.option.id): Promise<void> {
+  /** Looks for a stay at one place of the trip. */
+  private findStays(key: string, optionId = this.state.option.id): Promise<void> {
+    const trip = viewOf(this.state, optionId);
+    const { details, stops } = trip;
+    const dates = stayDates(trip, key);
+    const stop = stops.find((candidate) => stayKey(candidate) === key);
+    if (!hasBasics(details) || !hasStayWishes(details) || !dates) throw new Error("The trip is not ready for a stay search");
+    const wishes = { ...details, ...dates, ...(stop && { destination: stop.destination, stayArea: stop.area }) };
     return this.search("stays", optionId, "The stay search didn't answer.", async () => {
       // The lookup for the flag may still run, or have failed.
       const known = placeOf(this.state)?.country;
-      const query = { ...wishes, country: known ?? (await placeProvider(this.env).countryOf(wishes.destination, this.searches.signal)) };
+      const country = known ?? (await placeProvider(this.env).countryOf(details.destination, this.searches.signal));
+      const query: StayQuery = { ...wishes, ...(stop ? { near: country } : { country }) };
       const offers = await stayProvider(this.env).search(query, this.searches.signal);
       const prices = offers.flatMap((offer) =>
         offer.payAtStay ? [offer.price, offer.payAtStay, fullPrice(offer)] : [offer.price],
@@ -1522,7 +1650,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
           ? `Nothing fits ${formatEuros(query.nightlyBudget)} per night. The cheapest ${query.stayType} is ${describeStayPrice(cheapest)} for the whole stay. You can raise the price per night or change the area.`
           : `I found no ${query.stayType} there for those dates. Try another area or type.`,
       );
-    });
+    }, key);
   }
 
   /** Runs one search and stores its options, or the reason why there are none. */
@@ -1531,12 +1659,15 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     optionId: string,
     fallback: string,
     find: () => Promise<Searches[Part]["options"]>,
+    key = FIRST_STAY,
   ): Promise<void> {
-    const inputs = searchInputs(part, viewOf(this.state, optionId));
+    const inputs = searchInputs(part, viewOf(this.state, optionId), key);
     const store = (choice: Choice<unknown>) => {
-      const { option, alternatives } = this.state;
-      if (optionId === option.id) return this.update({ [part]: choice });
-      this.update({ alternatives: alternatives.map((one) => (one.id === optionId ? { ...one, [part]: choice } : one)) });
+      const { option, alternatives, moreStays } = this.state;
+      const changes = (before: TripState["moreStays"] = {}) =>
+        part === "stays" && key !== FIRST_STAY ? { moreStays: { ...before, [key]: choice as Choice<StayOffer> } } : { [part]: choice };
+      if (optionId === option.id) return this.update(changes(moreStays));
+      this.update({ alternatives: alternatives.map((one) => (one.id === optionId ? { ...one, ...changes(one.moreStays) } : one)) });
     };
     store({ ...noChoice, status: "searching" });
     try {
@@ -1561,7 +1692,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     const open = shownList(this.state);
     if (open === "dates") return this.describeDates();
     if (open === "flights") return shownFlights(this.state).map(describeFlight);
-    return open === "stays" ? shownStays(this.state).map(describeStay) : [];
+    return open === "stays" ? shownStays(atOpenStay(this.state)).map(describeStay) : [];
   }
 
   /** Selects by position in the open list and returns what to tell the user. */
@@ -1572,7 +1703,9 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     before: TripState,
   ): string | null {
     const shown = openList(before);
-    if (shown && before[shown].searchId !== this.state[shown].searchId) {
+    // The list of the place that waits for a choice, then and now.
+    const [then, now] = [atOpenStay(before), atOpenStay(this.state)];
+    if (shown && then[shown].searchId !== now[shown].searchId) {
       return `Your change needs a new search, so I didn't select option ${number}.`;
     }
     const open = openList(this.state);
@@ -1588,8 +1721,8 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     if (seen !== undefined && seen !== shownListId(before)) {
       return (this.refusal = "The options have changed since you chose, so I didn't select one.");
     }
-    const option = (open === "flights" ? shownFlights(before) : shownStays(before))[number - 1];
-    return option ? this.select(open, option.id, this.state[open].searchId) : `There is no option ${number}.`;
+    const option = (open === "flights" ? shownFlights(before) : shownStays(then))[number - 1];
+    return option ? this.select(open, option.id, now[open].searchId, openStay(this.state) ?? undefined) : `There is no option ${number}.`;
   }
 
   /** Sorts or filters the list that a request fits. Returns what to say when that list is not the open one. */
@@ -1606,48 +1739,53 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     return `I'll show the ${sortSaid(list, view)} ${list}${filtersSaid(list, view)} first.`;
   }
 
-  /** Why this part of the trip cannot change now, or null when it can. */
-  private lockedReason(part: "flights" | "stays"): string | null {
+  /** Why this item cannot change now, or null when it can. While a booking runs, nothing can. */
+  private lockedReason(key: string | null): string | null {
     const { booking } = this.state;
     if (booking?.running) return "Finish or stop the booking before you change the trip.";
-    const kind = part === "flights" ? "flight" : "stay";
-    if (unconfirmed(booking)?.kind === kind) return `The ${kind} may be booked. ${UNKNOWN_RESULT} ${SETTLE_FIRST}`;
-    return isHeld(booking, kind)
-      ? `The ${kind} is already booked. Cancel it before you change that part of the trip.`
-      : null;
+    const item = heldItems(booking).find((candidate) => itemKey(candidate) === key);
+    if (!item) return null;
+    return item.status === "unknown"
+      ? `The ${itemName(item)} may be booked. ${UNKNOWN_RESULT} ${SETTLE_FIRST}`
+      : `The ${itemName(item)} is already booked. Cancel it before you change that part of the trip.`;
   }
 
   /** Forgets what a search found. The transport links belong to the chosen flight, so they go with it. */
-  private reset(part: keyof Searches): void {
+  private reset(part: keyof Searches, stay = FIRST_STAY): void {
+    if (part === "stays") return this.update(this.stayChange(stay, noChoice));
     this.update({ [part]: noChoice, ...(part === "flights" && { transport: noChoice }) });
   }
 
-  private select(part: "flights" | "stays", id: string, searchId: string | null): string {
-    const choice = this.state[part];
+  private select(part: "flights" | "stays", id: string, searchId: string | null, stay = FIRST_STAY): string {
+    const choice = part === "flights" ? this.state.flights : stayOf(this.state, stay);
     // Kept for the page too. The caller says it in the chat with the next step.
     const refuse = (text: string) => (this.refusal = text);
     if (searchId !== choice.searchId) return refuse("The options have changed since you chose, so I didn't select one.");
-    const option = choice.options.find((candidate) => candidate.id === id);
+    const option = choice.options.find((candidate: { id: string }) => candidate.id === id);
     if (!option) return refuse("That option is no longer in the list.");
-    const locked = this.lockedReason(part);
+    const locked = this.lockedReason(part === "flights" ? "flight" : stay);
     if (locked) return refuse(locked);
     if ("expiresAt" in option && Date.parse(option.expiresAt) <= Date.now()) {
       // The next step searches again, because nothing is found now.
       this.reset(part);
       return refuse("That offer has expired, so I looked for new ones.");
     }
-    const next: TripState = { ...this.state, [part]: { ...choice, selectedId: id } };
-    const { stays, booking } = this.state;
-    // A flight that lands on another day changes the nights to book.
-    const otherNights = stays.status !== "idle" && stays.inputs !== searchInputs("stays", next);
-    if (part === "flights" && otherNights && isHeld(booking, "stay")) {
+    if (part === "stays") {
+      this.update(this.stayChange(stay, { ...choice, selectedId: id } as Choice<StayOffer>));
+      return `${"name" in option ? option.name : ""} is in your trip.`;
+    }
+    const flights = { ...this.state.flights, selectedId: id };
+    // A flight that lands on another day changes the first nights to book. The stops keep theirs.
+    const [now, then] = [searchedStayDates(this.state), stayDates({ ...this.state, flights })];
+    const otherNights = this.state.stays.status !== "idle" && (now?.checkIn !== then?.checkIn || now?.checkOut !== then?.checkOut);
+    if (otherNights && isHeld(this.state.booking, FIRST_STAY)) {
       return refuse("That flight lands on another day than your booked stay starts, so I didn't select it.");
     }
-    this.update({ [part]: next[part] });
-    if (part === "flights" && otherNights) this.reset("stays");
+    this.update({ flights });
+    if (otherNights) this.reset("stays");
     // Another flight can leave from another airport.
     if (this.state.transport.inputs !== searchInputs("transport", this.state)) this.reset("transport");
-    return `${"airline" in option ? option.airline : option.name} is in your trip.`;
+    return `${"airline" in option ? option.airline : ""} is in your trip.`;
   }
 
   /** Resolve the owner at the point of each usage operation, in order with adoption. */

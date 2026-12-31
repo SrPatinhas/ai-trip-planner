@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
-import { selected, type TripState } from "../agent/state";
-import { type BookingItem, isHeld, type ItemStatus, TRIP_NOT_SAVED, unconfirmed } from "../domain/booking";
+import { isAllHeld, isComplete, type TripState } from "../agent/state";
+import { type BookingItem, itemKey, itemName, type ItemStatus, TRIP_NOT_SAVED, unconfirmed } from "../domain/booking";
 import { formatMoney } from "../domain/format";
 import type { Money } from "../domain/money";
 import type { Party } from "../domain/travellers";
@@ -57,9 +57,9 @@ export function BookingPanel({ trip, saved: tripSaved, online, onStart, onNotBoo
   // Details saved for another number of travellers have to be completed first.
   const party = saved?.travellers.length === details.travellers ? saved : null;
 
-  const hasTrip = selected(trip.flights) && selected(trip.stays);
+  const hasTrip = isComplete(trip);
   const open = unconfirmed(booking);
-  const done = isHeld(booking, "flight") && isHeld(booking, "stay");
+  const done = isAllHeld(trip);
   if (!booking && !hasTrip) return null;
 
   return (
@@ -68,7 +68,7 @@ export function BookingPanel({ trip, saved: tripSaved, online, onStart, onNotBoo
         <ul className="grid w-full gap-3">
           {booking.items.map((item) => (
             <Item
-              key={item.kind}
+              key={itemKey(item)}
               item={item}
               idle={online && !booking.running && !trip.busy}
               online={online}
@@ -115,7 +115,7 @@ export function BookingPanel({ trip, saved: tripSaved, online, onStart, onNotBoo
             {!tripSaved
               ? `${TRIP_NOT_SAVED}.`
               : open
-                ? `Settle the ${open.kind} above first.`
+                ? `Settle the ${itemName(open)} above first.`
                 : party
                 ? "You approve each item and its exact price before it is booked."
                 : "Save the traveller details first."}

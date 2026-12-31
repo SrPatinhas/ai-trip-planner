@@ -55,6 +55,10 @@ export function cancelTerms({ refundable, feeFrom }: StayOffer): string {
   return feeFrom ? `Free to cancel until ${formatDate(feeFrom.slice(0, 10))}, ${formatTime(feeFrom)} GMT` : "Refundable, terms not stated";
 }
 
+/** What a trip with several places doesn't include. */
+export const stopsNote = (first: string): string =>
+  `Flights go to ${first} and back from there. Travel between the places is not included.`;
+
 /** What the user approves for a flight. Times are local to each airport. */
 export const flightFacts = ({ outbound, inbound }: FlightOffer): string[] =>
   [outbound, inbound].map(({ from, to, departAt, arriveAt, stops }) => {

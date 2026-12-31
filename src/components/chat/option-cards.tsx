@@ -1,10 +1,11 @@
 import type { ReactNode, RefObject } from "react";
-import { shownFlights, shownStays, type TripState } from "../../agent/state";
+import { atStay, openStay, shownFlights, shownStays, stayOf, type TripState } from "../../agent/state";
+import { FIRST_STAY } from "../../domain/stops";
 import { ActionButton } from "../action-button";
 import { FLIGHTS_NOTE, FlightFacts, FlightPrice } from "../flight-options";
 import { ListControls, NothingFits, type OnView } from "../list-controls";
 import { SourceNote } from "../section";
-import { StayFacts, StayPhoto, StayPrice, STAYS_NOTE } from "../stay-options";
+import { StayFacts, StayPhoto, StayPrice, STAYS_NOTE, staysTitle } from "../stay-options";
 import { Button } from "../ui/button";
 
 interface OptionCardsProps {
@@ -31,7 +32,9 @@ interface Card {
 /** The open list as cards below the latest message. The numbers are the ones that the user can say or type. */
 export function OptionCards({ trip, list, onChoose, onDetails, onView, next }: OptionCardsProps) {
   const isFlights = list === "flights";
-  const { searchId } = trip[list];
+  // The list of the first place that still needs a stay.
+  const stay = openStay(trip) ?? FIRST_STAY;
+  const { searchId } = isFlights ? trip.flights : stayOf(trip, stay);
   const travellers = trip.details.travellers ?? 1;
   const cards: Card[] = isFlights
     ? shownFlights(trip).map((flight) => ({
@@ -40,17 +43,18 @@ export function OptionCards({ trip, list, onChoose, onDetails, onView, next }: O
         facts: <FlightFacts flight={flight} />,
         price: <FlightPrice flight={flight} travellers={travellers} />,
       }))
-    : shownStays(trip).map((stay) => ({
-        id: stay.id,
-        name: stay.name,
-        photo: <StayPhoto stay={stay} className="h-32 w-full rounded-lg bg-muted object-cover" />,
-        facts: <StayFacts stay={stay} />,
-        price: <StayPrice stay={stay} trip={trip} />,
+    : shownStays(atStay(trip, stay)).map((offer) => ({
+        id: offer.id,
+        name: offer.name,
+        photo: <StayPhoto stay={offer} className="h-32 w-full rounded-lg bg-muted object-cover" />,
+        facts: <StayFacts stay={offer} />,
+        price: <StayPrice stay={offer} trip={trip} of={stay} />,
       }));
 
   return (
-    <section aria-label={isFlights ? "Flights to choose from" : "Places to stay to choose from"} className="grid gap-2">
+    <section aria-label={isFlights ? "Flights to choose from" : `${staysTitle(trip, stay)} to choose from`} className="grid gap-2">
       <div className="mx-auto grid w-full max-w-3xl justify-items-start gap-2 px-4 sm:px-6">
+        {!isFlights && trip.stops.length > 0 && <strong>{staysTitle(trip, stay)}</strong>}
         <SourceNote>{(isFlights ? FLIGHTS_NOTE : STAYS_NOTE)[trip.demo ? "demo" : "test"]}</SourceNote>
         <ListControls trip={trip} list={list} onView={onView} />
         {cards.length === 0 && <NothingFits list={list} />}

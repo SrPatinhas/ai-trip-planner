@@ -8,8 +8,8 @@ export const BookingsLeft = ({ bookings }: { bookings: BookingItem[] }) => (
       you need.
     </p>
     <ul className="grid w-full gap-3">
-      {bookings.map(({ kind, title, status, reference, providerId, approvalId }) => (
-        <li key={approvalId ?? kind} className="rounded-lg border bg-secondary p-3">
+      {bookings.map(({ key, kind, title, status, reference, providerId, approvalId }) => (
+        <li key={approvalId ?? key ?? kind} className="rounded-lg border bg-secondary p-3">
           <strong>{title}</strong>
           <p>
             {status === "booked"

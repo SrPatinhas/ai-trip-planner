@@ -1,5 +1,5 @@
-import { openList, selected, type TripState } from "../agent/state";
-import { isHeld, unconfirmed } from "../domain/booking";
+import { isAllHeld, isComplete, openList, type TripState, type WithStays } from "../agent/state";
+import { itemName, unconfirmed } from "../domain/booking";
 
 export type PlannerTab = "overview" | "flights" | "stays";
 
@@ -11,16 +11,14 @@ export interface Stage {
 }
 
 /** Where the trip is, so that the planner shows the right tab and a small screen can point to it. */
-export function stageOf(trip: Pick<TripState, "flights" | "stays" | "booking">): Stage {
+export function stageOf(trip: WithStays & Pick<TripState, "flights" | "booking">): Stage {
   const waiting = trip.booking?.items.find(({ status }) => status === "approval");
-  if (waiting) return { tab: "overview", action: `Approve the ${waiting.kind}` };
+  if (waiting) return { tab: "overview", action: `Approve the ${itemName(waiting)}` };
   const open = unconfirmed(trip.booking);
-  if (open) return { tab: "overview", action: `Settle the ${open.kind}` };
+  if (open) return { tab: "overview", action: `Settle the ${itemName(open)}` };
   if (trip.booking?.running) return { tab: "overview", action: null };
   const list = openList(trip);
   if (list === "flights") return { tab: "flights", action: "Choose a flight" };
   if (list === "stays") return { tab: "stays", action: "Choose a place to stay" };
-  const chosen = selected(trip.flights) && selected(trip.stays);
-  const booked = isHeld(trip.booking, "flight") && isHeld(trip.booking, "stay");
-  return { tab: "overview", action: chosen && !booked ? "Go to booking" : null };
+  return { tab: "overview", action: isComplete(trip) && !isAllHeld(trip) ? "Go to booking" : null };
 }

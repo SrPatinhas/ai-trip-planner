@@ -40,7 +40,11 @@ export const APPROVAL_MINUTES = 30;
 export const APPROVAL_ENDED = "The time to approve this is over, so it is not booked";
 
 export interface BookingItem {
+  /** Tells the stays of a trip apart. Without one, the kind is the key. */
+  key?: string;
   kind: ItemKind;
+  /** Where the stay is, when the trip has several. */
+  place?: string | null;
   offerId: string;
   title: string;
   /** What exactly is approved: times and dates, or the room and its conditions. Older bookings have none. */
@@ -69,11 +73,14 @@ export interface Booking {
   items: BookingItem[];
 }
 
-/** Whether this item exists, or may exist, at the provider. */
-export const isHeld = (booking: Booking | null, kind: ItemKind): boolean =>
-  booking?.items.some(
-    (item) => item.kind === kind && ["booking", "booked", "unknown"].includes(item.status),
-  ) ?? false;
+export const itemKey = ({ key, kind }: Pick<BookingItem, "key" | "kind">): string => key ?? kind;
+/** "stay in Florence", for sentences about one item. */
+export const itemName = ({ kind, place }: Pick<BookingItem, "kind" | "place">): string => (place ? `${kind} in ${place}` : kind);
+
+/** The items that exist, or may exist, at the provider. */
+export const heldItems = (booking: Booking | null): BookingItem[] =>
+  booking?.items.filter(({ status }) => ["booking", "booked", "unknown"].includes(status)) ?? [];
+export const isHeld = (booking: Booking | null, key: string): boolean => heldItems(booking).some((item) => itemKey(item) === key);
 
 /** An item that the provider neither confirmed nor refused. Nothing else is booked until that is settled. */
 export const unconfirmed = (booking: Booking | null): BookingItem | null =>

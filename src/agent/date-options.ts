@@ -1,9 +1,10 @@
 import { fullPrice, type StayOffer } from "../domain/stays";
 import type { FlightOffer } from "../domain/flights";
 import { formatDateRange, formatMoney } from "../domain/format";
-import { isHeld, unconfirmed } from "../domain/booking";
+import { heldItems } from "../domain/booking";
 import { addUp, cheapest, type Money } from "../domain/money";
-import { type DateOption, selected, type TripState, withoutOutdated } from "./state";
+import { addDays } from "../domain/trip";
+import { type Choice, type DateOption, selected, type TripState, withoutOutdated } from "./state";
 
 export const MAX_DATE_OPTIONS = 4;
 const LETTERS = ["A", "B", "C", "D"].slice(0, MAX_DATE_OPTIONS);
@@ -16,15 +17,16 @@ export type DateRequest =
   | { action: "shift"; days: number }
   | { action: "choose"; letter: string };
 
-type Trip = Pick<TripState, "option" | "alternatives" | "details" | "flights" | "transport" | "stays">;
+type Trip = Pick<TripState, "option" | "alternatives" | "details" | "flights" | "transport" | "stays" | "moreStays">;
 
-const own = ({ option, details: { departOn, returnOn }, flights, transport, stays }: Trip): DateOption => ({
+const own = ({ option, details: { departOn, returnOn }, flights, transport, stays, moreStays }: Trip): DateOption => ({
   ...option,
   departOn,
   returnOn,
   flights,
   transport,
   stays,
+  moreStays,
 });
 
 /** All date options in the order of their letters, with the trip's own one among them. */
@@ -35,18 +37,19 @@ export const dateOptions = (trip: Trip): DateOption[] =>
 export function viewOf(trip: TripState, id: string): TripState {
   const option = trip.alternatives.find((candidate) => candidate.id === id);
   if (!option) return trip;
-  const { departOn, returnOn, flights, transport, stays } = option;
-  return { ...trip, details: { ...trip.details, departOn, returnOn }, flights, transport, stays };
+  const { departOn, returnOn, flights, transport, stays, moreStays = {} } = option;
+  return { ...trip, details: { ...trip.details, departOn, returnOn }, flights, transport, stays, moreStays };
 }
 
 /** What changes when this option becomes the trip's own. The other one is kept, with its choices. */
-export function swapped(trip: TripState, { id, letter, departOn, returnOn, ...parts }: DateOption) {
+export function swapped(trip: TripState, { id, letter, departOn, returnOn, moreStays = {}, ...parts }: DateOption) {
   const before = own(trip);
   const others = trip.alternatives.filter((option) => option.id !== id);
   return {
     option: { id, letter },
     details: { ...trip.details, departOn, returnOn },
     ...parts,
+    moreStays,
     // Without dates it is no option any more.
     alternatives: before.departOn && before.returnOn ? [...others, before] : others,
   };
@@ -56,8 +59,8 @@ export function swapped(trip: TripState, { id, letter, departOn, returnOn, ...pa
 export function withFreshAlternatives(trip: TripState): TripState {
   const alternatives = trip.alternatives.map((option): DateOption => {
     // Only the trip's own option can have bookings.
-    const { flights, transport, stays } = withoutOutdated({ ...viewOf(trip, option.id), booking: null });
-    return { ...option, flights, transport, stays };
+    const { flights, transport, stays, moreStays } = withoutOutdated({ ...viewOf(trip, option.id), booking: null });
+    return { ...option, flights, transport, stays, moreStays };
   });
   return { ...trip, alternatives };
 }
@@ -68,12 +71,12 @@ export const freeLetter = (trip: Trip): string | undefined =>
 /** Moves a date by whole days, or returns null when that makes no sense. */
 export function moveDate(isoDate: string, days: number): string | null {
   if (!Number.isInteger(days) || days === 0 || Math.abs(days) > MAX_SHIFT_DAYS) return null;
-  return new Date(Date.parse(isoDate) + days * 86_400_000).toISOString().slice(0, 10);
+  return addDays(isoDate, days);
 }
 
 /** Once something is booked, or may be, the other dates can only be looked at. */
 export const datesLocked = ({ booking }: Pick<TripState, "booking">): boolean =>
-  Boolean(booking?.running || unconfirmed(booking) || isHeld(booking, "flight") || isHeld(booking, "stay"));
+  Boolean(booking?.running || heldItems(booking).length);
 
 /** Whether the trip's dates, moved by this many days, can become another option. */
 export function canShift(trip: Pick<TripState, "details" | "alternatives" | "booking">, days: number): boolean {
@@ -86,33 +89,43 @@ export function canShift(trip: Pick<TripState, "details" | "alternatives" | "boo
 export interface Costs {
   /** The chosen flight, or the cheapest one. */
   flight: FlightOffer | null;
-  stay: StayOffer | null;
+  /** One for each place, chosen or the cheapest. Null while one is missing. */
+  stays: StayOffer[] | null;
   /** One total per currency, or null while a part is missing. */
   totals: Money[] | null;
-  /** Whether the user chose both, so that the total is no estimate. */
+  /** Whether the user chose all of them, so that the total is no estimate. */
   chosen: boolean;
   /** True when the flight's price no longer holds. */
   expired: boolean;
 }
 
+type Priced = Pick<DateOption, "flights" | "stays" | "moreStays">;
+/** The choice of a stay at every place. */
+export const staysOf = ({ stays, moreStays }: Priced): Choice<StayOffer>[] => [stays, ...Object.values(moreStays ?? {})];
+
 /** What an option costs with what was chosen, or else with the cheapest that was found. */
-export function costsOf({ flights, stays }: Pick<DateOption, "flights" | "stays">, now = Date.now()): Costs {
-  const [ownFlight, ownStay] = [selected(flights), selected(stays)];
+export function costsOf(option: Priced, now = Date.now()): Costs {
+  const { flights } = option;
+  const ownFlight = selected(flights);
   const flight = ownFlight ?? cheapest(flights.options, ({ price }) => price.amount);
-  const stay = ownStay ?? cheapest(stays.options, (offer) => fullPrice(offer).amount);
+  const all = staysOf(option);
+  const found = all.flatMap((choice) => selected(choice) ?? cheapest(choice.options, (offer) => fullPrice(offer).amount) ?? []);
+  const stays = found.length === all.length ? found : null;
   return {
     flight,
-    stay,
-    totals: flight && stay ? addUp([flight.price, stay.price, ...(stay.payAtStay ? [stay.payAtStay] : [])]) : null,
-    chosen: Boolean(ownFlight && ownStay),
+    stays,
+    totals: flight && stays ? addUp([flight.price, ...stays.flatMap(({ price, payAtStay }) => (payAtStay ? [price, payAtStay] : [price]))]) : null,
+    chosen: Boolean(ownFlight) && all.every((choice) => selected(choice)),
     expired: flight !== null && Date.parse(flight.expiresAt) <= now,
   };
 }
 
 /** Whether another search can find a price that is missing or has expired. A stay needs the user's wishes first. */
-export function canPrice({ flights, stays }: Pick<DateOption, "flights" | "stays">, hasWishes: boolean, now = Date.now()): boolean {
-  if (flights.status === "searching" || stays.status === "searching") return false;
-  return flights.status !== "ready" || costsOf({ flights, stays }, now).expired || (hasWishes && stays.status !== "ready");
+export function canPrice(option: Priced, hasWishes: boolean, now = Date.now()): boolean {
+  const { flights } = option;
+  const stays = staysOf(option);
+  if ([flights, ...stays].some(({ status }) => status === "searching")) return false;
+  return flights.status !== "ready" || costsOf(option, now).expired || (hasWishes && stays.some(({ status }) => status !== "ready"));
 }
 
 /** The option with the lowest total, when at least two can be compared and one is really lower. */
@@ -132,7 +145,8 @@ export const optionDates = ({ departOn, returnOn }: Pick<DateOption, "departOn" 
 
 /** The prices of an option in words, from search results only. */
 export function describeCosts(option: DateOption): string {
-  const { flights, stays } = option;
+  const { flights } = option;
+  const stays = staysOf(option);
   const { flight, totals, chosen, expired } = costsOf(option);
   if (flights.status === "failed") return flights.problem!;
   if (!flight) return "I haven't looked up its prices yet.";
@@ -140,8 +154,9 @@ export function describeCosts(option: DateOption): string {
   if (totals) {
     const total = totals.map(formatMoney).join(" plus ");
     if (chosen) return `Your choices come to ${total}.`;
-    return selected(flights) || selected(stays) ? `With your choice so far, it comes to about ${total}.` : `The cheapest flight and stay come to ${total}.`;
+    return selected(flights) || stays.some((choice) => selected(choice)) ? `With your choice so far, it comes to about ${total}.` : `The cheapest flight and ${stays.length > 1 ? "stays" : "stay"} come to ${total}.`;
   }
   const from = `Flights start at ${formatMoney(flight.price)}.`;
-  return stays.status === "failed" ? `${from} ${stays.problem}` : from;
+  const failed = stays.find(({ status }) => status === "failed");
+  return failed ? `${from} ${failed.problem}` : from;
 }

@@ -19,8 +19,9 @@ const MAX_HOTELS = 50;
 
 const money = z.object({ amount: z.number(), currency: z.string() });
 const places = z.object({
-  data: z.array(z.object({ placeId: z.string(), displayName: z.string() })).default([]),
+  data: z.array(z.object({ placeId: z.string(), displayName: z.string().nullish(), formattedAddress: z.string().nullish() })).default([]),
 });
+type FoundPlace = z.infer<typeof places>["data"][number];
 const hotelTypes = z.object({
   data: z.array(z.object({ id: z.number(), name: z.string() })).default([]),
 });
@@ -194,12 +195,21 @@ export class LiteApiStays implements StayProvider {
     return amount != null && currency ? { amount, currency } : null;
   }
 
-  private async findPlace({ stayArea, destination, country }: StayQuery, signal?: AbortSignal): Promise<string> {
+  private async findPlace(query: StayQuery, signal?: AbortSignal): Promise<string> {
+    const { stayArea, destination, country, near } = query;
     const name = stayArea === ANYWHERE ? destination : `${stayArea}, ${destination}`;
-    // "Rome" alone finds the one in Georgia, USA.
-    const textQuery = country ? `${name}, ${countryName(country)}` : name;
-    const { data } = await this.request(`/v3.0/data/places?${new URLSearchParams({ textQuery })}`, places, { signal });
-    const place = data[0];
+    const ask = async (textQuery: string) =>
+      (await this.request(`/v3.0/data/places?${new URLSearchParams({ textQuery })}`, places, { signal })).data;
+    let place: FoundPlace | undefined;
+    if (near) {
+      // A stop is mostly in the country of the first destination, but Vienna and Bratislava are not.
+      const inside = await ask(`${name}, ${countryName(near)}`);
+      place = inside.find((found) => isIn(found, stayArea === ANYWHERE ? destination : stayArea, countryName(near)));
+      place ??= (await ask(name))[0];
+    } else {
+      // "Rome" alone finds the one in Georgia, USA.
+      [place] = await ask(country ? `${name}, ${countryName(country)}` : name);
+    }
     if (!place) throw new ProviderError(`I couldn't find "${name}" to search for stays. Try another area.`);
     return place.placeId;
   }
@@ -250,6 +260,12 @@ function readBookingError(error: unknown): BookResult {
   return { status: "unknown" };
 }
 
+const plain = (text: string): string => text.normalize("NFD").replace(/\p{M}/gu, "").trim().toLowerCase();
+
+/** Whether the search found this name in this country, and not something that only resembles it. */
+const isIn = ({ displayName, formattedAddress }: FoundPlace, name: string, country: string): boolean =>
+  plain(displayName ?? "") === plain(name) && plain(formattedAddress ?? "").endsWith(plain(country));
+
 /** Two adults to a room, so five travellers get three rooms. */
 function rooms(travellers: number): { adults: number }[] {
   return Array.from({ length: Math.ceil(travellers / ADULTS_PER_ROOM) }, (_, index) => ({
@@ -286,6 +302,7 @@ function toOffer(hotel: Hotel, { offerId, rates: roomRates }: RoomType): StayOff
     // The main photo can be 3,000 pixels wide, and a card is 270.
     photo: httpsUrl(hotel.thumbnail) ?? httpsUrl(hotel.main_photo),
     stars: hotel.stars || null,
+    country: hotel.country_code?.toUpperCase() ?? null,
   };
 }
 
