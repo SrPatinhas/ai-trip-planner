@@ -240,3 +240,6 @@ export function outdatedBy(before: TripDetails, after: TripDetails) {
 export function nights({ checkIn, checkOut }: { checkIn: string; checkOut: string }): number {
   return Math.round((Date.parse(checkOut) - Date.parse(checkIn)) / 86_400_000);
 }
+
+export const addDays = (isoDate: string, days: number): string =>
+  new Date(Date.parse(isoDate) + days * 86_400_000).toISOString().slice(0, 10);

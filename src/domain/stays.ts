@@ -21,6 +21,8 @@ export interface StayOffer {
   photo?: string | null;
   /** The official class, from 1 to 5. */
   stars?: number | null;
+  /** The code of its country, as the provider states it. */
+  country?: string | null;
 }
 
 export type StayQuery = StayWishes &
@@ -30,6 +32,8 @@ export type StayQuery = StayWishes &
     checkOut: string;
     /** The code of the country that the flights go to. Several countries can have a city with this name. */
     country?: string | null;
+    /** For a stop: the country of the first destination, where the search looks first. */
+    near?: string | null;
   };
 
 /**
@@ -41,6 +45,12 @@ const inEuros = (offer: StayOffer): number => fullPrice(offer).amount;
 /** What the stay costs in its own currency, with the fees on arrival when they can be added up. */
 export const fullPrice = ({ price, payAtStay }: StayOffer): Money =>
   payAtStay?.currency === price.currency ? addUp([price, payAtStay])[0]! : price;
+
+/** The country that all of them are in. Null when one doesn't say, or when a search near a border found both sides. */
+export function sharedCountry(offers: StayOffer[]): string | null {
+  const [first, ...others] = new Set(offers.map(({ country }) => country ?? null));
+  return others.length === 0 ? (first ?? null) : null;
+}
 
 /** Splits the search results into stays within the nightly budget and the cheapest one overall. */
 export function bestStays(

@@ -1,6 +1,6 @@
 import { CalendarDays, Moon, Users } from "lucide-react";
 import { useState } from "react";
-import { placeOf, stayDates, type TripState } from "../agent/state";
+import { placeOf, tripNights, type TripState } from "../agent/state";
 import { countryName, formatDateRange, plural } from "../domain/format";
 import { nights } from "../domain/trip";
 import { Flag } from "./flag";
@@ -8,7 +8,7 @@ import { Flag } from "./flag";
 /** Where the trip goes, when and with how many. */
 export function TripOverview({ trip }: { trip: TripState }) {
   const [broken, setBroken] = useState<string>();
-  const { details, option, alternatives } = trip;
+  const { details, option, alternatives, stops } = trip;
   const { destination, departOn, returnOn, travellers } = details;
   if (!destination) return null;
   const { country, photo } = placeOf(trip) ?? { country: null, photo: null };
@@ -40,6 +40,7 @@ export function TripOverview({ trip }: { trip: TripState }) {
             {country && <span className="font-normal text-muted-foreground">, {countryName(country)}</span>}
           </span>
         </h2>
+        {stops.length > 0 && <p>Then {stops.map((stop) => stop.destination).join(", then ")}</p>}
         <ul className="flex flex-wrap gap-x-4 gap-y-1.5 text-sm [&_svg]:size-4 [&_svg]:text-primary-strong [&>li]:flex [&>li]:items-center [&>li]:gap-1.5">
           <li>
             <CalendarDays aria-hidden />
@@ -49,7 +50,7 @@ export function TripOverview({ trip }: { trip: TripState }) {
           {dates && (
             <li>
               <Moon aria-hidden />
-              {plural(nights(stayDates(trip) ?? dates), "night")}
+              {plural(tripNights(trip) ?? nights(dates), "night")}
             </li>
           )}
           {travellers && (

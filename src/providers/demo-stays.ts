@@ -28,6 +28,7 @@ export class DemoStays extends DemoBooking implements StayProvider {
       breakfast: index === 0,
       photo: null,
       stars: null,
+      country: null,
     }));
   }
 }

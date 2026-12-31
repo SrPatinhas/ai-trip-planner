@@ -1,9 +1,10 @@
 import { cn } from "@/lib/utils";
 import { cancelTerms } from "../agent/replies";
-import { searchedStayDates, selected, shownStays, type TripState } from "../agent/state";
-import { formatDate, formatMoney, plural } from "../domain/format";
+import { atStay, chosenStays, searchedStayDates, selected, shownStays, stayOf, stayPlace, type TripState } from "../agent/state";
+import { countryName, formatDate, formatMoney, plural } from "../domain/format";
 import { addUp } from "../domain/money";
-import type { StayOffer } from "../domain/stays";
+import { sharedCountry, type StayOffer } from "../domain/stays";
+import { FIRST_STAY } from "../domain/stops";
 import { nights } from "../domain/trip";
 import type { CompareRow } from "./compare-table";
 import { ListControls, type OnView } from "./list-controls";
@@ -13,6 +14,8 @@ import { Each, Hint } from "./section";
 
 interface StayOptionsProps {
   trip: TripState;
+  /** Which stay of the trip this list is for. */
+  stay?: string;
   waiting: boolean;
   onSelect: (id: string) => Promise<string | null>;
   onSearch: () => Promise<string | null>;
@@ -30,10 +33,18 @@ const ROWS: CompareRow<StayOffer>[] = [
   { label: "Where", value: ({ address }) => address ?? "Not stated" },
 ];
 
-export function StayOptions({ trip, onView, ...actions }: StayOptionsProps) {
+/** The heading of a list. It names the country too, because many cities share a name. */
+export function staysTitle(trip: TripState, stay: string): string {
+  const place = stayPlace(trip, stay);
+  const country = sharedCountry(stayOf(trip, stay).options);
+  return `Places to stay${place ? ` in ${place}` : ""}${place && country ? `, ${countryName(country)}` : ""}`;
+}
+
+export function StayOptions({ trip: whole, stay: key = FIRST_STAY, onView, ...actions }: StayOptionsProps) {
+  const trip = atStay(whole, key);
   return (
     <OptionList
-      title="Places to stay"
+      title={staysTitle(whole, key)}
       list="stays"
       note={STAYS_NOTE[trip.demo ? "demo" : "test"]}
       choice={trip.stays}
@@ -51,7 +62,7 @@ export function StayOptions({ trip, onView, ...actions }: StayOptionsProps) {
             <StayFacts stay={stay} />
           </span>
           <span className="ml-auto grid justify-items-end text-right tabular-nums">
-            <StayPrice stay={stay} trip={trip} />
+            <StayPrice stay={stay} trip={whole} of={key} />
           </span>
         </>
       )}
@@ -81,21 +92,24 @@ export const StayFacts = ({ stay }: { stay: StayOffer }) => (
   </>
 );
 
-export function StayPrice({ stay, trip }: { stay: StayOffer; trip: TripState }) {
-  const dates = searchedStayDates(trip);
+/** `of` names the stay of the trip that this is an option for. */
+export function StayPrice({ stay, trip, of }: { stay: StayOffer; trip: TripState; of: string }) {
+  const dates = searchedStayDates(atStay(trip, of));
   const length = dates
     ? `${plural(nights(dates), "night")} from ${formatDate(dates.checkIn)}`
     : "the stay";
   const flight = selected(trip.flights);
   const whole = addUp([stay.price, ...(stay.payAtStay ? [stay.payAtStay] : [])]);
-  const together = flight && addUp([flight.price, ...whole]);
+  const others = chosenStays(trip).filter(({ key }) => key !== of);
+  const rest = others.flatMap(({ offer: { price, payAtStay } }) => (payAtStay ? [price, payAtStay] : [price]));
+  const together = flight && addUp([flight.price, ...whole, ...rest]);
   return (
     <>
       <strong className="text-base">{formatMoney(stay.price)}</strong>
       <Hint>for {length}</Hint>
       {stay.payAtStay && <Hint>+ {formatMoney(stay.payAtStay)} paid there</Hint>}
       <Each prices={whole} travellers={trip.details.travellers ?? 1} />
-      {together && <Hint className="font-medium text-foreground">{together.map(formatMoney).join(" + ")} with your flight</Hint>}
+      {together && <Hint className="font-medium text-foreground">{together.map(formatMoney).join(" + ")} with your flight{others.length > 0 && ` and ${plural(others.length, "other stay")}`}</Hint>}
     </>
   );
 }

@@ -1,7 +1,8 @@
 import { useAgent } from "agents/react";
 import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
-import { initialTripState, placeOf, selected, TRIP_DELETED, type TripState } from "../agent/state";
+import { initialTripState, placeOf, selected, stayOf, TRIP_DELETED, type TripState } from "../agent/state";
+import { stayKeys } from "../domain/stops";
 import type { SavedDetails, TripAgent } from "../agent/trip-agent";
 import { APPROVAL_ENDED, CLEAR_PROBLEMS, TRIP_NOT_SAVED, unresolved } from "../domain/booking";
 import { PARTY_PROBLEMS } from "../domain/travellers";
@@ -23,6 +24,7 @@ import { PlannerPanel } from "./layout/planner-panel";
 import { PriceWatchCard } from "./price-watch";
 import { Hint } from "./section";
 import { StayOptions } from "./stay-options";
+import { Stops } from "./stops";
 import { Summary } from "./summary";
 import { TripOverview } from "./trip-overview";
 import { TransportLinks } from "./transport-links";
@@ -324,6 +326,7 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
                 />
                 <TripOverview trip={trip} />
                 <Summary trip={trip} />
+                <Stops trip={trip} onStop={(request) => attempt(() => agent.stub.setStop(request))} />
                 <DateOptions trip={trip} {...dates} />
                 <DetailsForm
                   details={trip.details}
@@ -357,13 +360,17 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
             }
             stays={
               <>
-                <StayOptions
-                  trip={trip}
-                  onView={onView}
-                  waiting={selected(trip.flights) !== null && hasStayWishes(trip.details)}
-                  onSelect={(id) => attempt(() => agent.stub.selectStay(id, trip.stays.searchId))}
-                  onSearch={() => attempt(() => agent.stub.searchAgain("stays"))}
-                />
+                {stayKeys(trip).map((key) => (
+                  <StayOptions
+                    key={key}
+                    trip={trip}
+                    stay={key}
+                    onView={onView}
+                    waiting={selected(trip.flights) !== null && hasStayWishes(trip.details)}
+                    onSelect={(id) => attempt(() => agent.stub.selectStay(id, stayOf(trip, key).searchId))}
+                    onSearch={() => attempt(() => agent.stub.searchAgain("stays", key))}
+                  />
+                ))}
                 <EmptyTab>Places to stay appear here after you choose a flight.</EmptyTab>
               </>
             }

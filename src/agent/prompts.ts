@@ -7,6 +7,7 @@ export function readMessagePrompt(
   question: string | null,
   options: string[],
   dateOptions: string[],
+  stops: string[],
 ): string {
   return `You read messages for a trip planner and return structured data. Today is ${today}.
 
@@ -14,9 +15,10 @@ Known trip details: ${JSON.stringify(details)}
 The planner's last question: ${question ? JSON.stringify(question) : "none"}
 Options on screen: ${options.length ? options.map((option, index) => `\n${index + 1}. ${option}`).join("") : "none"}
 Date options of the trip: ${dateOptions.length ? dateOptions.map((option) => `\n- ${option}`).join("") : "none"}
+Places after the first destination: ${stops.length ? stops.map((stop) => `\n- ${stop}`).join("") : "none"}
 
 Fill "changes" with only what the latest message states or corrects. Use null for everything else.
-- origin, destination: a city or airport, as a name.
+- origin, destination: a city or airport, as a name. With several places to stay at, "destination" is the first one.
 - departOn, returnOn: YYYY-MM-DD, always after today. Work out relative dates such as "next Friday". For "5 nights", add them to the departure date.
 - travellers: the number of people, including the user. "Me and my wife" is 2.
 - budget: the total in euros for the whole trip and everyone. If the message gives another currency, use null.
@@ -32,6 +34,10 @@ Fill "dates" only if the trip has dates and the latest message asks about other 
 - action "shift": they want to move or try the whole trip earlier or later. Put the number of days in "days", negative for earlier. "One week later" is 7.
 - action "add": they name other dates to try or compare. Put them in "departOn" and "returnOn" here, and use null for both in "changes".
 - action "choose": they choose a date option or go back to it, such as "go back to option A". Put its letter in "letter".
+
+Fill "stops" only if the latest message adds, changes or removes places to stay at after the first destination, in the order of the trip. Otherwise use null. Never put the first destination there.
+- action "set": they want to stay there too, or change its nights or area. Put the city in "destination", the number of nights in "nights" or null, and an area in "area" or null.
+- action "remove": they no longer want to go there.
 
 Fill "view" only if the latest message asks to sort or filter the options, without choosing one. Otherwise use null. "Show the fastest first" is a view, "I'll take the cheapest" is a pick.
 - list: "flights" or "stays", only if they name one.

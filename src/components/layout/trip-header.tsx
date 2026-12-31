@@ -8,7 +8,7 @@ import { Button } from "../ui/button";
 import { tripDates, tripTitle } from "./sidebar";
 
 interface TripHeaderProps {
-  trip: Pick<TripState, "details" | "demo" | "place" | "option" | "alternatives">;
+  trip: Pick<TripState, "details" | "demo" | "place" | "option" | "alternatives" | "stops">;
   /** Opens the date options in the planner. */
   onDates?: () => void;
   /** Opens the conversations on a small screen. Left out when the sidebar is always there. */
@@ -26,7 +26,7 @@ export function TripHeader({ trip, onMenu, menuButtonRef, modes, planner, onDate
   useEffect(() => {
     if (focus) heading.current?.focus();
   }, [focus]);
-  const { details, demo, option, alternatives } = trip;
+  const { details, demo, option, alternatives, stops } = trip;
   const dates = tripDates(details);
   return (
     <header className="flex flex-wrap items-center gap-2 border-b px-4 py-3 sm:px-6">
@@ -36,7 +36,7 @@ export function TripHeader({ trip, onMenu, menuButtonRef, modes, planner, onDate
         </Button>
       )}
       <Flag country={placeOf(trip)?.country} className="w-8" />
-      <h1 ref={heading} tabIndex={-1} className="outline-none min-w-0 flex-1 truncate text-xl leading-9 font-semibold sm:text-2xl sm:leading-9">{tripTitle(details)}</h1>
+      <h1 ref={heading} tabIndex={-1} className="outline-none min-w-0 flex-1 truncate text-xl leading-9 font-semibold sm:text-2xl sm:leading-9">{[tripTitle(details), ...stops.map((stop) => stop.destination)].join(", ")}</h1>
       {modes}
       {planner && (
         <Button

@@ -1,3 +1,4 @@
+import { runInDurableObject } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
 import { MockLanguageModelV4 } from "ai/test";
 import { describe, expect, it } from "vitest";
@@ -133,6 +134,10 @@ describe("daily limits", () => {
   });
 
   it("tells the user and does not call the LLM", async () => {
+    // The trips above count for everyone's total, and must not decide when one browser is stopped.
+    await runInDurableObject(exports.UsageLimits.getByName("all-visitors"), (_instance, { storage }) => {
+      for (const table of ["usage", "totals"]) storage.sql.exec(`DELETE FROM ${table}`);
+    });
     let calls = 0;
     const counting = { read: async () => (calls++, { changes: {}, pick: null, watch: null, answer: null }) };
     const messages = Array.from({ length: DAILY_LIMITS.messages.browser + 1 }, () => "hi");

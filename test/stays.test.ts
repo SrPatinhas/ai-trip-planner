@@ -74,6 +74,7 @@ describe("LiteApiStays", () => {
         breakfast: false,
         photo: null,
         stars: null,
+        country: null,
       },
     ]);
 
@@ -107,6 +108,39 @@ describe("LiteApiStays", () => {
     expect(cancelTerms(first!)).toBe("Free to cancel until Sun, 9 May 2027, 22:00 GMT");
     expect(second).toMatchObject({ refundable: true, feeFrom: null, breakfast: false, photo: null });
     expect(cancelTerms(second!)).toBe("Refundable, terms not stated");
+  });
+
+  it("looks for a stop in the country of the trip first, and elsewhere only when it isn't there", async () => {
+    const asked: string[] = [];
+    const answers: Record<string, object[]> = {
+      "Siena, Italy": [{ placeId: "siena", displayName: "Siena", formattedAddress: "Province of Siena, Italy" }],
+      "Valencia, Spain": [{ placeId: "valencia", displayName: "Val\u00e8ncia", formattedAddress: "Spain" }],
+      // What the real service answers: things that only resemble it.
+      "Bratislava, Austria": [{ placeId: "embassy", displayName: "Austrian Embassy", formattedAddress: "Old Town, Slovakia" }, { placeId: "outlet", displayName: "Outlet Bratislava", formattedAddress: "Parndorf, Austria" }],
+      Bratislava: [{ placeId: "bratislava", displayName: "Bratislava", formattedAddress: "Slovakia" }],
+      "Santa Croce, Florence, Italy": [{ placeId: "croce", displayName: "Santa Croce", formattedAddress: "Florence, Metropolitan City of Florence, Italy" }],
+    };
+    const searched: string[] = [];
+    vi.stubGlobal("fetch", async (input: URL, init: RequestInit) => {
+      const url = new URL(input);
+      if (url.pathname.endsWith("/places")) {
+        asked.push(url.searchParams.get("textQuery")!);
+        return Response.json({ data: answers[asked.at(-1)!] ?? [] });
+      }
+      if (url.pathname.endsWith("/hotelTypes")) return Response.json({ data: [{ id: 201, name: "Apartments" }] });
+      searched.push(JSON.parse(init.body as string).placeId);
+      return Response.json({ data: [{ hotelId: "h", roomTypes: [{ offerId: "o", rates: [rate(50)] }] }], hotels: [{ id: "h", name: "Test", country_code: "sk" }] });
+    });
+    const find = (destination: string, near: string, stayArea = "anywhere") =>
+      new LiteApiStays("sand_example").search({ ...query, destination, stayArea, near });
+    await find("Siena", "IT");
+    await find("Valencia", "ES");
+    await find("Santa Croce", "IT").catch(() => {});
+    await find("Florence", "IT", "Santa Croce");
+    // A hotel abroad is no mistake here, and its country is passed on for the screen.
+    expect(await find("Bratislava", "AT")).toMatchObject([{ country: "SK" }]);
+    expect(searched).toEqual(["siena", "valencia", "croce", "bratislava"]);
+    expect(asked.slice(-2)).toEqual(["Bratislava, Austria", "Bratislava"]);
   });
 
   it("searches in the country that the flights go to, and drops hotels from another one", async () => {
@@ -218,14 +252,14 @@ describe("summarise", () => {
   } as StayOffer;
 
   it("includes fees paid at the stay in the total", () => {
-    const { totals, left } = summarise({ flight: null, stay, budget: 200 });
+    const { totals, left } = summarise({ flight: null, stays: [{ key: "stay", offer: stay, place: null }], budget: 200 });
     expect(totals).toEqual([{ amount: 192.3, currency: "EUR" }]);
     expect(left).toBe(7.7);
   });
 
   it("does not compare the budget with another currency", () => {
     const inPounds = { ...stay, payAtStay: null, price: { amount: 10, currency: "GBP" } };
-    expect(summarise({ flight: null, stay: inPounds, budget: 200 }).left).toBeNull();
+    expect(summarise({ flight: null, stays: [{ key: "stay", offer: inPounds, place: null }], budget: 200 }).left).toBeNull();
   });
 
   it("does not count an expired flight price as current", () => {
@@ -235,7 +269,7 @@ describe("summarise", () => {
       price: { amount: 100, currency: "EUR" },
       expiresAt: "2027-03-01T10:00:00Z",
     } as FlightOffer;
-    const at = (time: string) => summarise({ flight, stay: null, budget: 200 }, Date.parse(time));
+    const at = (time: string) => summarise({ flight, stays: [], budget: 200 }, Date.parse(time));
     expect(at("2027-03-01T09:59:00Z")).toMatchObject({ expired: false, left: 100 });
     expect(at("2027-03-01T10:00:00Z")).toMatchObject({ expired: true, left: null });
   });

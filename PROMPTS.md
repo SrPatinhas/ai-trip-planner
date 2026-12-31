@@ -2861,3 +2861,16 @@ Step R4a: flights show their bags, change and refund terms and logo, and stays t
 **Outcome**
 
 The review of #20 and #21 posted its last findings just before the merge, so they are fixed first, in a pull request of their own. A stay search now always knows the country, a request to sort or filter keeps to the list it names, and nights are counted from the day the flight lands. The next entry has the step itself.
+
+## 032: Several destinations in one trip
+
+- **Date:** 2026-12-31
+- **Tool:** Claude Code (Claude Opus 5.6)
+
+**Prompt**
+
+> both PRs merged, move on to R4b
+
+**Outcome**
+
+Step R4b: up to three more places after the first destination, each with its nights, its own list of stays and its own approval and booking. They can be added, changed and removed in the chat, by voice and in the planner. Each stay in a booking has a key of its own, and the existing booking tests pass unchanged. A test with the real services showed that the flight provider can't tell where a town like Siena is, so the stay search looks it up itself.

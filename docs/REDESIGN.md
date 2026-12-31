@@ -48,7 +48,8 @@ Stack: TanStack Start, React 19, Vite 8, Cloudflare Agents (one Durable Object p
 - **Alternatives sit beside the working trip.** `details`, `flights`, `stays` and `transport` stay as the active option, so existing logic and tests hold. `TripState.alternatives` keeps the others, and selecting one swaps it in. Once something is held at a provider, the others are view-only.
 - **What is on screen lives in the state.** A new `view` (list, sort, filters) is set through a callable, so "the second option" means the same thing in chat, voice and on the page.
 - **The LLM still only reads.** `Reading` in `src/agent/assistant.ts` gains a structured `request`, such as shift dates or find cheaper. Code decides and runs it. `DemoAssistant` learns the same requests.
-- **Booking items get a `key`** next to `kind`, because a trip can have several stays. `isHeld`, `moveItem` and workflow step names use it. Saved bookings without one still load.
+- **Booking items get a `key`** next to `kind`, because a trip can have several stays. `isHeld`, `moveItem` and workflow step names use it. Saved bookings without one still load. The flight and the first stay keep `flight` and `stay` as their keys, and every other stay has `stay-<id>`.
+- **A trip has one first destination and up to three stops.** Flights go to the first destination and back from there. A stop has a number of nights, and the first destination keeps the rest, so that moving the dates or choosing a later flight changes only that stay. Flights home from another city and travel between the places are not part of it.
 - **New state fields have defaults** filled in by `onStart`, as today.
 
 ## Phases

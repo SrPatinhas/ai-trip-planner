@@ -6,7 +6,9 @@ import type { Place } from "../domain/place";
 import type { StayOffer } from "../domain/stays";
 import type { TransportLink } from "../domain/transport";
 import type { PriceWatch } from "../domain/watch";
-import { emptyDetails, type TripDetails } from "../domain/trip";
+import { FIRST_STAY, plannedNights, type StayDates, stayKey, stayKeys, type Stop } from "../domain/stops";
+import type { PlacedStay } from "../domain/summary";
+import { emptyDetails, nights, type TripDetails } from "../domain/trip";
 
 export interface ChatMessage {
   id: string;
@@ -39,6 +41,8 @@ export interface DateOption {
   flights: Choice<FlightOffer>;
   transport: Choice<TransportLink>;
   stays: Choice<StayOffer>;
+  /** The stays at the stops, by their keys. */
+  moreStays?: Record<string, Choice<StayOffer>>;
 }
 
 /** Everything the browser sees. It is sent to the page, so it must never hold personal data. */
@@ -64,10 +68,15 @@ export interface TripState {
   /** How each list is sorted and filtered. It is kept here, so that a number means the same in the chat, in a call and on the page. */
   views: Record<ListName, ListView>;
   details: TripDetails;
+  /** The places after the first destination, in the order of the trip. Every date option has the same ones. */
+  stops: Stop[];
   flights: Choice<FlightOffer>;
   /** Links only, so nothing is ever selected here. */
   transport: Choice<TransportLink>;
+  /** The stay at the first destination. */
   stays: Choice<StayOffer>;
+  /** The stays at the stops, by their keys. */
+  moreStays: Record<string, Choice<StayOffer>>;
   /** The latest booking run, or null before the first one. */
   booking: Booking | null;
   watch: PriceWatch | null;
@@ -102,9 +111,11 @@ export const initialTripState: TripState = {
   comparing: false,
   views: { flights: defaultView, stays: defaultView },
   details: emptyDetails,
+  stops: [],
   flights: noChoice,
   transport: noChoice,
   stays: noChoice,
+  moreStays: {},
   booking: null,
   watch: null,
   timeZone: "UTC",
@@ -114,12 +125,42 @@ export const initialTripState: TripState = {
 export const selected = <Option extends { id: string }>(choice: Choice<Option>): Option | null =>
   choice.options.find(({ id }) => id === choice.selectedId) ?? null;
 
+/** What a trip has to say about its stays. A trip without stops needs only the first one. */
+export type WithStays = Pick<TripState, "stays"> & Partial<Pick<TripState, "stops" | "moreStays">>;
+
+export const stayOf = ({ stays, moreStays }: WithStays, key: string): Choice<StayOffer> =>
+  key === FIRST_STAY ? stays : (moreStays?.[key] ?? noChoice);
+
+/** The trip as it is for one of its stays, so that every rule about "the stay" works for any of them. */
+export const atStay = <Trip extends WithStays>(trip: Trip, key: string): Trip => ({ ...trip, stays: stayOf(trip, key) });
+
+/** The stay whose list waits for a choice. */
+export const openStay = (trip: WithStays): string | null =>
+  stayKeys(trip).find((key) => stayOf(trip, key).status === "ready" && !selected(stayOf(trip, key))) ?? null;
+/** The trip with that list as its stays, for the chat and calls. */
+export const atOpenStay = <Trip extends WithStays>(trip: Trip): Trip => atStay(trip, openStay(trip) ?? FIRST_STAY);
+
+/** The place of a stay by name, or null when the trip has only one, so that nothing needs to tell them apart. */
+export const stayPlace = ({ details, stops }: Pick<TripState, "details"> & { stops?: Stop[] }, key: string): string | null =>
+  stops?.length ? (stops.find((stop) => stayKey(stop) === key)?.destination ?? details.destination) : null;
+
+/** The chosen stays in the order of the trip. */
+export const chosenStays = (trip: WithStays & Pick<TripState, "details">): PlacedStay[] =>
+  stayKeys(trip).flatMap((key) => {
+    const offer = selected(stayOf(trip, key));
+    return offer ? [{ key, offer, place: stayPlace(trip, key) }] : [];
+  });
+
+/** Whether the trip has a flight and a stay for every place. */
+export const isComplete = (trip: WithStays & Pick<TripState, "flights">): boolean =>
+  selected(trip.flights) !== null && stayKeys(trip).every((key) => selected(stayOf(trip, key)));
+export const isAllHeld = (trip: Pick<TripState, "booking"> & { stops?: Stop[] }): boolean =>
+  ["flight", ...stayKeys(trip)].every((key) => isHeld(trip.booking, key));
+
 /** The list the user is being asked to choose from, if any. */
-export function openList(trip: Pick<TripState, "flights" | "stays">): "flights" | "stays" | null {
-  const isOpen = (part: "flights" | "stays") =>
-    trip[part].status === "ready" && !selected<{ id: string }>(trip[part]);
-  if (isOpen("flights")) return "flights";
-  return isOpen("stays") ? "stays" : null;
+export function openList(trip: WithStays & Pick<TripState, "flights">): "flights" | "stays" | null {
+  if (trip.flights.status === "ready" && !selected(trip.flights)) return "flights";
+  return openStay(trip) ? "stays" : null;
 }
 
 /** The options of a list that are on screen, in their order. */
@@ -130,17 +171,17 @@ export const shownStays = ({ stays, views }: Pick<TripState, "stays" | "views">)
 
 /** The list that the chat shows, which is what "the second one" is about. */
 export const shownList = (
-  trip: Pick<TripState, "flights" | "stays" | "comparing" | "alternatives">,
+  trip: WithStays & Pick<TripState, "flights" | "comparing" | "alternatives">,
 ): "dates" | "flights" | "stays" | null => (trip.comparing && trip.alternatives.length > 0 ? "dates" : openList(trip));
 
 /** Names what is in that list, so that a choice from an older one is not mixed up. */
-export function shownListId(trip: Pick<TripState, "flights" | "stays" | "comparing" | "alternatives" | "option" | "views">): string | null {
+export function shownListId(trip: WithStays & Pick<TripState, "flights" | "comparing" | "alternatives" | "option" | "views">): string | null {
   const list = shownList(trip);
   if (list === "dates") return [trip.option, ...trip.alternatives].map(({ id }) => id).toSorted().join();
   if (!list) return null;
   const { sort, only } = trip.views[list];
   // Another order gives the same options other numbers.
-  return [trip[list].searchId, ...(sort === defaultView.sort ? [] : [sort]), ...only.toSorted()].join();
+  return [(list === "flights" ? trip.flights : atOpenStay(trip).stays).searchId, ...(sort === defaultView.sort ? [] : [sort]), ...only.toSorted()].join();
 }
 
 export const placeOf = ({ place, details }: Pick<TripState, "place" | "details">): Place | null =>
@@ -150,30 +191,41 @@ export const placeOf = ({ place, details }: Pick<TripState, "place" | "details">
 export type Searches = Pick<TripState, "flights" | "transport" | "stays">;
 
 /**
- * The nights that a stay has to cover. They start on the day the chosen flight
- * lands, which is not the day it leaves when it flies overnight. Until one is
+ * The nights that a stay has to cover. The first ones start on the day the chosen
+ * flight lands, which is not the day it leaves when it flies overnight. Until one is
  * chosen, the cheapest one counts, because estimates use it too.
  */
-export function stayDates({ details, flights }: Pick<TripState, "details" | "flights">) {
+export function stayDates({ details, flights, stops = [] }: Pick<TripState, "details" | "flights"> & { stops?: Stop[] }, key = FIRST_STAY) {
   const flight = selected(flights) ?? cheapest(flights.options, ({ price }) => price.amount);
-  const checkIn = flight?.outbound.arriveAt.slice(0, 10) ?? details.departOn;
-  return checkIn && details.returnOn ? { checkIn, checkOut: details.returnOn } : null;
+  return plannedNights(flight?.outbound.arriveAt.slice(0, 10) ?? details.departOn, details.returnOn, stops, key);
+}
+
+/** All nights of the trip, at every place. */
+export function tripNights(trip: Pick<TripState, "details" | "flights">): number | null {
+  const dates = stayDates({ details: trip.details, flights: trip.flights });
+  return dates && nights(dates);
 }
 
 /** The nights that the stays in the list were searched for. The flight can be gone by now, but they stay the same. */
-export function searchedStayDates({ stays, details }: Pick<TripState, "stays" | "details">) {
+export function searchedStayDates({ stays }: Pick<TripState, "stays">): StayDates | null {
   if (!stays.inputs) return null;
-  const [, checkIn] = JSON.parse(stays.inputs) as (string | null)[];
-  return checkIn && details.returnOn ? { checkIn, checkOut: details.returnOn } : null;
+  const [, checkIn, checkOut] = JSON.parse(stays.inputs) as (string | null)[];
+  return checkIn && checkOut ? { checkIn, checkOut } : null;
 }
 
-/** Everything that a search depends on, as text to compare. */
-export function searchInputs(part: keyof Searches, { details, flights }: TripState): string {
+/** Everything that a search depends on, as text to compare. `key` names the stay. */
+export function searchInputs(part: keyof Searches, { details, flights, stops }: Pick<TripState, "details" | "flights" | "stops">, key = FIRST_STAY): string {
   const { origin, destination, departOn, returnOn, travellers } = details;
+  const dates = stayDates({ details, flights, stops }, key);
+  const stop = stops.find((candidate) => stayKey(candidate) === key);
+  const wishes = [travellers, details.stayType, stop ? stop.area : details.stayArea, details.nightlyBudget];
   const inputs = {
     flights: [origin, destination, departOn, returnOn, travellers],
     transport: [details.transportFrom, origin, selected(flights)?.outbound.from],
-    stays: [destination, stayDates({ details, flights })?.checkIn ?? departOn, returnOn, travellers, details.stayType, details.stayArea, details.nightlyBudget],
+    stays: stop
+      ? // The first destination says in which country to look first.
+        [stop.destination, dates?.checkIn, dates?.checkOut, ...wishes, destination]
+      : [destination, dates?.checkIn ?? departOn, dates?.checkOut ?? returnOn, ...wishes],
   };
   return JSON.stringify(inputs[part]);
 }
@@ -184,11 +236,19 @@ export function withoutOutdated(trip: TripState): TripState {
   // Transport depends on the chosen flight, so the flights come first.
   for (const part of ["flights", "transport", "stays"] as const) {
     // What is booked stays, whatever happened to the trip around it.
-    const kind = part === "stays" ? "stay" : "flight";
-    if (trip.booking?.running || isHeld(trip.booking, kind)) continue;
+    if (trip.booking?.running || isHeld(trip.booking, part === "stays" ? FIRST_STAY : "flight")) continue;
     if (current[part].status !== "idle" && current[part].inputs !== searchInputs(part, current)) {
       current[part] = noChoice;
     }
   }
+  // Every stop has a stay here, and nothing else has.
+  current.moreStays = Object.fromEntries(
+    trip.stops.map((stop) => {
+      const key = stayKey(stop);
+      const choice = stayOf(trip, key);
+      const isKept = trip.booking?.running || isHeld(trip.booking, key) || choice.inputs === searchInputs("stays", current, key);
+      return [key, isKept ? choice : noChoice];
+    }),
+  );
   return current;
 }

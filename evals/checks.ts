@@ -1,32 +1,37 @@
 import type { TripState } from "../src/agent/state";
 import { costsOf, dateOptions, viewOf } from "../src/agent/date-options";
-import { selected, stayDates } from "../src/agent/state";
+import { chosenStays, selected, stayDates, stayOf } from "../src/agent/state";
 import type { Money } from "../src/domain/money";
 import { summarise } from "../src/domain/summary";
 import { fullPrice } from "../src/domain/stays";
+import { stayKeys } from "../src/domain/stops";
 import { nights } from "../src/domain/trip";
 
 const AMOUNT = /(?:€|\beur)\s?(\d[\d,]*(?:\.\d+)?)|(\d[\d,]*(?:\.\d+)?)\s?(?:€|euros?\b|eur\b)/gi;
 
 /** Every amount that the user gave or a search returned, so far. `found` adds prices that are not on screen. */
-function knownAmounts({ details, flights, stays, booking, watch }: TripState, found: Money[]): number[] {
+function knownAmounts(trip: TripState, found: Money[]): number[] {
+  const { details, flights, booking, watch } = trip;
+  const keys = stayKeys(trip);
   const { totals, left } = summarise({
     flight: selected(flights),
-    stay: selected(stays),
+    stays: chosenStays(trip),
     budget: details.budget,
   });
   const prices = [
     ...flights.options.map(({ price }) => price),
-    ...stays.options.flatMap((stay) => (stay.payAtStay ? [stay.price, stay.payAtStay, fullPrice(stay)] : [stay.price])),
+    ...keys.flatMap((key) => stayOf(trip, key).options).flatMap((stay) => (stay.payAtStay ? [stay.price, stay.payAtStay, fullPrice(stay)] : [stay.price])),
     ...(booking?.items.map(({ price }) => price) ?? []),
     ...(watch?.history.map(({ price }) => price) ?? []),
     ...found,
     ...totals,
   ].map(({ amount }) => amount);
   const { nightlyBudget, budget } = details;
-  const dates = stayDates({ details, flights });
-  const stayLimit = dates && nightlyBudget ? nightlyBudget * nights(dates) : null;
-  return [...prices, budget, nightlyBudget, stayLimit, watch?.target, left && Math.abs(left)].filter(
+  const stayLimits = keys.map((key) => {
+    const dates = stayDates(trip, key);
+    return dates && nightlyBudget ? nightlyBudget * nights(dates) : null;
+  });
+  return [...prices, budget, nightlyBudget, ...stayLimits, watch?.target, left && Math.abs(left)].filter(
     (amount) => amount != null,
   );
 }
