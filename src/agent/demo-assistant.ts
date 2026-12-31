@@ -15,7 +15,7 @@ const NUMBER_WORDS = ["one", "two", "three", "four", "five", "six", "seven", "ei
 const PLACE = "([\\p{L}][\\p{L}'. -]*?)(?=\\s+(?:to|from|on|in|for|with|leaving|departing|returning|and|next|by)\\b|\\s*[,.;!?\\d]|\\s*$)";
 
 /** "I want to return later" names no place. */
-const NO_VERB = "(?!(?:return|come|go|leave|move|change|travel|fly|visit|see|stay|spend|book|be|get|make|add|try|take|have|know|plan|look|show)\\b)";
+const NO_VERB = "(?!(?:return|come|go|leave|move|change|travel|fly|visit|see|stay|spend|book|be|get|make|add|try|take|have|know|plan|look|show)\\b(?!'))";
 
 /**
  * Reads messages with patterns instead of an LLM, so the app can be tried and
@@ -72,10 +72,14 @@ export class DemoAssistant implements Assistant {
       }
     }
     // An answer such as "from Rossio" names the start of the airport transfer, not a new trip.
-    if (context.asked === "transportFrom" && !view) {
+    if (context.asked === "transportFrom" && (from || !view)) {
       const rest = withoutTransferRoute(changes, Boolean(from));
       const alone = Object.keys(rest).length === 0 && !text.endsWith("?");
-      return onlyChanges({ ...rest, transportFrom: from?.[1] ?? (alone ? text : undefined) });
+      if (view) delete rest.stayType;
+      return {
+        ...onlyChanges({ ...rest, transportFrom: from?.[1] ?? (alone ? text : undefined) }),
+        ...(view && { view }),
+      };
     }
     if (!view && context.asked && Object.keys(changes).length === 0 && !text.endsWith("?")) {
       const asked = context.asked;

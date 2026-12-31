@@ -106,10 +106,14 @@ it("tries a photo again before it says that there is none", () => {
   }
 });
 
-it("shares fees in another currency too, without converting them", () => {
-  const abroad = { ...stay, payAtStay: { amount: 20, currency: "USD" } };
+it.each([
+  [20, "USD", "€100.00 + US$10.00 each"],
+  [100, "JPY", "€100.00 + JP¥50 each"],
+  [101, "JPY", "about €100.00 + JP¥51 each"],
+])("shares fees of %i %s without converting them", (amount, currency, expected) => {
+  const abroad = { ...stay, payAtStay: { amount, currency } };
   render(<StayOptions trip={{ ...trip, stays: { ...trip.stays, options: [abroad] } } as TripState} {...planner} />);
-  expect(screen.getByRole("radio").closest("label")!.textContent).toContain("€100.00 + US$10.00 each");
+  expect(within(screen.getByRole("radio").closest("label")!).getByText(expected, { exact: true })).toBeTruthy();
 });
 
 it("counts the nights at the stay and not the one on the plane", () => {

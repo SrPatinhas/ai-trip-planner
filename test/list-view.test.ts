@@ -174,6 +174,10 @@ describe("a request that names its list", () => {
     const { details, views } = await runInDurableObject(agent, (instance: TripAgent) => instance.state);
     expect(details.transportFrom).toBeNull();
     expect(views.flights.sort).toBe("fastest");
+    await agent.sendMessage("From Rossio, show the cheapest first");
+    const after = await runInDurableObject(agent, (instance: TripAgent) => instance.state);
+    expect(after.details).toMatchObject({ origin: "Lisbon", transportFrom: "Rossio" });
+    expect(after.views.flights.sort).toBe("cheapest");
   });
 });
 
