@@ -143,8 +143,12 @@ describe("DemoAssistant", () => {
     });
   });
 
-  it("reads destinations with an apostrophe after a verb prefix", async () => {
-    expect(await read("from Lisbon to Be'er Sheva")).toEqual({ origin: "Lisbon", destination: "Be'er Sheva" });
+  it.each([
+    ["from Lisbon to Be'er Sheva", "Lisbon", "Be'er Sheva"],
+    ["From Phoenix to Show Low", "Phoenix", "Show Low"],
+    ["from phoenix to show low", "phoenix", "show low"],
+  ])("reads the route in %s", async (message, origin, destination) => {
+    expect(await read(message)).toEqual({ origin, destination });
   });
 
   it("does not read a year as the budget", async () => {
@@ -260,6 +264,7 @@ describe("requests about other dates", () => {
   ])("%s", async (message, dates) => expect(await read(message)).toMatchObject({ dates, changes: {} }));
 
   it("does not take a wish for a route", async () => {
+    expect((await read("I want to return later.")).changes).toEqual({});
     expect((await read("I want to return two days later.")).changes).toEqual({});
     expect((await read("I want to go to Rome")).changes).toEqual({ destination: "Rome" });
     expect((await read("Move the trip one week later, from Porto to Athens")).changes).toMatchObject({ origin: "Porto", destination: "Athens" });
@@ -331,6 +336,8 @@ describe("requests to sort or filter", () => {
     ["Only direct flights with a bag, please", { only: ["direct", "bag"] }],
     ["show only refundable hotels", { only: ["refundable"] }],
     ["Show all flights", { all: true }],
+    ["Show the fastest flights before the hotel", { list: "flights", sort: "fastest" }],
+    ["After the flight, show the cheapest hotels", { list: "stays", sort: "cheapest" }],
   ])("%s", async (message, view) => expect(await read(message, { asked: "stayArea" })).toMatchObject({ view, changes: {}, pick: null }));
 
   it("does not take a choice or a wish for one", async () => {

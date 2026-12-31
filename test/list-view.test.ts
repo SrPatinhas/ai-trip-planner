@@ -162,7 +162,7 @@ describe("a request that names its list", () => {
     await agent.setView("stays", { sort: "rating", only: ["refundable"] });
     await agent.sendMessage("Show all flights");
     expect((await state()).views).toEqual({ flights: { sort: "fastest", only: [] }, stays: { sort: "rating", only: ["refundable"] } });
-    await agent.sendMessage("Show the cheapest hotels first");
+    await agent.sendMessage("Show the cheapest hotels after my flight");
     expect((await state()).views).toEqual({ flights: { sort: "fastest", only: [] }, stays: { sort: "cheapest", only: ["refundable"] } });
   });
 

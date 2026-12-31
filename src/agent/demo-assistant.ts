@@ -14,7 +14,7 @@ const NUMBER_WORDS = ["one", "two", "three", "four", "five", "six", "seven", "ei
 /** A place name runs until punctuation, a digit or a word that starts the next detail. */
 const PLACE = "([\\p{L}][\\p{L}'. -]*?)(?=\\s+(?:to|from|on|in|for|with|leaving|departing|returning|and|next|by)\\b|\\s*[,.;!?\\d]|\\s*$)";
 
-/** "I want to return later" names no place. */
+/** Without an explicit route, "I want to return later" names no place. */
 const NO_VERB = "(?!(?:return|come|go|leave|move|change|travel|fly|visit|see|stay|spend|book|be|get|make|add|try|take|have|know|plan|look|show)\\b(?!'))";
 
 /**
@@ -44,7 +44,9 @@ export class DemoAssistant implements Assistant {
     // Without the dates, "May 12 to May 16" is not a route.
     const route = text.replace(DATE, ";");
     const from = new RegExp(`\\bfrom ${PLACE}`, "iu").exec(route);
-    const to = new RegExp(`\\b(?:to|visit) ${NO_VERB}${PLACE}`, "iu").exec(route);
+    // In "from Phoenix to Show Low", "to" links two places instead of introducing a verb.
+    const explicitTo = from && new RegExp(`^\\s+to ${PLACE}`, "iu").exec(route.slice(from.index + from[0].length));
+    const to = explicitTo ?? new RegExp(`\\b(?:to|visit) ${NO_VERB}${PLACE}`, "iu").exec(route);
     const pair = new RegExp(`^(\\p{L}(?:(?! to )[\\p{L}'. -])*?) to ${NO_VERB}${PLACE}`, "iu").exec(route);
     if (from ?? pair) changes.origin = (from ?? pair)![1];
     if (to) changes.destination = to[1];
@@ -155,7 +157,13 @@ const FILTERS: [RegExp, string][] = [
 
 /** Understands "show the fastest first", "only direct flights with a bag" and "show all flights". */
 function readView(text: string): ViewRequest | null {
-  const list = /\bflights?\b/i.test(text) ? { list: "flights" as const } : STAY.test(text) ? { list: "stays" as const } : {};
+  const action = /\b(?:sort|order|show|list|clear|remove)\b/i.exec(text);
+  // "Show the cheapest hotels after my flight" names hotels as the thing to show.
+  const target = text.slice(action?.index ?? 0).split(/\b(?:after|before|once|when)\b/i, 1)[0]!;
+  const flight = /\bflights?\b/i.exec(target);
+  const stay = STAY.exec(target);
+  const list: Pick<ViewRequest, "list"> =
+    flight && (!stay || flight.index < stay.index) ? { list: "flights" } : stay ? { list: "stays" } : {};
   if (/\bshow (?:me )?(?:all|every)\b|\b(?:clear|remove) (?:the |all )?filters?\b/i.test(text)) return { ...list, all: true };
   const sort = /\b(?:sort|order|show|list)\b|\bfirst[.!?]?$/i.test(text) ? SORTS.find(([words]) => words.test(text))?.[1] : undefined;
   const only = /\b(?:only|just)\b/i.test(text) ? FILTERS.filter(([words]) => words.test(text)).map(([, filter]) => filter) : [];
