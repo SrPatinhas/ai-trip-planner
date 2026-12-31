@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { itemsToBook } from "../../src/agent/booking-items";
@@ -14,7 +14,7 @@ const leg = (from: string, to: string, day: string) => ({ from, to, departAt: `$
 const flight = { id: "A", airline: "Air A", price: money(100), expiresAt: "2099-01-01T00:00:00Z", outbound: leg("LIS", "FCO", "2027-05-12"), inbound: leg("FCO", "LIS", "2027-05-16") };
 const stay = { id: "s", name: "Casa", address: null, rating: null, room: "Double room", price: money(200), payAtStay: null, refundable: true, feeFrom: null, country: "IT" };
 const chosen = (option: { id: string }) => ({ ...noChoice, status: "ready", options: [option], selectedId: option.id, searchId: "one", inputs: JSON.stringify(["", "2027-05-12", "2027-05-16"]) });
-const visit = { place: "Rome", from: "2027-05-12", to: "2027-05-16" };
+const visit = { place: "Rome", country: "IT", from: "2027-05-12", to: "2027-05-16" };
 const experience = (id: string, changes = {}) => ({
   id, title: `Tour ${id}`, description: "Nice.", photo: null, minutes: { from: 120, to: 120 }, price: money(30), rating: 4.5, reviews: 10,
   freeCancellation: true, categories: ["Outdoors"], url: `https://www.viator.com/tours/${id}?pid=P1&mcid=2`, ...changes,
@@ -37,8 +37,8 @@ const titles = () => within(screen.getByRole("list", { name: "Experiences" })).g
 
 describe("the experiences", () => {
   it("are only offered once everything is booked", () => {
-    const { container, rerender } = render(<Experiences trip={unbooked} {...actions} />);
-    expect(container.textContent).toBe("");
+    const { rerender } = render(<Experiences trip={unbooked} {...actions} />);
+    expect(screen.queryByRole("button", { name: /Find things to do/ })).toBeNull();
     expect(quickActions(booked)).toEqual([{ kind: "planner", label: "Find things to do", tab: "experiences" }]);
     rerender(<Experiences trip={booked} {...actions} />);
     expect(screen.getByRole("button", { name: "Find things to do in Rome" })).toBeTruthy();
@@ -78,6 +78,25 @@ describe("the experiences", () => {
     expect(onRemove).toHaveBeenCalledWith("1");
   });
 
+  it("keeps the disclosure after cancellation and restores focus after the last removal", async () => {
+    const cancelled = { ...withAdded({ rating: null }), booking: null };
+    const { rerender } = render(<Experiences trip={cancelled} {...actions} />);
+    expect(screen.queryByRole("button", { name: /Find things to do/ })).toBeNull();
+    expect(screen.getByRole("link", { name: /Book on Viator/ })).toBeTruthy();
+    expect(screen.getByText(/Booking on Viator is real and costs money.*earn a commission/)).toBeTruthy();
+    expect(screen.getByText(/10 reviews \(rating unavailable\)/)).toBeTruthy();
+
+    const user = userEvent.setup();
+    await user.tab();
+    await user.tab();
+    const remove = screen.getByRole("button", { name: "Remove Tour 1" });
+    expect(document.activeElement).toBe(remove);
+    await user.keyboard("{Enter}");
+    rerender(<Experiences trip={{ ...cancelled, added: [] }} {...actions} />);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("region", { name: "Experiences" })));
+    expect(screen.getByText(/once your flight and every stay are booked/)).toBeTruthy();
+  });
+
   it("count in an estimated total, only while they fit the trip", () => {
     const { rerender } = render(<Summary trip={booked} />);
     expect(screen.getByText("Total").nextSibling!.textContent).toBe("€300.00");
@@ -88,6 +107,14 @@ describe("the experiences", () => {
     rerender(<><Summary trip={moved} /><Experiences trip={moved} {...actions} /></>);
     expect(screen.getByText("Total").nextSibling!.textContent).toBe("€300.00");
     expect(screen.getByText(/no longer goes there on those days/)).toBeTruthy();
+  });
+
+  it("excludes saved experiences and search results when only the stop's country changes", () => {
+    const trip = { ...withAdded(), stays: { ...booked.stays, options: [{ ...stay, country: "US" }] } };
+    render(<><Summary trip={trip} /><Experiences trip={trip} {...actions} /></>);
+    expect(screen.getByText("Total").nextSibling!.textContent).toBe("€300.00");
+    expect(screen.getByText(/no longer goes there on those days/)).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Experiences" })).toBeNull();
   });
 });
 

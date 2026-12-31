@@ -12,6 +12,10 @@ const MAX_FOUND = 24;
 const MAX_DESCRIPTION = 280;
 /** Sharp enough for a card. */
 const PHOTO_WIDTH = 480;
+const CITY_ALIASES: ReadonlyMap<string, string> = new Map([
+  ["US:new york", "new york city"],
+  ["US:washington", "washington dc"],
+]);
 
 const destinations = z.object({
   destinations: z.array(
@@ -82,19 +86,28 @@ export class ViatorExperiences implements ExperienceProvider {
   private async findDestination({ place, country }: ExperienceQuery, signal?: AbortSignal): Promise<number> {
     const { destinations: all } = await this.request("/destinations", destinations, { signal, cacheSeconds: WEEK });
     const byId = new Map(all.map((one) => [one.destinationId, one]));
-    const name = simple(cityOf(withoutChoiceAirportCode(place)));
+    const city = cityOf(withoutChoiceAirportCode(place));
+    const name = simple(city);
+    const alias = CITY_ALIASES.get(`${country}:${name}`);
     const airport = choiceAirportCode(place);
-    const named = all.filter((one) => simple(one.name) === name && !isType(one, "COUNTRY") && (!country || isIn(one, country, byId)));
-    const atAirport = airport ? named.filter(({ iataCodes }) => iataCodes?.includes(airport)) : named;
+    const named = all.filter((one) => {
+      const candidate = simple(one.name);
+      return (candidate === name || (candidate === alias && isType(one, "CITY"))) &&
+        !isType(one, "COUNTRY") && (!country || isIn(one, country, byId));
+    });
+    if (named.length === 0) throw new ProviderError(`Viator lists nothing under the name ${cityOf(place)}.`);
+
     // A region or province can have the name of its city.
-    const cities = atAirport.filter((one) => isType(one, "CITY"));
-    const [match, ...others] = cities.length > 0 ? cities : atAirport;
-    if (match && others.length === 0) return match.destinationId;
-    throw new ProviderError(
-      match || named.length > 0
-        ? `Viator has more than one ${cityOf(withoutChoiceAirportCode(place))}, and I can't tell which one is yours.`
-        : `Viator lists nothing under the name ${cityOf(place)}.`,
-    );
+    const cities = named.filter((one) => isType(one, "CITY"));
+    const candidates = cities.length > 0 ? cities : named;
+    const matches = airport ? candidates.filter(({ iataCodes }) => iataCodes?.includes(airport)) : candidates;
+    if (matches.length === 1) return matches[0]!.destinationId;
+    if (airport && matches.length === 0) {
+      const [onlyCity] = cities;
+      if (country && cities.length === 1 && onlyCity && !onlyCity.iataCodes?.length) return onlyCity.destinationId;
+      throw new ProviderError(`Viator couldn't match the airport ${airport} for ${city}.`);
+    }
+    throw new ProviderError(`Viator has more than one ${city}, and I can't tell which one is yours.`);
   }
 
   /** The names of Viator's labels by number. Without them there are only no categories to filter by. */

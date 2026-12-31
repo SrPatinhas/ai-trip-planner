@@ -22,6 +22,9 @@ const PLACES = [
   { destinationId: 11, name: "South Carolina", type: "STATE", parentDestinationId: 2 },
   { destinationId: 519, name: "Florence", type: "CITY", parentDestinationId: 10 },
   { destinationId: 520, name: "Florence", type: "CITY", parentDestinationId: 11 },
+  { destinationId: 12, name: "New York", type: "STATE", parentDestinationId: 2 },
+  { destinationId: 540, name: "New York City", type: "CITY", parentDestinationId: 12 },
+  { destinationId: 541, name: "Washington DC", type: "CITY", parentDestinationId: 2 },
   { destinationId: 530, name: "Portland", type: "CITY", parentDestinationId: 2, iataCodes: ["PDX"] },
   { destinationId: 531, name: "Portland", type: "CITY", parentDestinationId: 2, iataCodes: ["PWM"] },
 ];
@@ -38,11 +41,11 @@ const PRODUCT = {
   tags: [7, 8],
 };
 
-function stubViator(found: object[] = [PRODUCT], { labels = true, status = 200 } = {}) {
+function stubViator(found: object[] = [PRODUCT], { labels = true, status = 200, places = PLACES } = {}) {
   const searches: { headers: Record<string, string>; body: Record<string, unknown> }[] = [];
   vi.stubGlobal("fetch", async (input: URL, init: RequestInit) => {
     const { pathname } = new URL(input);
-    if (pathname.endsWith("/destinations")) return Response.json({ destinations: PLACES });
+    if (pathname.endsWith("/destinations")) return Response.json({ destinations: places });
     if (pathname.endsWith("/tags")) return labels ? Response.json({ tags: [{ tagId: 7, allNamesByLocale: { en: "Wine Tastings" } }] }) : new Response(null, { status: 500 });
     searches.push({ headers: init.headers as Record<string, string>, body: JSON.parse(init.body as string) });
     return status === 200 ? Response.json({ products: found, totalCount: found.length }) : Response.json({}, { status });
@@ -61,6 +64,24 @@ describe("the search on Viator", () => {
     await search({ place: "Florence, United States", country: "US" });
     await search({ place: "Portland (PWM), United States", country: "US" });
     expect(searches.slice(1).map(({ body }) => (body.filtering as { destination: string }).destination)).toEqual(["520", "531"]);
+  });
+
+  it.each([["New York", "540"], ["Washington", "541"]])("looks up the Viator city name for %s", async (place, destination) => {
+    const searches = stubViator();
+    await search({ place, country: "US" });
+    expect(searches[0]!.body).toMatchObject({ filtering: { destination } });
+  });
+
+  it("accepts a unique city in the country when Viator has no airport codes for it", async () => {
+    const searches = stubViator([PRODUCT], { places: [PLACES[1]!, { destinationId: 530, name: "Portland", type: "CITY", parentDestinationId: 2 }] });
+    await search({ place: "Portland (PDX), United States", country: "US" });
+    expect(searches[0]!.body).toMatchObject({ filtering: { destination: "530" } });
+  });
+
+  it("reports the airport mismatch when a unique city's codes do not include it", async () => {
+    const searches = stubViator([PRODUCT], { places: PLACES.filter(({ destinationId }) => destinationId !== 530) });
+    await expect(search({ place: "Portland (PDX), United States", country: "US" })).rejects.toThrow("couldn't match the airport PDX for Portland");
+    expect(searches).toEqual([]);
   });
 
   it("never guesses between places with the same name", async () => {
@@ -175,7 +196,7 @@ describe("experiences in a trip", () => {
     await agent.addExperience(options[0]!.id, searchId);
     expect(await agent.addExperience(options[0]!.id, searchId)).toBe("That is already in your trip.");
     await agent.findExperiences("stay", DEPART);
-    expect((await state()).experiences.visit).toEqual({ place: "Rome", from: DEPART, to: DEPART });
+    expect((await state()).experiences.visit).toEqual({ place: "Rome", country: "IT", from: DEPART, to: DEPART });
     expect(await agent.addExperience(options[1]!.id, searchId)).toContain("The list has changed");
     expect((await state()).added).toHaveLength(1);
   });

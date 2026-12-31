@@ -10,7 +10,7 @@ export interface Experience {
   minutes: { from: number; to: number } | null;
   /** The lowest price for one adult. The final one depends on the day and the option, and only Viator knows it. */
   price: Money;
-  /** Out of 5, or null without reviews. */
+  /** Out of 5, or null when the provider does not give an average. */
   rating: number | null;
   reviews: number;
   freeCancellation: boolean;
@@ -22,6 +22,8 @@ export interface Experience {
 /** Where and when an experience was searched for. */
 export interface Visit {
   place: string;
+  /** The country code resolved for this visit, or null when unknown. */
+  country: string | null;
   /** The first and last day, which are the same when the user chose one. */
   from: string;
   to: string;
@@ -29,8 +31,7 @@ export interface Visit {
 
 export type AddedExperience = Experience & { visit: Visit };
 
-/** `country` is the code of the country that the place is in, or null when it isn't known. */
-export type ExperienceQuery = Visit & { country: string | null };
+export type ExperienceQuery = Visit;
 
 /** The kinds that the page can filter by, and the words that show one in the provider's own labels. */
 const KINDS = {

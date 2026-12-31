@@ -388,15 +388,12 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
               </>
             }
             experiences={
-              <>
-                <Experiences
-                  trip={trip}
-                  onFind={(stay, day) => attempt(() => agent.stub.findExperiences(stay, day))}
-                  onAdd={(experience, searchId) => attempt(() => agent.stub.addExperience(experience, searchId))}
-                  onRemove={(experience) => attempt(() => agent.stub.removeExperience(experience))}
-                />
-                <EmptyTab>Things to do appear here once your flight and every stay are booked.</EmptyTab>
-              </>
+              <Experiences
+                trip={trip}
+                onFind={(stay, day) => attempt(() => agent.stub.findExperiences(stay, day))}
+                onAdd={(experience, searchId) => attempt(() => agent.stub.addExperience(experience, searchId))}
+                onRemove={(experience) => attempt(() => agent.stub.removeExperience(experience))}
+              />
             }
           />
         }

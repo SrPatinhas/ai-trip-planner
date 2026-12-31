@@ -43,17 +43,29 @@ const lengthSaid = ({ minutes }: Experience): string =>
 
 /** Things to do once the trip is booked, and what the user added. */
 export function Experiences({ trip, onFind, onAdd, onRemove }: { trip: TripState } & ExperienceActions) {
-  const added = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLElement>(null);
+  const visits = isTripBooked(trip) ? visitsOf(trip) : [];
+  const hasAdded = trip.added.length > 0;
   return (
-    <>
-      {isTripBooked(trip) && <Finder trip={trip} onFind={onFind} onAdd={onAdd} />}
-      {trip.added.length > 0 && <Added trip={trip} onRemove={onRemove} section={added} />}
-    </>
+    <section ref={panel} aria-label="Experiences" tabIndex={-1} className="grid gap-4">
+      {visits.length > 0 || hasAdded ? (
+        <Hint>
+          {trip.demo
+            ? "Outside demo mode, these come from Viator and are booked there."
+            : "This app doesn't book these. Booking on Viator is real and costs money, unlike the test bookings here. The links say where you came from, so whoever runs this app may earn a commission."}
+        </Hint>
+      ) : (
+        <p className="rounded-xl border border-dashed p-6 text-center text-muted-foreground">
+          Things to do appear here once your flight and every stay are booked.
+        </p>
+      )}
+      {visits.length > 0 && <Finder trip={trip} visits={visits} onFind={onFind} onAdd={onAdd} />}
+      {hasAdded && <Added trip={trip} onRemove={onRemove} next={panel} />}
+    </section>
   );
 }
 
-function Finder({ trip, onFind, onAdd }: { trip: TripState } & Pick<ExperienceActions, "onFind" | "onAdd">) {
-  const visits = visitsOf(trip);
+function Finder({ trip, visits, onFind, onAdd }: { trip: TripState; visits: ReturnType<typeof visitsOf> } & Pick<ExperienceActions, "onFind" | "onAdd">) {
   const [stay, setStay] = useState(visits[0]?.key);
   const [day, setDay] = useState("");
   const [filter, setFilter] = useState(NO_FILTER);
@@ -101,11 +113,6 @@ function Finder({ trip, onFind, onAdd }: { trip: TripState } & Pick<ExperienceAc
           </>
         )}
       </div>
-      <Hint>
-        {trip.demo
-          ? "Outside demo mode, these come from Viator and are booked there."
-          : "This app doesn't book these. Booking on Viator is real and costs money, unlike the test bookings here. The links say where you came from, so whoever runs this app may earn a commission."}
-      </Hint>
     </Section>
   );
 }
@@ -176,9 +183,9 @@ function Results({ trip, experiences, searchId, onAdd, next }: ResultsProps) {
   );
 }
 
-function Added({ trip, onRemove, section }: { trip: TripState; onRemove: ExperienceActions["onRemove"]; section: RefObject<HTMLDivElement | null> }) {
+function Added({ trip, onRemove, next }: { trip: TripState; onRemove: ExperienceActions["onRemove"]; next: RefObject<HTMLElement | null> }) {
   return (
-    <Section title="Added to your trip" note={<Hint>Not booked by this app</Hint>} ref={section} tabIndex={-1}>
+    <Section title="Added to your trip" note={<Hint>Not booked by this app</Hint>}>
       <ul aria-label="Added experiences" className="grid w-full gap-3">
         {trip.added.map((experience) => (
           <Card key={experience.id} experience={experience} travellers={trip.details.travellers ?? 1}>
@@ -190,7 +197,7 @@ function Added({ trip, onRemove, section }: { trip: TripState; onRemove: Experie
             )}
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
               <ProviderLink experience={experience} demo={trip.demo}>{trip.demo ? "Example link" : "Book on Viator"}</ProviderLink>
-              <ActionButton quiet blocked={trip.busy} next={section} label={`Remove ${experience.title}`} onAction={() => onRemove(experience.id)}>
+              <ActionButton quiet blocked={trip.busy} next={next} label={`Remove ${experience.title}`} onAction={() => onRemove(experience.id)}>
                 Remove
               </ActionButton>
             </div>
@@ -203,6 +210,8 @@ function Added({ trip, onRemove, section }: { trip: TripState; onRemove: Experie
 
 function Card({ experience, travellers, children }: { experience: Experience; travellers: number; children: ReactNode }) {
   const { title, photo, rating, reviews, freeCancellation, price } = experience;
+  const reviewCount = plural(reviews, "review");
+  const reviewSummary = reviews === 0 ? "No reviews yet" : rating === null ? `${reviewCount} (rating unavailable)` : `${rating}/5 from ${reviewCount}`;
   const box = "size-20 shrink-0 rounded-md bg-muted object-cover";
   return (
     <li aria-label={title} className="grid gap-2 rounded-lg border p-3">
@@ -210,7 +219,7 @@ function Card({ experience, travellers, children }: { experience: Experience; tr
         <Picture src={photo} alt={`Photo of ${title}`} className={box} fallback={<Hint className={cn("grid place-items-center", box)}>No photo</Hint>} />
         <span className="grid min-w-0 flex-[1_1_9rem] gap-0.5">
           <strong>{title}</strong>
-          <Hint>{[lengthSaid(experience), rating ? `${rating}/5 from ${plural(reviews, "review")}` : "No reviews yet"].join(" · ")}</Hint>
+          <Hint>{[lengthSaid(experience), reviewSummary].join(" · ")}</Hint>
           {freeCancellation && <Hint>Free cancellation, see the terms there</Hint>}
         </span>
         <span className="ml-auto grid justify-items-end text-right tabular-nums">

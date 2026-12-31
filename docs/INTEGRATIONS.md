@@ -226,7 +226,7 @@ Finds things to do once the flight and every stay are booked. The app only searc
    VIATOR_API_KEY="..."
    ```
 
-4. To deploy with it, add the key as a secret on Cloudflare and set `EXPERIENCES` to `true` for the build, in `.env` or in the shell. It is a build setting, not a secret. Without it, a deployment does not ask for the key, and the Experiences tab says that the search isn't set up.
+4. To deploy with it, add the key as a secret on Cloudflare and set `EXPERIENCES` to `true` for the build, in `.env` or in the shell. It is a build setting, not a secret. The build declares the Viator secret if `EXPERIENCES` is `true` or if `.env` contains a nonempty `VIATOR_API_KEY`. To deploy without declaring the secret, leave `EXPERIENCES` unset or set it to `false` and remove `VIATOR_API_KEY` from `.env`. The Experiences tab then says that search is not set up.
 
 **Check it**
 

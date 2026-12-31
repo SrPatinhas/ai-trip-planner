@@ -688,8 +688,8 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     return this.work(async () => {
       if (!isTripBooked(this.state)) return this.refuse("I look for things to do once your flight and every stay are booked.");
       const today = this.tripToday();
-      const { place, to } = visit;
-      const asked = { place, from: day ?? (visit.from < today ? today : visit.from), to: day ?? to };
+      const { place, country, to } = visit;
+      const asked = { place, country, from: day ?? (visit.from < today ? today : visit.from), to: day ?? to };
       if (asked.from < today || asked.to < today) return this.refuse("That day has passed.");
       const store = (found: Partial<TripState["experiences"]>) => this.update({ experiences: { ...noChoice, visit: asked, ...found } });
       store({ status: "searching" });
@@ -697,8 +697,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
         // Checked before it counts, so that a missing key costs nothing.
         const provider = experienceProvider(this.env);
         if (!(await this.mayUse("experiences"))) throw new ProviderError(limitMessage("experiences"));
-        const country = selected(stayOf(this.state, stay))?.country ?? (stay === FIRST_STAY ? placeOf(this.state)?.country : null) ?? null;
-        const options = await provider.search({ ...asked, country }, this.searches.signal);
+        const options = await provider.search(asked, this.searches.signal);
         if (options.length === 0) throw new ProviderError(`I found nothing to do in ${place} ${day ? "on that day" : "on those days"}.`);
         store({ status: "ready", options, searchId: crypto.randomUUID() });
       } catch (error) {
