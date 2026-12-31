@@ -22,10 +22,11 @@ export function Flag({ country, fallback = null, className }: { country: string 
     );
     return () => void (isCurrent = false);
   }, [country, load]);
-  if (!country || !load) return fallback;
+  const svg = country ? loaded.get(country) : undefined;
+  if (!country || !load || (!svg && fallback)) return fallback;
   return (
     <img
-      src={loaded.get(country)}
+      src={svg}
       alt={countryName(country)}
       width={24}
       height={16}

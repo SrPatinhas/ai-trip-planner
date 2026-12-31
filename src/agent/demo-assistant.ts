@@ -25,7 +25,7 @@ export class DemoAssistant implements Assistant {
 
     const changes: DetailChanges = {};
     // "12 to 16 May" becomes "12 May to 16 May".
-    const text = message
+    let text = message
       .trim()
       .replace(
         new RegExp(`\\b(\\d{1,2})(?= ?(?:to|-|–) ?\\d{1,2} ${MONTH})`, "gi"),
@@ -33,7 +33,12 @@ export class DemoAssistant implements Assistant {
       );
 
     const other = readDates(text, context);
-    if (other) return { ...onlyChanges({}), dates: other };
+    if (other?.action === "choose") return { ...onlyChanges({}), dates: other };
+    if (other) {
+      // The rest of the message can still change who travels and for how much.
+      text = text.replace(DATE, ";").replace(SHIFT, ";");
+      return { ...onlyChanges({ ...readTravellers(text), ...readBudgets(text, "budget") }), dates: other };
+    }
 
     const view = readView(text);
 
@@ -52,9 +57,7 @@ export class DemoAssistant implements Assistant {
       changes[returning ? "returnOn" : "departOn"] = dates[0];
     }
 
-    const people = /\b(\d+|one|two|three|four|five|six|seven|eight|nine) (?:people|persons?|adults?|travell?ers?|of us)\b/i.exec(text);
-    if (people) changes.travellers = toNumber(people[1]!);
-    Object.assign(changes, readBudgets(text, context.asked === "nightlyBudget" ? "nightlyBudget" : "budget"));
+    Object.assign(changes, readTravellers(text), readBudgets(text, context.asked === "nightlyBudget" ? "nightlyBudget" : "budget"));
 
     const stay = STAY_TYPES.find((type) => new RegExp(`\\b${type}s?\\b`, "i").test(text));
     if (stay) changes.stayType = stay;
@@ -105,9 +108,14 @@ const onlyChanges = (changes: DetailChanges): Reading => ({
   answer: null,
 });
 
+function readTravellers(text: string): DetailChanges {
+  const people = /\b(\d+|one|two|three|four|five|six|seven|eight|nine) (?:people|persons?|adults?|travell?ers?|of us)\b/i.exec(text);
+  return people ? { travellers: toNumber(people[1]!) } : {};
+}
+
 const SHIFT = /\b(?:(a|an|\d+|one|two|three|four|five|six|seven|eight|nine) )?(day|week)s? (later|earlier)\b/i;
 const ASKS_TO_COMPARE = /\b(?:also|compare|add|try|what about|how about|look at|check)\b/i;
-const NAMES_OPTION = /^(?:(?:ok|okay|yes|please|let's|i'll|i want to|i'd like to)[,.!]? )*(?:(?:go|switch|change|move) (?:back )?(?:to|with|for)|choose|take|pick|select|use|back to)? ?(?:the )?(?:date )?option ([a-d])\b[^?]*$/i;
+const NAMES_OPTION = /^(?:(?:ok|okay|yes|please|let's|i'll|i want to|i'd like to)[,.!]? )*(?:(?:go|switch|change|move) (?:back )?(?:to|with|for)|choose|take|pick|select|use|back to)? ?(?:the )?(?:date )?option ([a-d])(?:,? (?:please|thanks|thank you|instead|then|again|now))*[.!]*$/i;
 
 /** Understands "move the trip one week later", "what about 19 to 23 May" and "go back to option A". */
 function readDates(text: string, { today, details }: ReadingContext): DateRequest | null {

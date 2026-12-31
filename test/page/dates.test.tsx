@@ -1,9 +1,10 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { type DateOption, initialTripState, noChoice, type TripState } from "../../src/agent/state";
 import { Chat } from "../../src/components/chat";
 import { DateOptions } from "../../src/components/date-options";
+import { Flag } from "../../src/components/flag";
 import { AppShell } from "../../src/components/layout/app-shell";
 import { TripOverview } from "../../src/components/trip-overview";
 
@@ -74,6 +75,37 @@ describe("the date options", () => {
     expect(card("B").getByText("Estimated total")).toBeTruthy();
     expect(screen.queryAllByRole("button")).toEqual([]);
   });
+});
+
+it("says that a price has expired while the page stays open", () => {
+  vi.useFakeTimers({ now: Date.parse("2027-01-01T00:00:00Z") });
+  try {
+    const soon = { ...option.flights, options: [{ ...option.flights.options[0]!, expiresAt: "2027-01-01T00:10:00Z" }] };
+    render(<DateOptions trip={{ ...trip, alternatives: [{ ...option, flights: soon }] }} {...actions()} />);
+    expect(card("B").getByText("Lowest total")).toBeTruthy();
+    act(() => void vi.advanceTimersByTime(11 * 60_000));
+    expect(card("B").queryByText("Lowest total")).toBeNull();
+    expect(card("B").getByText("These prices have expired.")).toBeTruthy();
+    expect(card("B").getByRole("button", { name: "Check prices of option B" })).toBeTruthy();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("calls a total booked only when both parts are confirmed", () => {
+  const chosen = { ...trip, flights: { ...trip.flights, selectedId: "f" }, stays: { ...trip.stays, selectedId: "s" } };
+  const booking = (stay: string) => ({ id: "x", running: false, items: [{ kind: "flight", status: "booked" }, { kind: "stay", status: stay }] }) as never;
+  const { rerender } = render(<DateOptions trip={{ ...chosen, booking: booking("unknown") }} {...actions()} />);
+  expect(card("A").queryByText("Booked")).toBeNull();
+  rerender(<DateOptions trip={{ ...chosen, booking: booking("booked") }} {...actions()} />);
+  expect(card("A").getByText("Booked")).toBeTruthy();
+});
+
+it("shows the other icon until a flag has loaded", async () => {
+  render(<Flag country="JP" fallback={<span>icon</span>} />);
+  expect(screen.getByText("icon")).toBeTruthy();
+  expect(await screen.findByRole("img", { name: "Japan" })).toBeTruthy();
+  expect(screen.queryByText("icon")).toBeNull();
 });
 
 describe("the chat", () => {

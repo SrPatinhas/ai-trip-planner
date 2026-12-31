@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { countryName } from "../domain/format";
 import type { Photo, Place } from "../domain/place";
 import { DuffelFlights } from "./duffel";
 import { requestJson } from "./http";
@@ -21,20 +22,14 @@ const TIMEOUT_MS = 8_000;
 /** Wide enough for the planner on a sharp screen. */
 const PHOTO_WIDTH = 960;
 
-const articles = z.object({
-  query: z
-    .object({
-      pages: z.array(
-        z.object({
-          title: z.string(),
-          index: z.number(),
-          pageimage: z.string().optional(),
-          coordinates: z.array(z.object({ country: z.string().optional() })).optional(),
-        }),
-      ),
-    })
-    .optional(),
+const articlePage = z.object({
+  title: z.string(),
+  index: z.number(),
+  description: z.string().optional(),
+  pageimage: z.string().optional(),
+  coordinates: z.array(z.object({ country: z.string().optional() })).optional(),
 });
+const articles = z.object({ query: z.object({ pages: z.array(articlePage) }).optional() });
 const text = z.object({ value: z.coerce.string() }).optional();
 const images = z.object({
   query: z.object({
@@ -74,16 +69,18 @@ export class LivePlaces implements PlaceProvider {
       generator: "search",
       gsrsearch: name,
       gsrlimit: "6",
-      prop: "pageimages|coordinates",
+      prop: "pageimages|coordinates|description",
       piprop: "name",
       pilicense: "free",
       coprop: "country",
       colimit: "max",
     });
-    const isThePlace = ({ title, coordinates }: { title: string; coordinates?: { country?: string }[] }) => {
+    const isThePlace = ({ title, coordinates, description = "" }: z.infer<typeof articlePage>) => {
       const at = coordinates?.[0];
       if (!at) return false;
-      return at.country ? at.country === country : title.toLowerCase() === name.toLowerCase();
+      if (at.country) return at.country === country;
+      // Some large cities lack it there, but say "City in Portugal".
+      return title.toLowerCase() === name.toLowerCase() && description.includes(countryName(country));
     };
     const article = query?.pages.toSorted((a, b) => a.index - b.index).find(isThePlace);
     // Other formats are mostly flags, maps and logos.
@@ -119,13 +116,20 @@ const isWikimedia = (address: string): boolean => {
   return url?.protocol === "https:" && url.hostname.endsWith(".wikimedia.org");
 };
 
-const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'", "#039": "'", nbsp: " " };
+const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
+
+/** Reads "amp", "#233" and "#xE9". Null when there is no such character. */
+function decoded(entity: string): string | null {
+  if (!entity.startsWith("#")) return ENTITIES[entity] ?? null;
+  const code = Number(entity.replace(/^#x/i, "0x").replace(/^#/, ""));
+  return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : null;
+}
 
 /** The credit arrives as HTML. */
 const plainText = (html = ""): string =>
   html
     .replace(/<[^>]*>/g, " ")
-    .replace(/&(#?\w+);/g, (entity, name: string) => ENTITIES[name] ?? entity)
+    .replace(/&(#?\w+);/g, (entity, name: string) => decoded(name) ?? entity)
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 120);

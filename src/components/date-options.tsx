@@ -1,12 +1,12 @@
 import { CalendarPlus } from "lucide-react";
 import { type FormEvent, type RefObject, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
-import { canPrice, costsOf, type DateRequest, dateOptions, lowest, MAX_DATE_OPTIONS } from "../agent/date-options";
+import { canPrice, costsOf, type DateRequest, dateOptions, datesLocked, lowest, MAX_DATE_OPTIONS } from "../agent/date-options";
 import type { DateOption, TripState } from "../agent/state";
-import { isHeld, unconfirmed } from "../domain/booking";
 import { formatDateRange, formatMoney, plural } from "../domain/format";
 import { fullPrice } from "../domain/stays";
 import { hasStayWishes, nights } from "../domain/trip";
+import { useRenderAt } from "../lib/use-render-at";
 import { ActionButton } from "./action-button";
 import { Field, FIELDS, Hint, Section } from "./section";
 import { Badge } from "./ui/badge";
@@ -19,10 +19,6 @@ export interface DateActions {
   onPrice: (id: string) => Promise<string | null>;
   onRemove: (id: string) => Promise<string | null>;
 }
-
-/** Once something is booked, or may be, the other dates can only be looked at. */
-export const datesLocked = ({ booking }: Pick<TripState, "booking">): boolean =>
-  Boolean(booking?.running || unconfirmed(booking) || isHeld(booking, "flight") || isHeld(booking, "stay"));
 
 /** The part of the planner that compares dates and adds others. */
 export function DateOptions({ trip, ...actions }: { trip: TripState } & DateActions) {
@@ -96,6 +92,12 @@ interface DateCardsProps extends Omit<DateActions, "onAdd"> {
 export function DateCards({ trip, next, className, itemClassName, onChoose, onPrice, onRemove }: DateCardsProps) {
   const options = dateOptions(trip);
   const cheapest = lowest(options);
+  const expiries = options.flatMap((option) => costsOf(option).flight?.expiresAt ?? []);
+  // After each one, the next one counts.
+  useRenderAt(expiries.filter((time) => Date.parse(time) > Date.now()).toSorted()[0]);
+  const isBooked = (["flight", "stay"] as const).every((kind) =>
+    trip.booking?.items.some((item) => item.kind === kind && item.status === "booked"),
+  );
   const locked = datesLocked(trip);
   return (
     <ol className={className}>
@@ -118,7 +120,7 @@ export function DateCards({ trip, next, className, itemClassName, onChoose, onPr
               {isOwn && <Badge>Your trip</Badge>}
               {id === cheapest && <Badge variant="success">Lowest total</Badge>}
             </div>
-            <Costs option={option} isBooked={isOwn && isHeld(trip.booking, "flight") && isHeld(trip.booking, "stay")} />
+            <Costs option={option} isBooked={isOwn && isBooked} />
             {!isOwn && !locked && (
               <div className="mt-auto flex flex-wrap items-center gap-2">
                 <ActionButton blocked={trip.busy} next={next} label={`Choose option ${letter}`} onAction={() => onChoose(id)}>

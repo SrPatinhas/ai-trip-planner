@@ -1,6 +1,7 @@
 import { type Booking, isHeld } from "../domain/booking";
 import type { FlightOffer } from "../domain/flights";
 import { arrange, defaultView, type ListName, type ListView } from "../domain/list-view";
+import { cheapest } from "../domain/money";
 import type { Place } from "../domain/place";
 import type { StayOffer } from "../domain/stays";
 import type { TransportLink } from "../domain/transport";
@@ -150,10 +151,12 @@ export type Searches = Pick<TripState, "flights" | "transport" | "stays">;
 
 /**
  * The nights that a stay has to cover. They start on the day the chosen flight
- * lands, which is not the day it leaves when it flies overnight.
+ * lands, which is not the day it leaves when it flies overnight. Until one is
+ * chosen, the cheapest one counts, because estimates use it too.
  */
 export function stayDates({ details, flights }: Pick<TripState, "details" | "flights">) {
-  const checkIn = selected(flights)?.outbound.arriveAt.slice(0, 10) ?? details.departOn;
+  const flight = selected(flights) ?? cheapest(flights.options, ({ price }) => price.amount);
+  const checkIn = flight?.outbound.arriveAt.slice(0, 10) ?? details.departOn;
   return checkIn && details.returnOn ? { checkIn, checkOut: details.returnOn } : null;
 }
 

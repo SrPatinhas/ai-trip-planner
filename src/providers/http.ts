@@ -43,7 +43,7 @@ export async function requestJson<T>(url: URL, schema: z.ZodType<T>, request: Js
       ...request.headers,
     },
     body: request.body === undefined ? undefined : JSON.stringify(request.body),
-    ...(request.cacheSeconds && { cf: { cacheEverything: true, cacheTtl: request.cacheSeconds } }),
+    ...(request.cacheSeconds && { cf: { cacheEverything: true, cacheTtlByStatus: { "200-299": request.cacheSeconds, "300-599": -1 } } }),
     signal: request.signal ? AbortSignal.any([request.signal, timeout]) : timeout,
   });
   if (!response.ok) {

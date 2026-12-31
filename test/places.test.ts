@@ -46,10 +46,15 @@ describe("looking up a destination", () => {
     expect(asked[1]!.searchParams.get("titles")).toBe("File:Nice.jpg");
   });
 
-  it("wants the exact name when the article doesn't say its country", async () => {
-    wikipedia([{ ...nice, coordinates: [{}] }]);
+  it("reads the country in the description when the coordinates don't have it", async () => {
+    const described = { ...nice, coordinates: [{}], description: "City in Southern France" };
+    wikipedia([{ ...described, description: "City in Texas, United States" }]);
+    expect((await find()).photo).toBeNull();
+    wikipedia([{ ...described, description: undefined }]);
+    expect((await find()).photo).toBeNull();
+    wikipedia([described]);
     expect((await find("FR", "nice")).photo).not.toBeNull();
-    wikipedia([{ ...nice, title: "Nice Hill", coordinates: [{}] }]);
+    wikipedia([{ ...described, title: "Nice Hill" }]);
     expect((await find()).photo).toBeNull();
   });
 
@@ -62,6 +67,26 @@ describe("looking up a destination", () => {
   ])("shows no photo for %s", async (_name, article, image) => {
     wikipedia([article], image);
     expect(await find()).toEqual({ name: "Nice", country: "FR", photo: null });
+  });
+
+  it("shows letters in a credit that are written as numbers", async () => {
+    const credit = (value: string) => ({ ...file, extmetadata: { ...file.extmetadata, Artist: { value } } });
+    for (const name of ["Jos&#233; &#39;S&#39;", "Jos&#xE9; &#x27;S&#x27;"]) {
+      wikipedia([nice], credit(name));
+      expect((await find()).photo!.author).toBe("José 'S'");
+    }
+    wikipedia([nice], credit("A&#99999999999;B"));
+    expect((await find()).photo!.author).toBe("A&#99999999999;B");
+  });
+
+  it("asks Cloudflare to keep answers for a day, but not failures", async () => {
+    const kept: unknown[] = [];
+    vi.stubGlobal("fetch", async (_url: URL, init: RequestInit) => {
+      kept.push(init.cf);
+      return Response.json({ query: { pages: [] } });
+    });
+    await find();
+    expect(kept).toEqual([{ cacheEverything: true, cacheTtlByStatus: { "200-299": 86_400, "300-599": -1 } }]);
   });
 
   it("asks for no photo without a country", async () => {

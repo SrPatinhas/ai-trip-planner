@@ -86,6 +86,16 @@ describe("the conversations of a browser", () => {
     expect((await openBrowser()).conversations).toHaveLength(MAX_CONVERSATIONS);
   });
 
+  it("does not count a flag that was looked up later as use", async () => {
+    const rome = await use("Rome");
+    await new Promise((resolve) => setTimeout(resolve, 2));
+    const paris = await use("Paris");
+    await describeConversation(rome, { ...summary("Rome"), country: "IT" }, true);
+    const { conversations } = await openBrowser();
+    expect(conversations.map(({ id }) => id)).toEqual([paris, rome]);
+    expect(conversations[1]!.country).toBe("IT");
+  });
+
   it("puts the latest used first, and opening one is not use", async () => {
     const rome = await use("Rome");
     await new Promise((resolve) => setTimeout(resolve, 2));

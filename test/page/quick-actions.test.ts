@@ -30,6 +30,8 @@ it.each<[string, object, string[]]>([
   ["another search while a list is open", { flights: ready }, ["Search again", "Try one week later"]],
   ["no more dates once there are some to compare", { flights: ready, alternatives: [{ id: "b" }] }, ["Search again"]],
   ["one more option while dates are compared", { flights: ready, comparing: true, alternatives: [{ id: "b" }] }, ["Try one week later"]],
+  ["nothing when a week later is already there", { flights: ready, comparing: true, alternatives: [{ id: "b", departOn: "2027-05-19", returnOn: "2027-05-23" }] }, []],
+  ["no other dates while the stay is booked", { flights: ready, booking: { id: "b", running: false, items: [{ kind: "stay", status: "booked" }] } }, ["Search again"]],
   ["nothing when all date options are there", { flights: ready, comparing: true, alternatives: [{ id: "b" }, { id: "c" }, { id: "d" }] }, []],
   ["the kind of place to stay", { flights: chosen }, ["Hotel", "Apartment", "Hostel"]],
   ["nothing while the area has to be typed", { flights: chosen, details: { ...details, stayType: "hotel" } }, []],

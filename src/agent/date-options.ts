@@ -1,7 +1,8 @@
 import { fullPrice, type StayOffer } from "../domain/stays";
 import type { FlightOffer } from "../domain/flights";
 import { formatDateRange, formatMoney } from "../domain/format";
-import { addUp, type Money } from "../domain/money";
+import { isHeld, unconfirmed } from "../domain/booking";
+import { addUp, cheapest, type Money } from "../domain/money";
 import { type DateOption, selected, type TripState, withoutOutdated } from "./state";
 
 export const MAX_DATE_OPTIONS = 4;
@@ -70,6 +71,18 @@ export function moveDate(isoDate: string, days: number): string | null {
   return new Date(Date.parse(isoDate) + days * 86_400_000).toISOString().slice(0, 10);
 }
 
+/** Once something is booked, or may be, the other dates can only be looked at. */
+export const datesLocked = ({ booking }: Pick<TripState, "booking">): boolean =>
+  Boolean(booking?.running || unconfirmed(booking) || isHeld(booking, "flight") || isHeld(booking, "stay"));
+
+/** Whether the trip's dates, moved by this many days, can become another option. */
+export function canShift(trip: Pick<TripState, "details" | "alternatives" | "booking">, days: number): boolean {
+  const { details, alternatives } = trip;
+  if (!details.departOn || !details.returnOn || datesLocked(trip) || alternatives.length >= MAX_DATE_OPTIONS - 1) return false;
+  const [departOn, returnOn] = [moveDate(details.departOn, days), moveDate(details.returnOn, days)];
+  return !alternatives.some((option) => option.departOn === departOn && option.returnOn === returnOn);
+}
+
 export interface Costs {
   /** The chosen flight, or the cheapest one. */
   flight: FlightOffer | null;
@@ -81,9 +94,6 @@ export interface Costs {
   /** True when the flight's price no longer holds. */
   expired: boolean;
 }
-
-const cheapest = <Option>(options: Option[], amount: (option: Option) => number): Option | null =>
-  options.reduce<Option | null>((best, option) => (best && amount(best) <= amount(option) ? best : option), null);
 
 /** What an option costs with what was chosen, or else with the cheapest that was found. */
 export function costsOf({ flights, stays }: Pick<DateOption, "flights" | "stays">, now = Date.now()): Costs {
@@ -111,7 +121,8 @@ export function lowest(options: DateOption[], now = Date.now()): string | null {
     const { totals, expired } = costsOf(option, now);
     return totals?.length === 1 && !expired ? [{ id: option.id, ...totals[0]! }] : [];
   });
-  if (known.length < 2 || new Set(known.map(({ currency }) => currency)).size > 1) return null;
+  // A missing price could be lower than all others.
+  if (known.length < 2 || known.length < options.length || new Set(known.map(({ currency }) => currency)).size > 1) return null;
   const [first, second] = known.toSorted((a, b) => a.amount - b.amount);
   return first!.amount < second!.amount ? first!.id : null;
 }
@@ -126,7 +137,11 @@ export function describeCosts(option: DateOption): string {
   if (flights.status === "failed") return flights.problem!;
   if (!flight) return "I haven't looked up its prices yet.";
   if (expired) return "Its prices have expired.";
-  if (totals) return `${chosen ? "Your choices come" : "The cheapest flight and stay come"} to ${totals.map(formatMoney).join(" plus ")}.`;
+  if (totals) {
+    const total = totals.map(formatMoney).join(" plus ");
+    if (chosen) return `Your choices come to ${total}.`;
+    return selected(flights) || selected(stays) ? `With your choice so far, it comes to about ${total}.` : `The cheapest flight and stay come to ${total}.`;
+  }
   const from = `Flights start at ${formatMoney(flight.price)}.`;
   return stays.status === "failed" ? `${from} ${stays.problem}` : from;
 }

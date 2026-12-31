@@ -1,9 +1,10 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { initialTripState, type TripState } from "../../src/agent/state";
 import { OptionCards } from "../../src/components/chat/option-cards";
 import { FlightOptions } from "../../src/components/flight-options";
+import { Picture } from "../../src/components/picture";
 import { StayOptions } from "../../src/components/stay-options";
 
 const money = (amount: number) => ({ amount, currency: "EUR" });
@@ -74,6 +75,25 @@ describe("the flights", () => {
     await userEvent.click(screen.getByRole("button", { name: "Choose this option" }));
     expect(onSelect).not.toHaveBeenCalled();
   });
+});
+
+it("tries a photo again before it says that there is none", () => {
+  vi.useFakeTimers();
+  try {
+    render(<Picture src="https://static.cupid.travel/1.jpg" alt="Casa" fallback={<p>No photo</p>} />);
+    for (const wait of [1_000, 3_000]) {
+      fireEvent.error(screen.getByRole("img"));
+      expect(screen.getByText("No photo")).toBeTruthy();
+      act(() => void vi.advanceTimersByTime(wait));
+      expect(screen.queryByText("No photo")).toBeNull();
+    }
+    fireEvent.error(screen.getByRole("img"));
+    act(() => void vi.advanceTimersByTime(60_000));
+    expect(screen.queryByRole("img")).toBeNull();
+    expect(screen.getByText("No photo")).toBeTruthy();
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 describe("the stays", () => {

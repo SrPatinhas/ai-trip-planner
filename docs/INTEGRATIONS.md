@@ -139,7 +139,7 @@ A working key returns a list of places.
 - Sandbox payments use the test card `4242 4242 4242 4242`, any future date and any 3 digits.
 - The place search needs the country, which comes from Duffel's lookup of the destination. "Rome" alone finds the one in Georgia, USA. Hotels in another country are left out.
 - A stay can be cancelled for free until its first policy with a fee starts. LiteAPI gives that time in GMT.
-- Photos are LiteAPI's thumbnails and load from `static.cupid.travel`, which therefore sees the visitor's IP address, but not the page's address.
+- Photos are LiteAPI's thumbnails and load from `static.cupid.travel`, which therefore sees the visitor's IP address, but not the page's address. That server dropped about half of the connections in a test on 31 December 2026, so the page tries each photo up to three times.
 - Do not add a payment card to the account. That is what unlocks a production key.
 - The app must refuse any key that does not start with `sand_` or `sandbox_`.
 - **To confirm with a real key:** which errors mean that the booking may still exist (`readBookingError` in `src/providers/liteapi.ts`), and the refund in the answer to a cancellation.

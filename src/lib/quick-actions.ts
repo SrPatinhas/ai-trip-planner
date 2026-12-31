@@ -1,5 +1,5 @@
 import { openList, selected, shownList, type Searches, type TripState } from "../agent/state";
-import { MAX_DATE_OPTIONS } from "../agent/date-options";
+import { canShift } from "../agent/date-options";
 import { missingForFlights, missingForStay } from "../domain/trip";
 import { type PlannerTab, stageOf } from "./stage";
 
@@ -18,11 +18,11 @@ export function quickActions(trip: Pick<TripState, "details" | "flights" | "stay
   const { tab, action } = stageOf(trip);
   const list = openList(trip);
   // A booking that waits for the user comes before anything else. An open list is in the chat itself.
-  const later = say("Try one week later", "Move the trip one week later.");
-  if (shownList(trip) === "dates" && !trip.booking) return trip.alternatives.length < MAX_DATE_OPTIONS - 1 ? [later] : [];
+  const later = canShift(trip, 7) ? [say("Try one week later", "Move the trip one week later.")] : [];
+  if (shownList(trip) === "dates" && !trip.booking) return later;
   if (action && tab === "overview") return [{ kind: "planner", label: action, tab }];
   if (trip.booking?.running) return [];
-  if (list === "flights" && trip.alternatives.length === 0) return [search("Search again", list), later];
+  if (list === "flights" && trip.alternatives.length === 0) return [search("Search again", list), ...later];
   if (list) return [search("Search again", list)];
 
   const { details, flights, stays } = trip;
