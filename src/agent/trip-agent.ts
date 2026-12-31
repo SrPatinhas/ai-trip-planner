@@ -24,7 +24,7 @@ import {
   unresolved,
 } from "../domain/booking";
 import { bestFlights } from "../domain/flights";
-import { chosenCity, isChoiceCountry } from "../domain/cities";
+import { choiceAirportCode, chosenCity, isChoiceCountry } from "../domain/cities";
 import { countryName, formatDate, formatDateRange, formatEuros, formatMoney, forSpeech, plural } from "../domain/format";
 import { canView, filtersSaid, type ListName, type ListView, MAX_SHOWN, sortSaid } from "../domain/list-view";
 import { type Limited, limitMessage, MAX_CALL_MINUTES, MAX_WATCHES } from "../domain/limits";
@@ -429,6 +429,11 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
         const said = checked.changes[other];
         if (typeof said === "string" && isChoiceCountry(said, meant)) delete checked.changes[other];
         checked.changes[open.field] = meant;
+      } else if (open && typeof extracted === "string" && open.choices.some(
+        (choice) => choiceAirportCode(choice) && isChoiceCountry(extracted, choice),
+      )) {
+        // The country alone doesn't tell these airports apart.
+        delete checked.changes[open.field];
       }
       const before = this.state;
       const hasChanged = () => JSON.stringify([before.details, before.stops]) !== JSON.stringify([this.state.details, this.state.stops]);
