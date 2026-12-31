@@ -2794,3 +2794,31 @@ The same prompt as in entry 024 led to this pull request too.
 **Outcome**
 
 Step R2b: voice mode with an orb that follows both voices, the last lines of the conversation, the option cards, and buttons to mute, interrupt, turn the sound off and hang up. A call goes on when the user switches to the chat. The way that a call starts and what it may do did not change.
+
+## 027: Fix the reviews of the chat and of voice mode
+
+- **Date:** 2026-12-31
+- **Tool:** Claude Code (Claude Opus 5.6)
+
+**Prompt**
+
+> #15 was merged, and #16 was reviewed. Fix the comments in the #16 and #17
+
+**Outcome**
+
+In this pull request: `main` is merged in, and the four findings on the chat are fixed. The Enter that ends a word in Safari no longer sends the message, and the filter for private details keeps trip details on the lines after a birth place or a list of names. The findings on voice mode are fixed in its own pull request.
+
+## 028: Fix the reviews of the chat and of voice mode, second part
+
+- **Date:** 2026-12-31
+- **Tool:** Claude Code (Claude Opus 5.6)
+
+**Prompt**
+
+The same prompt as in entry 027 led to this pull request too.
+
+> #15 was merged, and #16 was reviewed. Fix the comments in the #16 and #17
+
+**Outcome**
+
+The four findings on voice mode are fixed. Speech that arrives after "Interrupt" or "Sound off" is no longer heard, the page knows for how long the planner speaks when a part takes long to measure, and a message that was not sent can be sent again or discarded in voice mode too.

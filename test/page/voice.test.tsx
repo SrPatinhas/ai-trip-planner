@@ -11,6 +11,7 @@ import { CallProvider } from "../../src/components/voice/call-provider";
 import { type Mode, ModeSwitch } from "../../src/components/voice/mode-switch";
 import { Orb } from "../../src/components/voice/orb";
 import { VoiceMode } from "../../src/components/voice/voice-mode";
+import type { Send } from "../../src/lib/unsent";
 import { SpeechTransport } from "../../src/lib/voice-transport";
 
 vi.mock("agents/voice/react", () => ({ useVoiceAgent: vi.fn() }));
@@ -22,9 +23,9 @@ const say = { onSend: async () => true, onChoose: async () => null, onSearch: as
 let change: (next: Partial<typeof library> | { status: string; error: string | null }) => void;
 let transport: SpeechTransport;
 
-function Page({ trip = initialTripState }: { trip?: TripState }) {
+function Page({ trip = initialTripState, onSend = say.onSend }: { trip?: TripState; onSend?: Send }) {
   const [mode, setMode] = useState<Mode>("voice");
-  const talk = { conversationId: "voice", trip, ...say };
+  const talk = { conversationId: "voice", trip, ...say, onSend };
   return (
     <CallProvider conversationId="voice">
       <ModeSwitch mode={mode} onMode={setMode} />
@@ -134,6 +135,34 @@ describe("voice mode", () => {
     expect(screen.queryByRole("button", { name: "Start a call" })).toBeNull();
   });
 
+  it("lets the user send a failed answer again or discard it, under the same ID", async () => {
+    const details = { origin: "Lisbon", destination: "Rome", departOn: "2027-05-12", returnOn: "2027-05-16", travellers: 2, budget: 900 };
+    const trip = { ...initialTripState, details: { ...initialTripState.details, ...details } } as TripState;
+    const onSend = vi.fn<Send>(async () => false);
+    const { rerender } = render(<Page trip={trip} onSend={onSend} />);
+    const notSent = () => screen.queryAllByRole("group", { name: "Message not sent" });
+    const ids = () => new Set(onSend.mock.calls.map(([, , id]) => id)).size;
+    await userEvent.click(button("No transport"));
+    expect(notSent()).toHaveLength(1);
+    await userEvent.click(button("Try again"));
+    // Pressing the same answer again is another try too.
+    await userEvent.click(button("No transport"));
+    expect(onSend).toHaveBeenCalledTimes(3);
+    expect(ids()).toBe(1);
+    expect(notSent()).toHaveLength(1);
+    // The agent had it after all.
+    const [text, , id] = onSend.mock.calls[0]!;
+    rerender(<Page trip={{ ...trip, messages: [{ id, role: "user", text }] }} onSend={onSend} />);
+    expect(notSent()).toHaveLength(0);
+    await userEvent.click(button("No transport"));
+    expect(ids()).toBe(2);
+    await userEvent.click(button("Discard"));
+    expect(notSent()).toHaveLength(0);
+    expect(document.activeElement).toBe(screen.getByRole("group", { name: "Conversation" }));
+    await userEvent.click(button("Chat"));
+    expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message" }).value).toBe("");
+  });
+
   it("shows the last lines of the conversation, and leaves the rest to the chat", () => {
     const messages = [1, 2, 3, 4, 5, 6].map((n) => ({ id: String(n), role: "user" as const, text: `line ${n}` }));
     render(<Page trip={{ ...initialTripState, messages }} />);
@@ -165,8 +194,8 @@ describe("SpeechTransport", () => {
     transport.onmessage = heard;
     transport.onplaying = playing;
     transport.connect();
-    const receive = async (data: string | ArrayBuffer | object) => {
-      const isRaw = typeof data === "string" || data instanceof ArrayBuffer;
+    const receive = async (data: string | ArrayBuffer | Blob | object) => {
+      const isRaw = typeof data === "string" || data instanceof ArrayBuffer || data instanceof Blob;
       socket.onmessage!(isRaw ? data : JSON.stringify(data));
       await vi.advanceTimersByTimeAsync(0);
     };
@@ -201,6 +230,66 @@ describe("SpeechTransport", () => {
     await receive({ type: "status", status: "listening" });
     transport.interrupt();
     expect(socket.sendJSON).toHaveBeenCalledOnce();
+  });
+
+  it("drops speech that arrives after an interrupt, until the server confirms it", async () => {
+    for (const stop of ["button", "voice"]) {
+      const { socket, transport, heard, receive } = connect();
+      const parts = () => heard.mock.calls.filter(([data]) => data instanceof ArrayBuffer).length;
+      await receive({ type: "status", status: "speaking" });
+      if (stop === "button") transport.interrupt();
+      else transport.sendJSON({ type: "interrupt" });
+      await receive(speech);
+      expect(parts()).toBe(0);
+      await receive({ type: "status", status: "listening" });
+      await receive({ type: "status", status: "speaking" });
+      await receive(speech);
+      expect(parts()).toBe(1);
+      // A connection that was lost never confirms it.
+      transport.interrupt();
+      socket.onopen!();
+      await receive(speech);
+      expect(parts()).toBe(2);
+    }
+  });
+
+  it("does not play a part that was still being read when the speech stopped", async () => {
+    const { transport, heard, receive } = connect();
+    const blob = () => {
+      const { promise, resolve } = Promise.withResolvers<ArrayBuffer>();
+      return { part: Object.assign(new Blob(["x"]), { arrayBuffer: () => promise }), resolve };
+    };
+    const [late, first] = [blob(), blob()];
+    await receive(late.part);
+    transport.setSound(false);
+    heard.mockClear();
+    late.resolve(speech);
+    await vi.advanceTimersByTimeAsync(0);
+    transport.setSound(true);
+    expect(heard).not.toHaveBeenCalled();
+    // Parts keep their order, however long each one takes to read.
+    const second = new ArrayBuffer(4);
+    await receive(first.part);
+    await receive(second);
+    expect(heard).not.toHaveBeenCalled();
+    first.resolve(speech);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(heard.mock.calls).toEqual([[speech], [second]]);
+    expect(heard.mock.calls[0]![0]).toBe(speech);
+  });
+
+  it("still follows a part that was being measured when the one before it ended", async () => {
+    const slow = Promise.withResolvers<Awaited<ReturnType<typeof measure>>>();
+    const measured = vi.fn(measure).mockImplementationOnce(measure).mockImplementationOnce(() => slow.promise);
+    const { transport, playing, receive } = connect(measured);
+    await receive(speech);
+    await receive(speech);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(playing.mock.lastCall).toEqual([false]);
+    slow.resolve(await measure());
+    await vi.advanceTimersByTimeAsync(110);
+    expect(playing.mock.lastCall).toEqual([true]);
+    expect(transport.level()).toBe(0.3);
   });
 
   it("drops the speech and nothing else while the sound is off", async () => {

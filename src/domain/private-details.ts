@@ -12,9 +12,12 @@ const TWO_DIGIT_YEAR = "\\d{1,2}[-/.]\\d{1,2}[-/.]\\d{2}(?!\\d)";
 const EMAIL = /[^\s@<>,;]+@[^\s@<>,;]+\.\p{L}{2,}/giu;
 const DOCUMENT =
   /\b(?:passport|id card|identity card|driving licen[cs]e)(?:\s+(?:number|no\.?|is|number is))?[\s:#]*(?=[a-z]*\d)[a-z0-9]{5,}/gi;
-/** The date is never a part of a longer number, or the rest of a phone number would stay. */
+/**
+ * The date is never a part of a longer number, or the rest of a phone number
+ * would stay. On another line it has to come first, or it may be a travel date.
+ */
 const BIRTH_DATE = new RegExp(
-  `(?:\\b(?:born|date[ -]of[ -]birth|birth[ -]?date|birthday(?: is|:|'s))|\\bd\\.? ?o\\.? ?b\\.?)(?!\\p{L})[^.;!?]{0,30}?(?<!\\d)(?:${FULL_DATE}|${SHORT_DATE})(?![-/.]?\\d)`,
+  `(?:\\b(?:born|date[ -]of[ -]birth|birth[ -]?date|birthday(?: is|:|'s))|\\bd\\.? ?o\\.? ?b\\.?)(?!\\p{L})[^.;!?\\n]{0,30}?(?:\\n[^\\p{L}\\d.;!?]{0,10})?(?<!\\d)(?:${FULL_DATE}|${SHORT_DATE})(?![-/.]?\\d)`,
   "giu",
 );
 const DATE_WITH_YEAR = new RegExp(`\\b(?:${FULL_DATE}|${TWO_DIGIT_YEAR})\\b`, "gi");
@@ -25,9 +28,10 @@ const NAME =
   /\b(name(?: is|:|'s)\s+)\p{L}[\p{L}\p{M}'’ -]*?(?=\s+(?:and|from|to|with|for|born|going|travelling|i|i'm|we|we're|my|her|his|their)\b|\s*[,.;!?\d[\u0000\n]|\s*$)/giu;
 // Require a clause separator or a travel verb with a date or route after it.
 // A bare word such as "To" can be part of a name. A message can have several
-// lines, and a list of names can too, so a new line counts as a comma.
+// lines, and a list of names can too, so a new line counts as a comma. A line
+// that is clearly about the trip, such as "2 people" or "Budget €900", ends it.
 const NAMES =
-  /\b(names(?: are|:)\s+)[^.;!?]+?(?=(?:\s*[,\n]\s*(?:and\s+)?|\s+and\s+)(?:from|to|leaving|departing|return(?:ing)?|going|travell?ing|flying)\b|\s+(?:leaving|departing|return(?:ing)?|going|travell?ing|flying)\s+(?:\u0000date:|\d|(?:on|for|from|to)\b)|\s*\u0000date:|[.;!?]|$)/gi;
+  /\b(names(?: are|:)\s+)[^.;!?]+?(?=(?:[^\S\n]*[,\n]\s*(?:and\s+)?|\s+and\s+)(?:from|to|leaving|departing|return(?:ing)?|going|travell?ing|flying)\b|\s+(?:leaving|departing|return(?:ing)?|going|travell?ing|flying)\s+(?:\u0000date:|\d|(?:on|for|from|to)\b)|[^\S\n]*\n\s*(?:[€$£]\s?\d|\d[\d,]*\s*(?:€|(?:euros?|eur|usd|gbp|people|persons?|travell?ers?|adults?|nights?|days?)\b|\n|$)|\d{1,2}\s*(?:to|until|-|–)\s*\d|(?:budget|hotel|apartment|hostel|flights?|dates?|destination)\b)|\s*\u0000date:|[.;!?]|$)/gi;
 
 const REMOVED = "[removed]";
 

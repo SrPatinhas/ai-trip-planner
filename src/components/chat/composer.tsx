@@ -24,7 +24,8 @@ export function Composer({ draft, busy, onDraft, onSubmit }: ComposerProps) {
 
   function press(event: KeyboardEvent) {
     // Enter also ends a word in some languages, and must not send it then.
-    if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+    // Safari has already ended the word by now, so only its old key code tells.
+    if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
     submit(event);
   }
 

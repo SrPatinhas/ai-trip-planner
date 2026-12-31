@@ -2,12 +2,12 @@ import { type ReactNode, useEffect, useRef } from "react";
 import { openList, type Searches, type TripState } from "../agent/state";
 import { quickActions } from "../lib/quick-actions";
 import type { PlannerTab } from "../lib/stage";
-import { type Send, type UnsentMessage, useUnsent, withoutReceived } from "../lib/unsent";
+import { type Send, useUnsent } from "../lib/unsent";
 import { Composer } from "./chat/composer";
 import { Message, Working } from "./chat/message";
+import { NotSent } from "./chat/not-sent";
 import { OptionCards } from "./chat/option-cards";
 import { QuickActions } from "./chat/quick-actions";
-import { Button } from "./ui/button";
 
 interface ChatProps {
   conversationId: string;
@@ -24,7 +24,7 @@ interface ChatProps {
 
 export function Chat({ conversationId, trip, onSend, onChoose, onSearch, onPlanner, children }: ChatProps) {
   const { messages, busy } = trip;
-  const { draft, failed, returned, change: changeUnsent, send, say } = useUnsent(conversationId, onSend);
+  const { draft, failed, inBox, change: changeUnsent, retry, discard, say } = useUnsent(conversationId, onSend, messages);
   const scroller = useRef<HTMLDivElement>(null);
   const lastId = messages.at(-1)?.id;
   const list = openList(trip);
@@ -34,19 +34,13 @@ export function Chat({ conversationId, trip, onSend, onChoose, onSearch, onPlann
     if (lastId || failed.length) scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
   }, [lastId, failed.length, listId]);
 
-  useEffect(() => {
-    if (failed.length || returned) changeUnsent((now) => withoutReceived(now, new Set(messages.map(({ id }) => id))));
-  }, [messages, failed, returned, changeUnsent]);
-
   async function submit() {
     const text = draft.trim();
     if (!text || busy) return;
+    if (inBox) return retry(inBox);
     changeUnsent((now) => ({ ...now, draft: "", returned: undefined }));
-    await (returned?.text === text ? send(returned) : say(text, listId));
+    await say(text, listId);
   }
-
-  const dismiss = ({ id }: UnsentMessage) =>
-    changeUnsent((now) => ({ ...now, failed: now.failed.filter((message) => message.id !== id) }));
 
   return (
     <section className="flex min-h-0 flex-1 flex-col" aria-label="Chat">
@@ -66,32 +60,8 @@ export function Chat({ conversationId, trip, onSend, onChoose, onSearch, onPlann
         </ol>
         {list && <OptionCards trip={trip} list={list} onChoose={onChoose} onDetails={() => onPlanner(list)} next={scroller} />}
         {failed.length > 0 && (
-          <div className="mx-auto grid max-w-3xl gap-3 px-4 pb-5 sm:px-6">
-            {failed.map((message) => (
-              <div
-                key={message.id}
-                className="flex flex-wrap gap-2 rounded-xl border bg-card p-3"
-                role="group"
-                aria-label="Message not sent"
-              >
-                <p className="basis-full whitespace-pre-wrap wrap-anywhere">
-                  <strong>Not sent:</strong> {message.text}
-                </p>
-                <Button
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() => {
-                    dismiss(message);
-                    void send(message);
-                  }}
-                >
-                  Try again
-                </Button>
-                <Button variant="outline" onClick={() => dismiss(message)}>
-                  Discard
-                </Button>
-              </div>
-            ))}
+          <div className="mx-auto max-w-3xl px-4 pb-5 sm:px-6">
+            <NotSent messages={failed} busy={busy} onRetry={retry} onDiscard={discard} next={scroller} />
           </div>
         )}
       </div>

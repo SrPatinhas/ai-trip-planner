@@ -35,12 +35,15 @@ export class SpeechTransport implements VoiceTransport {
   private inner: VoiceTransport | null = null;
   private sound = true;
   private serverStatus = "idle";
+  /** From an interrupt until the server confirms it. Speech that arrives in between belongs to the answer that was stopped. */
+  private dropping = false;
   private playing = false;
   /** What is planned to play, on the page's clock in seconds. The client plays each part right after the one before. */
   private parts: { start: number; levels: number[] }[] = [];
   private end = 0;
-  /** Goes up when the speech is stopped, so that a part that is still being measured doesn't count. */
+  /** Goes up when the speech is stopped, so that a part that is still being read or measured doesn't count. */
   private generation = 0;
+  private reading: Promise<void> = Promise.resolve();
   private measuring: Promise<void> = Promise.resolve();
   private timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -62,7 +65,11 @@ export class SpeechTransport implements VoiceTransport {
     if (this.inner) return;
     const inner = this.create();
     this.inner = inner;
-    inner.onopen = () => this.onopen?.();
+    inner.onopen = () => {
+      // The socket also opens again by itself, and then no answer to an interrupt comes any more.
+      this.reset();
+      this.onopen?.();
+    };
     inner.onclose = (info) => this.onclose?.(info);
     inner.onerror = (error) => this.onerror?.(error);
     inner.onmessage = (data) => this.receive(data);
@@ -73,6 +80,7 @@ export class SpeechTransport implements VoiceTransport {
     const { inner } = this;
     if (!inner) return;
     this.inner = null;
+    this.reset();
     this.forget();
     inner.onopen = inner.onclose = inner.onerror = inner.onmessage = null;
     inner.disconnect();
@@ -81,6 +89,7 @@ export class SpeechTransport implements VoiceTransport {
   sendJSON(data: Record<string, unknown>): void {
     // The client stops the speech itself when the user talks over it or hangs up.
     if (data.type === "interrupt" || data.type === "end_call") this.forget();
+    if (data.type === "interrupt" && this.serverStatus === "speaking") this.dropping = true;
     this.inner?.sendJSON(data);
   }
 
@@ -91,7 +100,7 @@ export class SpeechTransport implements VoiceTransport {
   /** Stops what the planner is saying. The server only stops sending, so what has arrived is stopped here. */
   interrupt(): void {
     // While the server listens, it would drop what the user is saying.
-    if (this.serverStatus === "speaking") this.inner?.sendJSON({ type: "interrupt" });
+    if (this.serverStatus === "speaking") this.sendJSON({ type: "interrupt" });
     this.silence();
   }
 
@@ -109,10 +118,36 @@ export class SpeechTransport implements VoiceTransport {
   }
 
   private receive(data: string | ArrayBuffer | Blob): void {
-    if (typeof data === "string") this.read(data);
-    else if (!this.sound) return;
-    else void this.follow(data);
-    this.onmessage?.(data);
+    if (typeof data === "string") {
+      this.read(data);
+      this.onmessage?.(data);
+    } else if (this.sound && !this.dropping) {
+      this.pass(data);
+    }
+  }
+
+  /**
+   * Gives a part of the speech to the client, in order. A browser delivers it as
+   * a Blob, which takes a moment to read. The client would do that itself, and
+   * then play the part even when the speech was stopped in the meantime.
+   */
+  private pass(data: ArrayBuffer | Blob): void {
+    const { generation } = this;
+    this.reading = this.reading.then(async () => {
+      try {
+        const audio = data instanceof Blob ? await data.arrayBuffer() : data;
+        if (generation !== this.generation) return;
+        void this.follow(audio);
+        this.onmessage?.(audio);
+      } catch (error) {
+        console.warn("Could not read the speech", error);
+      }
+    });
+  }
+
+  private reset(): void {
+    this.serverStatus = "idle";
+    this.dropping = false;
   }
 
   /** The messages after which the client stops playing. */
@@ -123,7 +158,10 @@ export class SpeechTransport implements VoiceTransport {
     } catch {
       return;
     }
-    if (message.type === "status") this.serverStatus = message.status ?? "idle";
+    if (message.type === "status") {
+      this.serverStatus = message.status ?? "idle";
+      if (this.serverStatus !== "speaking") this.dropping = false;
+    }
     const stops =
       message.type === "playback_interrupt" ||
       (message.type === "transcript" && message.role === "user") ||
@@ -137,11 +175,11 @@ export class SpeechTransport implements VoiceTransport {
   }
 
   /** Measures a part and notes when it plays. The parts are measured in order. */
-  private follow(data: ArrayBuffer | Blob): Promise<void> {
+  private follow(audio: ArrayBuffer): Promise<void> {
     const { generation } = this;
     this.measuring = this.measuring.then(async () => {
       try {
-        const { seconds, levels } = await this.measure(data instanceof Blob ? await data.arrayBuffer() : data);
+        const { seconds, levels } = await this.measure(audio);
         if (generation !== this.generation) return;
         const now = performance.now() / 1000;
         const start = Math.max(now, this.end);
@@ -149,7 +187,7 @@ export class SpeechTransport implements VoiceTransport {
         this.end = start + seconds;
         this.setPlaying(true);
         clearTimeout(this.timer);
-        this.timer = setTimeout(() => this.forget(), (this.end - now) * 1000);
+        this.timer = setTimeout(() => this.rest(), (this.end - now) * 1000);
       } catch (error) {
         // Only the picture needs this. The speech itself plays anyway.
         console.warn("Could not measure the speech", error);
@@ -158,8 +196,14 @@ export class SpeechTransport implements VoiceTransport {
     return this.measuring;
   }
 
+  /** The speech is stopped. */
   private forget(): void {
     this.generation += 1;
+    this.rest();
+  }
+
+  /** Nothing plays now. A part that is still being measured can follow. */
+  private rest(): void {
     clearTimeout(this.timer);
     this.parts = [];
     this.end = 0;

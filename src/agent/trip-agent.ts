@@ -198,6 +198,8 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
   private savedOwner: string | null = null;
   /** "counted" once the daily counts are under the owner's name, and "saved" once nothing of the move is left to do. */
   private ownerMove: "none" | "counted" | "saved" = "none";
+  private adoptingOwner?: Promise<void>;
+  private usageQueue: Promise<void> = Promise.resolve();
 
   private readonly assistant: Assistant = chooseAssistant(this.env);
   /** Stops searches that are still running when the trip is cleared. */
@@ -250,8 +252,11 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
    * that the trip opens even when that service is down.
    */
   override async onStart(): Promise<void> {
-    this.savedOwner = (await this.ctx.storage.get<string>(OWNER_KEY)) ?? null;
-    if (this.savedOwner) this.ownerMove = "saved";
+    const owner = await this.ctx.storage.get<string | { pending: string }>(OWNER_KEY);
+    if (owner) {
+      this.savedOwner = typeof owner === "string" ? owner : owner.pending;
+      this.ownerMove = typeof owner === "string" ? "saved" : "counted";
+    }
     const saved: TripState = { ...this.initialState, ...this.state };
     const resume = <Option>(choice: Choice<Option>) =>
       choice.status === "searching" ? noChoice : choice;
@@ -335,7 +340,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     // Another message can start during that check, because speech does not wait for the chat.
     while (this.state.busy) await this.current;
     if (isKnown()) {
-      await this.usage.giveBack("messages", this.owner, day);
+      await this.refund("messages", day);
       return null;
     }
 
@@ -387,7 +392,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     const allowed = await this.mayUse("calls");
     if (this.call !== call) {
       // The user hung up before the speech models were used, so this was no call.
-      if (allowed) await this.usage.giveBack("calls", this.owner, day);
+      if (allowed) await this.refund("calls", day);
       return false;
     }
     if (allowed) return true;
@@ -534,7 +539,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
         if (this.state.cleared) await this.neverStarted(bookingId);
       } catch (error) {
         this.finishBooking(bookingId);
-        if (await this.neverStarted(bookingId)) await this.usage.giveBack("bookings", this.owner, day);
+        if (await this.neverStarted(bookingId)) await this.refund("bookings", day);
         throw error;
       }
     });
@@ -748,24 +753,25 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
   private async setOwner(owner: string): Promise<void> {
     if (this.state.cleared || this.ownerMove === "saved" || owner === this.name) return;
     if (this.savedOwner && this.savedOwner !== owner) return;
-    this.savedOwner = owner;
-    try {
+    this.adoptingOwner ??= this.withUsage(async () => {
+      if (this.state.cleared) return;
       const isAlone = await this.usage.adopt(this.name, owner);
-      // From here on, a unit that is given back has to come off the owner's count.
+      this.savedOwner = owner;
       this.ownerMove = "counted";
+      // Keep the owner even if ending the old watch fails or the agent restarts.
+      await this.ctx.storage.put(OWNER_KEY, { pending: owner });
+      if (this.state.cleared) return;
       if (!isAlone) {
-        // Another trip of this browser got the one watch before this trip was known to be of the same browser.
+        // Another trip already has this browser's watch. End ours before releasing its place.
         if (await this.dropWatch()) this.say("assistant", WATCH_ENDED_ELSEWHERE);
         if (!(await this.usage.adopt(this.name, owner))) throw new Error("This trip still has a second price watch");
       }
-      // A cleared trip stores nothing new.
       if (!this.state.cleared) await this.ctx.storage.put(OWNER_KEY, owner);
       this.ownerMove = "saved";
-    } catch (error) {
-      // The next connection tries again.
-      if (this.ownerMove === "none") this.savedOwner = null;
-      throw error;
-    }
+    }).finally(() => {
+      this.adoptingOwner = undefined;
+    });
+    await this.adoptingOwner;
   }
 
   /** Watches the price of the trip's flights. It replaces an earlier watch. */
@@ -867,8 +873,10 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
   }
 
   private async forgetUsage(): Promise<void> {
-    await this.usage.forget(this.name);
-    if (await this.ctx.storage.get(FORGET_OWNER_KEY)) await this.usage.forget(this.owner);
+    await this.withUsage(async () => {
+      await this.usage.forget(this.name);
+      if (await this.ctx.storage.get(FORGET_OWNER_KEY)) await this.usage.forget(this.owner);
+    });
   }
 
   /** Returns what to tell the user, and whether the watch runs now. */
@@ -888,7 +896,9 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     const latest = new Date(Date.now() + MAX_WATCH_DAYS * 86_400_000).toISOString().slice(0, 10);
     const endsOn = latest < details.departOn ? latest : details.departOn;
     await this.ctx.storage.put(RESERVING_KEY, id);
-    const reserved = await this.usage.reserveWatch(this.name, endsOn, undefined, id, this.owner);
+    const reserved = await this.withUsage<boolean | "elsewhere">(() =>
+      this.usage.reserveWatch(this.name, endsOn, undefined, id, this.owner),
+    );
     if (reserved !== true) {
       await this.ctx.storage.delete(RESERVING_KEY);
       if (reserved === "elsewhere") return refused(WATCHED_ELSEWHERE);
@@ -1362,12 +1372,23 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     return `${"airline" in option ? option.airline : option.name} is in your trip.`;
   }
 
+  /** Resolve the owner at the point of each usage operation, in order with adoption. */
+  private withUsage<T>(operation: () => Promise<T>): Promise<T> {
+    const result = this.usageQueue.then(operation);
+    this.usageQueue = result.then(() => {}, () => {});
+    return result;
+  }
+
+  private refund(what: Limited, day: string): Promise<void> {
+    return this.withUsage(() => this.usage.giveBack(what, this.owner, day));
+  }
+
   private async mayUse(what: Limited): Promise<boolean> {
     const day = this.today();
-    const allowed = await this.usage.take(what, this.owner);
+    const allowed = await this.withUsage(() => this.usage.take(what, this.owner, day));
     if (this.state.cleared) {
       // Nothing more leaves the agent, so what was just taken is free for others.
-      if (allowed) await this.usage.giveBack(what, this.owner, day);
+      if (allowed) await this.refund(what, day);
       throw new Error("This trip was cleared");
     }
     return allowed;

@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -62,6 +62,16 @@ it("shows and keeps a message that fails after the user left and came back", asy
   await userEvent.type(box(), " one");
   expect(screen.getByRole("group", { name: "Message not sent" }).textContent).toContain("to Rome");
   expect(box().value).toBe("the next one");
+});
+
+it("does not send with the Enter that ends a word in Safari", async () => {
+  const { sent, open } = waitingChat("safari");
+  open();
+  await userEvent.type(box(), "ローマ");
+  fireEvent.keyDown(box(), { key: "Enter", keyCode: 229 });
+  expect(sent).toEqual([]);
+  fireEvent.keyDown(box(), { key: "Enter", keyCode: 13 });
+  expect(sent).toHaveLength(1);
 });
 
 it("sends with Enter and adds a line with Shift and Enter", async () => {
@@ -151,6 +161,10 @@ it("takes away the card of a failed message that the agent has after all", () =>
   const failed = [{ id: "a", text: "to Rome", listId: null }, { id: "b", text: "in May", listId: null }];
   const returned = { id: "c", text: "for two", listId: null };
   expect(withoutReceived({ draft: "for three", failed, returned }, new Set(["a", "c"]))).toEqual({ draft: "for three", failed: [failed[1]] });
+  expect(withoutReceived({ draft: " for two ", failed: [], returned }, new Set(["c"]))).toEqual({
+    draft: "",
+    failed: [],
+  });
   const same = { draft: "", failed };
   expect(withoutReceived(same, new Set())).toBe(same);
 });

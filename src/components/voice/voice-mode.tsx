@@ -6,6 +6,7 @@ import { DAILY_LIMITS, MAX_CALL_MINUTES } from "../../domain/limits";
 import { quickActions } from "../../lib/quick-actions";
 import type { PlannerTab } from "../../lib/stage";
 import { type Send, useUnsent } from "../../lib/unsent";
+import { NotSent } from "../chat/not-sent";
 import { OptionCards } from "../chat/option-cards";
 import { QuickActions } from "../chat/quick-actions";
 import { Hint } from "../section";
@@ -30,7 +31,9 @@ const LINES_WITH_CARDS = 1;
 /** Talking to the planner. Opening it starts no call, because there are only a few a day. */
 export function VoiceMode({ conversationId, trip, onSend, onChoose, onSearch, onPlanner }: VoiceModeProps) {
   const call = useCall();
-  const { say } = useUnsent(conversationId, onSend);
+  const { failed, inBox, retry, discard, say } = useUnsent(conversationId, onSend, trip.messages);
+  // There is no message box here, so a message that went back to it is shown with the others.
+  const notSent = inBox ? [...failed, inBox] : failed;
   const view = useRef<HTMLDivElement>(null);
   const list = openList(trip);
   const lines = trip.messages.slice(-(list ? LINES_WITH_CARDS : LINES));
@@ -62,6 +65,7 @@ export function VoiceMode({ conversationId, trip, onSend, onChoose, onSearch, on
             ))}
           </ol>
           {call.hearing && <p className="text-center text-muted-foreground italic">{call.hearing}</p>}
+          {notSent.length > 0 && <NotSent messages={notSent} busy={trip.busy} onRetry={retry} onDiscard={discard} next={view} />}
         </div>
         {list && (
           <div className="pt-4">

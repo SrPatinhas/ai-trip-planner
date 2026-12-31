@@ -55,6 +55,12 @@ describe("removePrivateDetails", () => {
     ["date of birth 030585", "[removed]"],
     ["born 1985, 2 people", "[removed], 2 people"],
     ["born 1985-05-03 912345678", "[removed] [removed]"],
+    ["born in Lisbon\nDepart 12 May 2027", "born in Lisbon\nDepart 12 May 2027"],
+    ["Date of birth:\n- 3 May", "[removed]"],
+    ["Names: Ana Silva\nBudget €900\n2 people", "Names: [removed]\nBudget €900\n2 people"],
+    ["Names: Ana Silva\nRui Costa\n2 people\n€900", "Names: [removed]\n2 people\n€900"],
+    ["Names: Ana Silva\n12 to 16 May", "Names: [removed]\n12 to 16 May"],
+    ["Names: Ana Silva\n2 Rui Costa", "Names: [removed]"],
     ["passport number\nCA123456", "[removed]"],
   ])("cleans %s", (text, expected) => expect(clean(text)).toBe(expected));
 
