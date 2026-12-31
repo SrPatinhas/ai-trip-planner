@@ -160,11 +160,11 @@ describe("a trip with several places", () => {
       expect(refused).toEqual([field]);
     }
     expect((await state()).details).toMatchObject({ origin: "Lisbon", destination: "Rome" });
+    expect(await add("Florence", 1)).toBeNull();
     // The start stays Lisbon, so Lisbon can't become the destination either.
-    await add("Paris", 1);
+    expect(await add("Paris", 1)).toBeNull();
     await agent.updateDetails({ origin: "Paris", destination: "Lisbon" });
     expect((await state()).details.origin).not.toBe((await state()).details.destination);
-    expect(await add("Florence", 1)).toBeNull();
   });
 
   it("searches again for the first place without a stay, and leaves a later list alone", async () => {
