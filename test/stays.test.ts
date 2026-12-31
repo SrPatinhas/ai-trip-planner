@@ -135,6 +135,15 @@ describe("LiteApiStays", () => {
       ],
       "near the Duomo, Pisa": [{ placeId: "pisa-fallback", formattedAddress: "Piazza del Duomo, 56126 Pisa PI, Italy" }],
       "Santa Maria, Pisa, Italy": [{ placeId: "pisa-locality", formattedAddress: "Santa Maria, 56126 Pisa PI, Italy" }],
+      "Downtown, 100 Mile House, Canada": [{ placeId: "mile-house", displayName: "Downtown", formattedAddress: "Downtown, 100 Mile House, BC, Canada" }],
+      "Gare, Luxembourg, Luxembourg": [
+        { placeId: "esch", displayName: "Gare", formattedAddress: "Gare, Esch-sur-Alzette, Luxembourg" },
+        { placeId: "luxembourg-city", displayName: "Gare", formattedAddress: "Gare, 1616 Luxembourg, Luxembourg" },
+      ],
+      "Gare, Luxembourg": [
+        { placeId: "esch", displayName: "Gare", formattedAddress: "Gare, Esch-sur-Alzette, Luxembourg" },
+        { placeId: "luxembourg-city", displayName: "Gare", formattedAddress: "Gare, 1616 Luxembourg, Luxembourg" },
+      ],
       "Cambridge, United Kingdom": [{ placeId: "cambridge", displayName: "Cambridge", formattedAddress: "UK" }],
     };
     const searched: string[] = [];
@@ -161,9 +170,11 @@ describe("LiteApiStays", () => {
     await find("Cambridge", "GB", "City Centre");
     expect(asked).not.toContain("City Centre, Cambridge");
     await find("Rome", "US", "Downtown");
+    await find("100 Mile House", "CA", "Downtown");
+    await find("Luxembourg", "LU", "Gare");
     // A hotel abroad is no mistake here, and its country is passed on for the screen.
     expect(await find("Bratislava", "AT")).toMatchObject([{ country: "SK" }]);
-    expect(searched).toEqual(["siena", "valencia", "croce", "duomo", "pisa-fallback", "pisa-locality", "cambridge", "cambridge-centre", "right-rome", "bratislava"]);
+    expect(searched).toEqual(["siena", "valencia", "croce", "duomo", "pisa-fallback", "pisa-locality", "cambridge", "cambridge-centre", "right-rome", "mile-house", "luxembourg-city", "bratislava"]);
     expect(asked.slice(-2)).toEqual(["Bratislava, Austria", "Bratislava"]);
   });
 

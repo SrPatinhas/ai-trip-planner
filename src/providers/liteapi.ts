@@ -297,9 +297,10 @@ const addressLocality = (part: string, country: string): string => plain(part.tr
   .replace(country === "GB" ? /\s+(?:\d[\d-]*|(?:[A-Z]{1,2}\d[A-Z\d]?|GIR)\s*\d[A-Z]{2})$/i : /\s+\d[\d-]*$/, "")
   .replace(/\s+(?:[A-Z]{2}|\([A-Z]{2}\))$/, ""));
 
-/** Whether the address is in this city, and not only in a street or a town with a similar name. */
+/** Whether the address is in this city, and not only in a street, a country or a town with a similar name. */
 const addressHasCity = (address: string, city: string, country: string): boolean =>
-  address.split(",").some((part) => addressLocality(part, country) === city);
+  // The last part is the country, and Luxembourg is one too. "100 Mile House" is a whole name.
+  address.split(",").slice(0, -1).some((part) => plain(part) === city || addressLocality(part, country) === city);
 
 /** Two adults to a room, so five travellers get three rooms. */
 function rooms(travellers: number): { adults: number }[] {
