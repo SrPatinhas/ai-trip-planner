@@ -78,30 +78,30 @@ export function findCity(name: string, matches: CityMatch[]): FoundCity {
   const inCountry = matches.filter(({ country }) => country && endsWithCountry(name, country) && simple(name) !== simple(countryName(country)));
   const open = inCountry.length > 0 ? inCountry : matches;
   const wanted = simple(name);
-  const variants = [wanted, simple(cityOf(name))];
+  const names = [wanted, simple(cityOf(name))];
   const country = inCountry[0]?.country;
   for (const ending of country ? countryNames(country) : []) {
-    if (wanted.endsWith(` ${ending}`)) variants.push(wanted.slice(0, -ending.length - 1));
+    if (wanted.endsWith(` ${ending}`)) names.push(wanted.slice(0, -ending.length - 1));
   }
-  // Nothing in the answers says "Texas", so "Paris, Texas" is never taken for the Paris that was found.
-  const isUnproven = name.includes(",") && inCountry.length === 0;
+  // Without its country in the answers, "Florence, France" must not become just any Florence.
+  const unverifiedQualifier = inCountry.length === 0 && name.includes(",");
 
   const tests: ((match: CityMatch) => boolean)[] = [
-    ({ code, city }) => variants.some((one) => one === simple(city) || one === code.toLowerCase()),
-    ({ city }) => variants.some((one) => isNearly(one, simple(city))),
+    ({ code, city }) => names.some((one) => one === simple(city) || one === code.toLowerCase()),
+    ({ city }) => names.some((one) => isNearly(one, simple(city))),
     // "London Heathrow" is that airport, and not all of London.
-    ({ code, city, name: airport }) => variants.some((one) => hasWords(simple(`${city} ${airport} ${code}`), one)),
-    ({ city }) => variants.some((one) => hasWords(one, simple(city))),
+    ({ code, city, name: airport }) => names.some((one) => hasWords(simple(`${city} ${airport} ${code}`), one)),
+    ({ city }) => names.some((one) => hasWords(one, simple(city))),
   ];
   for (const [index, test] of tests.entries()) {
     const fits = open.filter(test);
     if (fits.length === 0) continue;
     const main = fits.find(({ isCity }) => isCity);
     // "New York City" is New York, but nothing says where the "London" in "London Ontario" is.
-    const isPartial = index === tests.length - 1 && !fits.some(({ city }) => variants.some((one) => simple(`${city} city`) === one));
-    if (isUnproven || isPartial) {
+    const isPartial = index === tests.length - 1 && !fits.some(({ city }) => names.some((one) => simple(`${city} city`) === one));
+    if (unverifiedQualifier || isPartial) {
       const choices = choicesFrom(fits.filter((match) => isOnlyOne(match, fits)));
-      return choices.length > 0 ? { status: "unsure", isShared: choices.length > 1, choices } : { status: "none" };
+      return choices.length > 0 ? { status: "unsure", isShared: false, choices } : { status: "none" };
     }
     if (main || new Set(fits.map((match) => match.country)).size === 1) return { status: "found", match: main ?? fits[0]! };
     return { status: "unsure", isShared: true, choices: choicesFrom(fits) };
@@ -120,20 +120,26 @@ const isOnlyOne = ({ city, country }: CityMatch, all: CityMatch[]): boolean => {
 const choicesFrom = (matches: CityMatch[]): string[] =>
   [...new Set(matches.filter(({ country }) => country).map(({ city, country }) => withCountry(city, country!)))].slice(0, MAX_CHOICES);
 
+const choiceCountry = (choice: string): string => simple(choice.slice(choice.lastIndexOf(",") + 1));
+const countryAliases = (land: string): string[] =>
+  Object.entries(ALIASES).find(([country]) => simple(countryName(country)) === land)?.[1] ?? [];
+
+/** Whether an extracted value names only the country of a choice. */
+export function isChoiceCountry(value: string, choice: string): boolean {
+  const land = choiceCountry(choice);
+  const name = simple(value);
+  return name === land || countryAliases(land).includes(name);
+}
+
 /** The one choice that an answer names, such as "Italy" or "the one in the UK". */
 export function chosenCity(answer: string, choices: string[]): string | null {
-  // In capitals it is the country. "Let us go" is not.
-  const saysUS = /\bU\.?S\b/.test(answer);
   const said = ` ${simple(answer)} `;
   const isSaid = (name: string) => said.includes(` ${name} `);
+  // "Let us go" is not the United States.
+  const saysUS = /\b(?:US|U\.S\.)(?![\p{L}\p{N}_])/u.test(answer);
   const named = choices.filter((choice) => {
-    const land = simple(choice.slice(choice.lastIndexOf(",") + 1));
-    const aliases = Object.entries(ALIASES).find(([country]) => simple(countryName(country)) === land)?.[1] ?? [];
-    return isSaid(land) || aliases.some((alias) => (alias === "us" ? saysUS : isSaid(alias)));
+    const land = choiceCountry(choice);
+    return isSaid(land) || countryAliases(land).some((alias) => alias === "us" ? saysUS : isSaid(alias));
   });
   return named.length === 1 ? named[0]! : null;
 }
-
-/** Whether a reading of the answer adds nothing to the choice: no place, only the city, or only the country. */
-export const isCoveredBy = (said: unknown, choice: string): boolean =>
-  typeof said !== "string" || !said || [choice, cityOf(choice), choice.slice(choice.lastIndexOf(",") + 1)].some((part) => simple(part) === simple(said));
