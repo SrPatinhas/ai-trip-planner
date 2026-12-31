@@ -45,7 +45,7 @@ export function Chat({ conversationId, messages, busy, listId, onSend, children 
   const lastId = messages.at(-1)?.id;
 
   useEffect(() => {
-    if (lastId) list.current?.scrollTo({ top: list.current.scrollHeight });
+    if (lastId || failed.length) list.current?.scrollTo({ top: list.current.scrollHeight });
   }, [lastId, failed.length]);
 
   const open = useRef(true);

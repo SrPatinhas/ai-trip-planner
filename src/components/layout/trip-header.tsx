@@ -1,5 +1,5 @@
 import { CalendarDays, Menu, PanelRightClose, PanelRightOpen, Users } from "lucide-react";
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, type Ref, useEffect, useRef } from "react";
 import type { TripState } from "../../agent/state";
 import { plural } from "../../domain/format";
 import { Badge } from "../ui/badge";
@@ -10,13 +10,14 @@ interface TripHeaderProps {
   trip: Pick<TripState, "details" | "demo">;
   /** Opens the conversations on a small screen. Left out when the sidebar is always there. */
   onMenu?: () => void;
+  menuButtonRef?: Ref<HTMLButtonElement>;
   /** Left out until the trip is there. */
-  planner?: { open: boolean; toggle: () => void };
+  planner?: { open: boolean; toggle: () => void; buttonRef: Ref<HTMLButtonElement> };
   /** Whether the user just moved here from another conversation, so that the focus follows. */
   focus: boolean;
 }
 
-export function TripHeader({ trip, onMenu, planner, focus }: TripHeaderProps) {
+export function TripHeader({ trip, onMenu, menuButtonRef, planner, focus }: TripHeaderProps) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (focus) heading.current?.focus();
@@ -26,13 +27,14 @@ export function TripHeader({ trip, onMenu, planner, focus }: TripHeaderProps) {
   return (
     <header className="flex flex-wrap items-center gap-2 border-b px-4 py-3 sm:px-6">
       {onMenu && (
-        <Button variant="ghost" size="icon" aria-label="Open the conversations" onClick={onMenu}>
+        <Button ref={menuButtonRef} variant="ghost" size="icon" aria-label="Open the conversations" onClick={onMenu}>
           <Menu />
         </Button>
       )}
       <h1 ref={heading} tabIndex={-1} className="outline-none min-w-0 flex-1 truncate text-xl leading-9 font-semibold sm:text-2xl sm:leading-9">{tripTitle(details)}</h1>
       {planner && (
         <Button
+          ref={planner.buttonRef}
           variant="outline"
           aria-expanded={planner.open}
           aria-label={planner.open ? "Hide the trip planner" : "Show the trip planner"}

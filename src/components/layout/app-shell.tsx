@@ -1,5 +1,5 @@
 import { ArrowRight } from "lucide-react";
-import { type ReactNode, useCallback, useRef, useState } from "react";
+import { type ReactNode, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 import type { TripState } from "../../agent/state";
 import { usePreference } from "../../lib/preferences";
@@ -36,7 +36,37 @@ export function AppShell({ trip, stage, sidebar, moved, notices, chat, planner, 
   const [pinned, setPinned] = usePreference("planner", true);
   const [drawer, setDrawer] = useState(false);
   const [sheet, setSheet] = useState(false);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const sidebarHadFocus = useRef(false);
+  const holdSidebar = useCallback((node: HTMLElement | null) => {
+    sidebarHadFocus.current = false;
+    if (node) {
+      // Check before the sidebar is removed and the browser drops focus.
+      return () => {
+        sidebarHadFocus.current = node.contains(document.activeElement);
+      };
+    }
+  }, []);
+  useLayoutEffect(() => {
+    if (!hasSidebar && !drawer && !sheet && sidebarHadFocus.current && document.activeElement === document.body) {
+      menuButton.current?.focus();
+    }
+    sidebarHadFocus.current = false;
+  }, [hasSidebar, drawer, sheet]);
   const panel = useRef<HTMLElement>(null);
+  const plannerToggle = useRef<HTMLButtonElement>(null);
+  const desktopHadFocus = useRef(false);
+  const holdDesktopPanel = useCallback((node: HTMLElement | null) => {
+    // Capture focus before React removes the desktop panel from the document.
+    desktopHadFocus.current = !node && (panel.current?.contains(document.activeElement) ?? false);
+    panel.current = node;
+  }, []);
+  useLayoutEffect(() => {
+    if (!hasPlanner && !sheet && desktopHadFocus.current && document.activeElement === document.body) {
+      plannerToggle.current?.focus();
+    }
+    desktopHadFocus.current = false;
+  }, [hasPlanner, sheet]);
   /**
    * The planner is rendered once, into this element, and the element moves
    * between the column and the sheet. Its forms would lose what was typed if
@@ -61,7 +91,7 @@ export function AppShell({ trip, stage, sidebar, moved, notices, chat, planner, 
   return (
     <div className="flex h-dvh overflow-hidden">
       {hasSidebar ? (
-        <aside className={`relative shrink-0 overflow-y-auto border-r bg-secondary ${expanded ? "w-72" : "w-16"}`}>
+        <aside ref={holdSidebar} className={`relative shrink-0 overflow-y-auto border-r bg-secondary ${expanded ? "w-72" : "w-16"}`}>
           <Sidebar expanded={expanded} onToggle={() => setExpanded(!expanded)} {...sidebar} />
         </aside>
       ) : (
@@ -84,10 +114,11 @@ export function AppShell({ trip, stage, sidebar, moved, notices, chat, planner, 
         <TripHeader
           trip={trip}
           onMenu={hasSidebar ? undefined : () => setDrawer(true)}
+          menuButtonRef={menuButton}
           focus={moved}
           planner={
             planner
-              ? { open: shown, toggle: () => (hasPlanner ? setPinned(!pinned) : setSheet(!sheet)) }
+              ? { open: shown, toggle: () => (hasPlanner ? setPinned(!pinned) : setSheet(!sheet)), buttonRef: plannerToggle }
               : undefined
           }
         />
@@ -107,7 +138,7 @@ export function AppShell({ trip, stage, sidebar, moved, notices, chat, planner, 
       {planner === null ? null : hasPlanner ? (
         // Hidden and not removed, so that its forms keep what was typed.
         <aside
-          ref={panel}
+          ref={holdDesktopPanel}
           tabIndex={-1}
           hidden={!pinned}
           aria-label="Trip planner"
