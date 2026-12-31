@@ -11,6 +11,8 @@ export const DAILY_LIMITS = {
   transport: { browser: 10, total: 100 },
   /** Each lookup of a destination asks Duffel once and Wikipedia twice. */
   places: { browser: 30, total: 300 },
+  /** Each search asks Viator once. Its lists of places and labels are cached for a week. */
+  experiences: { browser: 20, total: 200 },
   bookings: { browser: 10, total: 100 },
   /** SerpApi's free plan has 250 searches a month, so 8 a day is the most it can take. */
   prices: { browser: 3, total: 8 },
@@ -33,6 +35,7 @@ const NAMES: Record<Limited, string> = {
   stays: "stay searches",
   transport: "transport searches",
   places: "destination lookups",
+  experiences: "experience searches",
   bookings: "bookings",
   prices: "price checks",
   manualPrices: 'checks with "Check now"',

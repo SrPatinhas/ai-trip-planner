@@ -1,5 +1,6 @@
 import { openList, selected, shownList, type Searches, stayOf, type TripState, unclearPlace, type WithStays } from "../agent/state";
 import { canShift } from "../agent/date-options";
+import { isTripBooked } from "../agent/experiences";
 import { stayKeys } from "../domain/stops";
 import { missingForFlights, missingForStay } from "../domain/trip";
 import { type PlannerTab, stageOf } from "./stage";
@@ -24,6 +25,7 @@ export function quickActions(trip: WithStays & Pick<TripState, "details" | "flig
   if (shownList(trip) === "dates" && !trip.booking) return later;
   if (action && tab === "overview") return [{ kind: "planner", label: action, tab }];
   if (trip.booking?.running) return [];
+  if (isTripBooked(trip)) return [{ kind: "planner", label: "Find things to do", tab: "experiences" }];
   // Before a list of stays from an earlier search, because nothing goes on without the flights.
   const unclear = unclearPlace(trip);
   if (unclear) return unclear.choices.map((name) => ({ kind: "place", label: name, field: unclear.field, name }));

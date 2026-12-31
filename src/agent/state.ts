@@ -1,4 +1,5 @@
 import { type Booking, isHeld } from "../domain/booking";
+import type { AddedExperience, Experience, Visit } from "../domain/experiences";
 import type { FlightOffer } from "../domain/flights";
 import { arrange, defaultView, type ListName, type ListView } from "../domain/list-view";
 import { cheapest } from "../domain/money";
@@ -87,6 +88,10 @@ export interface TripState {
   stays: Choice<StayOffer>;
   /** The stays at the stops, by their keys. */
   moreStays: Record<string, Choice<StayOffer>>;
+  /** What the last search for things to do found, and where and when it looked. */
+  experiences: Choice<Experience> & { visit: Visit | null };
+  /** What the user added. It stays when the plan changes, but only counts while it fits. */
+  added: AddedExperience[];
   /** The latest booking run, or null before the first one. */
   booking: Booking | null;
   watch: PriceWatch | null;
@@ -126,6 +131,8 @@ export const initialTripState: TripState = {
   transport: noChoice,
   stays: noChoice,
   moreStays: {},
+  experiences: { ...noChoice, visit: null },
+  added: [],
   booking: null,
   watch: null,
   timeZone: "UTC",

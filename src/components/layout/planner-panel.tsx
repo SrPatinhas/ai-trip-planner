@@ -11,12 +11,14 @@ interface PlannerPanelProps {
   overview: ReactNode;
   flights: ReactNode;
   stays: ReactNode;
+  experiences: ReactNode;
 }
 
 const TABS: { value: PlannerTab; label: string }[] = [
   { value: "overview", label: "Overview" },
   { value: "flights", label: "Flights" },
   { value: "stays", label: "Stays" },
+  { value: "experiences", label: "Experiences" },
 ];
 
 /** The trip next to the chat. It opens the tab that the trip needs next, and the user can open any other. */

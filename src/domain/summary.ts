@@ -19,8 +19,17 @@ export interface TripItem {
   payAtStay: Money | null;
 }
 
+/** Something to do, at its lowest price for everyone. It is booked elsewhere. */
+export interface TripExtra {
+  key: string;
+  title: string;
+  price: Money;
+}
+
 export interface TripSummary {
   items: TripItem[];
+  /** Counted in the totals, which are estimates as soon as there is one. */
+  extras: TripExtra[];
   /** One total per currency. */
   totals: Money[];
   /** Euros left from the budget, negative when over it. Null when that cannot be said for sure. */
@@ -32,12 +41,13 @@ export interface TripSummary {
 interface Choices {
   flight: FlightOffer | null;
   stays: PlacedStay[];
+  extras?: TripExtra[];
   budget: number | null;
   /** True once the flight is being booked, because its price is then checked or paid. */
   settled?: boolean;
 }
 
-export function summarise({ flight, stays, budget, settled = false }: Choices, now = Date.now()): TripSummary {
+export function summarise({ flight, stays, extras = [], budget, settled = false }: Choices, now = Date.now()): TripSummary {
   const items: TripItem[] = [];
   if (flight) {
     const { outbound, airline, price } = flight;
@@ -55,10 +65,10 @@ export function summarise({ flight, stays, budget, settled = false }: Choices, n
     items.push({ key, kind: "stay", title, price: offer.price, payAtStay: offer.payAtStay });
   }
 
-  const totals = addUp(items.flatMap(({ price, payAtStay }) => (payAtStay ? [price, payAtStay] : [price])));
+  const totals = addUp([...items.flatMap(({ price, payAtStay }) => (payAtStay ? [price, payAtStay] : [price])), ...extras.map(({ price }) => price)]);
   const [total] = totals;
   const expired = flight !== null && !settled && Date.parse(flight.expiresAt) <= now;
   const comparable = !expired && budget !== null && totals.length === 1 && total?.currency === "EUR";
   const left = comparable ? Math.round((budget - total.amount) * 100) / 100 : null;
-  return { items, totals, left, expired };
+  return { items, extras, totals, left, expired };
 }
