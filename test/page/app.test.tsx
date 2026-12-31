@@ -96,8 +96,6 @@ describe("with another tab", () => {
       },
       close: () => {},
     }));
-    // Wait for local cleanup too: the server mock records deletion before IndexedDB finishes.
-    localStorage.setItem("trip-planner:name", "Test");
     await deleteAll();
     await userEvent.click(await screen.findByRole("button", { name: "Delete everything" }));
     expect(await screen.findByText(/Another tab started a trip/)).toBeTruthy();
@@ -113,7 +111,6 @@ it("finishes when an earlier deletion ended after the page gave up on it", async
   render(<App />);
   const first = await openId();
   await act(() => use(first, "trip-that-is-gone"));
-  localStorage.setItem("trip-planner:name", "Test");
   await deleteAll();
   await userEvent.click(await screen.findByRole("button", { name: "Delete everything" }));
   await allForgotten();
