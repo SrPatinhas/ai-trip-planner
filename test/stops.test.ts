@@ -187,6 +187,44 @@ describe("a trip with several places", () => {
     expect(after.flights).toEqual(before.flights);
   });
 
+  it("refines a bare stop in place and refreshes only its stay", async () => {
+    const { state, add, key } = await twoPlaces();
+    const search = vi.spyOn(DemoStays.prototype, "search");
+    const before = await state();
+    expect(await add("Florence, Italy")).toBeNull();
+    const after = await state();
+    expect(after.stops).toEqual([{ ...before.stops[0], destination: "Florence, Italy" }]);
+    expect(after.moreStays[key]!.searchId).not.toBe(before.moreStays[key]!.searchId);
+    expect(after.moreStays[key]!.selectedId).toBeNull();
+    expect(after.stays).toEqual(before.stays);
+    expect(search).toHaveBeenCalledTimes(1);
+    expect(search.mock.calls[0]?.[0].destination).toBe("Florence, Italy");
+  });
+
+  it("asks which stop to change or remove when a bare name matches two countries", async () => {
+    const { agent, state, add } = await start();
+    await add("Florence, Italy", 1);
+    await add("Florence, United States", 1);
+    const before = (await state()).stops;
+    expect(await add("Florence", 2)).toMatch(/Which stop.*Florence, Italy.*Florence, United States/);
+    expect(await agent.setStop({ action: "remove", destination: "Florence" })).toMatch(/Which stop/);
+    expect((await state()).stops).toEqual(before);
+  });
+
+  it("removes an exact qualified stop even when an older bare stop comes first", async () => {
+    const { agent, state, add } = await start();
+    await add("Florence", 1);
+    const [bare] = (await state()).stops;
+    await runInDurableObject(agent, (instance: TripAgent) => {
+      instance.setState({
+        ...instance.state,
+        stops: [bare!, { ...bare!, id: "second", destination: "Florence, United States" }],
+      });
+    });
+    expect(await agent.setStop({ action: "remove", destination: "Florence, United States" })).toBeNull();
+    expect((await state()).stops).toEqual([bare]);
+  });
+
   it("leaves the stops alone when a flight lands a day later", async () => {
     const real = DemoFlights.prototype.search;
     vi.spyOn(DemoFlights.prototype, "search").mockImplementation(async (query) =>

@@ -24,14 +24,14 @@ import {
   unresolved,
 } from "../domain/booking";
 import { bestFlights } from "../domain/flights";
-import { chosenCity, isCoveredBy } from "../domain/cities";
+import { chosenCity, isChoiceCountry } from "../domain/cities";
 import { countryName, formatDate, formatDateRange, formatEuros, formatMoney, forSpeech, plural } from "../domain/format";
 import { canView, filtersSaid, type ListName, type ListView, MAX_SHOWN, sortSaid } from "../domain/list-view";
 import { type Limited, limitMessage, MAX_CALL_MINUTES, MAX_WATCHES } from "../domain/limits";
 import { removePrivateDetails } from "../domain/private-details";
 import { type Money, samePrice } from "../domain/money";
 import { bestStays, fullPrice, sharedCountry, type StayOffer, type StayQuery } from "../domain/stays";
-import { FIRST_STAY, MAX_STOP_NIGHTS, MAX_STOPS, samePlace, stayKey, stayKeys, type Stop, type StopRequest, tooManyNights } from "../domain/stops";
+import { exactPlace, FIRST_STAY, MAX_STOP_NIGHTS, MAX_STOPS, samePlace, stayKey, stayKeys, type Stop, type StopRequest, tooManyNights } from "../domain/stops";
 import { summarise } from "../domain/summary";
 import {
   ANYWHERE,
@@ -419,8 +419,11 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       // "Italy" answers which Florence was meant.
       const open = unclearPlace(this.state);
       const meant = open && chosenCity(message, open.choices);
-      // "Rome, Italy instead" names another city, and that counts.
-      if (open && meant && isCoveredBy(checked.changes[open.field], meant)) {
+      const extracted = open && checked.changes[open.field];
+      if (
+        open && meant &&
+        (!extracted || (typeof extracted === "string" && (samePlace(extracted, meant) || isChoiceCountry(extracted, meant))))
+      ) {
         const other = open.field === "origin" ? "destination" : "origin";
         // The answer alone names no other end of the trip.
         if (checked.changes[other] && meant.endsWith(`, ${checked.changes[other]}`)) delete checked.changes[other];
@@ -1486,7 +1489,12 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     const refused = (text: string | null) => ({ done: false, text });
     const { stops, details, booking } = this.state;
     const asked = typeof request.destination === "string" ? request.destination : "";
-    const known = stops.find(({ destination }) => samePlace(destination, asked));
+    const exact = stops.filter(({ destination }) => exactPlace(destination, asked));
+    const matches = exact.length > 0 ? exact : stops.filter(({ destination }) => samePlace(destination, asked));
+    if (matches.length > 1) {
+      return refused(`Which stop do you mean? Give the full place name: ${matches.map(({ destination }) => destination).join(" or ")}.`);
+    }
+    const [known] = matches;
     let next: Stop[];
     let changed: Stop | null = null;
     if (request.action === "remove") {
@@ -1511,12 +1519,13 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       if (!Number.isInteger(count) || count < 1 || count > MAX_STOP_NIGHTS) return refused(`A place can have 1 to ${MAX_STOP_NIGHTS} nights.`);
       changed = {
         id: known?.id ?? crypto.randomUUID().slice(0, 8),
-        // "Florence, Italy" makes a stop in "Florence" clear.
-        destination: known && (known.destination.includes(",") || !asked.includes(",")) ? known.destination : checked.details.destination,
+        destination: known && (known.destination.includes(",") || !checked.details.destination.includes(","))
+          ? known.destination
+          : checked.details.destination,
         area: checked.details.stayArea ?? known?.area ?? ANYWHERE,
         nights: count,
       };
-      if (known && changed.nights === known.nights && changed.area === known.area && changed.destination === known.destination) return refused(null);
+      if (known && changed.destination === known.destination && changed.nights === known.nights && changed.area === known.area) return refused(null);
       next = known ? stops.map((stop) => (stop === known ? changed! : stop)) : [...stops, changed];
       const crowded = tooManyNights(details, next);
       if (crowded) return refused(crowded);
@@ -1528,7 +1537,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       // What is booked keeps its place, area and nights.
       const [now, then] = [searchedStayDates(atStay(this.state, key)), stayDates(after, key)];
       const isSame = now && then && now.checkIn === then.checkIn && now.checkOut === then.checkOut;
-      const isEdited = changed && stayKey(changed) === key && (changed.area !== known?.area || changed.destination !== known?.destination);
+      const isEdited = changed && stayKey(changed) === key && (changed.destination !== known?.destination || changed.area !== known?.area);
       if (!isSame || isEdited) return refused(this.lockedReason(key));
     }
     this.update(withFreshAlternatives(withoutOutdated(after)));
