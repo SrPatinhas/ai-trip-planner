@@ -48,6 +48,13 @@ export type WatchRequest = z.infer<typeof watchRequestSchema>;
 export const NOT_SAVED =
   "I can't watch prices here, because this browser isn't saving data. After a refresh, you couldn't stop the watch.";
 
+export const WATCHED_ELSEWHERE =
+  "You are already watching a price in another trip. Stop that watch first, because each browser can have one.";
+
+/** Said in a trip that watched a price before the app knew that another trip of its browser does too. */
+export const WATCH_ENDED_ELSEWHERE =
+  "I stopped watching the price here, because you are watching one in another trip and each browser can have one.";
+
 export const NOT_REPORTED =
   "I can't watch prices yet, because I don't know whether this browser saves the trip. Try again in a moment.";
 

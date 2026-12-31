@@ -7,15 +7,19 @@ import type { Stage } from "../../lib/stage";
 import { useMediaQuery } from "../../lib/use-media-query";
 import { Button } from "../ui/button";
 import { Sheet, SheetContent, SheetTitle } from "../ui/sheet";
-import { Sidebar } from "./sidebar";
-import { tripDates, TripHeader, tripTitle } from "./trip-header";
+import { Sidebar, type SidebarContent } from "./sidebar";
+import { TripHeader } from "./trip-header";
 
 interface AppShellProps {
-  trip: TripState;
+  trip: Pick<TripState, "details" | "demo">;
   stage: Stage;
+  sidebar: SidebarContent;
+  /** Whether the user just moved here from another conversation. */
+  moved: boolean;
   /** Messages about the page as a whole, above the chat. */
   notices: ReactNode;
   chat: ReactNode;
+  /** Null until the trip is there. */
   planner: ReactNode;
   /** The user pressed the button for the next step. */
   onNextStep: () => void;
@@ -25,7 +29,7 @@ interface AppShellProps {
  * Three columns: conversations, chat and trip. Below 1024 px the trip opens in
  * a sheet, and below 640 px the conversations do too.
  */
-export function AppShell({ trip, stage, notices, chat, planner, onNextStep }: AppShellProps) {
+export function AppShell({ trip, stage, sidebar, moved, notices, chat, planner, onNextStep }: AppShellProps) {
   const hasSidebar = useMediaQuery("(min-width: 40rem)");
   const hasPlanner = useMediaQuery("(min-width: 64rem)");
   const [expanded, setExpanded] = usePreference("sidebar", window.innerWidth >= 1280);
@@ -75,10 +79,6 @@ export function AppShell({ trip, stage, notices, chat, planner, onNextStep }: Ap
   });
   const holdPlanner = useCallback((slot: HTMLDivElement | null) => void slot?.appendChild(plannerHost), [plannerHost]);
   const shown = hasPlanner ? pinned : sheet;
-  const conversation = {
-    title: tripTitle(trip.details),
-    subtitle: tripDates(trip.details) ?? "Tell the agent where you want to go",
-  };
 
   function openPlanner() {
     onNextStep();
@@ -92,13 +92,20 @@ export function AppShell({ trip, stage, notices, chat, planner, onNextStep }: Ap
     <div className="flex h-dvh overflow-hidden">
       {hasSidebar ? (
         <aside ref={holdSidebar} className={`relative shrink-0 overflow-y-auto border-r bg-secondary ${expanded ? "w-72" : "w-16"}`}>
-          <Sidebar expanded={expanded} onToggle={() => setExpanded(!expanded)} trip={conversation} />
+          <Sidebar expanded={expanded} onToggle={() => setExpanded(!expanded)} {...sidebar} />
         </aside>
       ) : (
         <Sheet open={drawer} onOpenChange={setDrawer}>
           <SheetContent side="left">
             <SheetTitle className="sr-only">Conversations</SheetTitle>
-            <Sidebar expanded trip={conversation} />
+            <Sidebar
+              expanded
+              {...sidebar}
+              onSettings={() => {
+                setDrawer(false);
+                sidebar.onSettings();
+              }}
+            />
           </SheetContent>
         </Sheet>
       )}
@@ -108,7 +115,12 @@ export function AppShell({ trip, stage, notices, chat, planner, onNextStep }: Ap
           trip={trip}
           onMenu={hasSidebar ? undefined : () => setDrawer(true)}
           menuButtonRef={menuButton}
-          planner={{ open: shown, toggle: () => (hasPlanner ? setPinned(!pinned) : setSheet(!sheet)), buttonRef: plannerToggle }}
+          focus={moved}
+          planner={
+            planner
+              ? { open: shown, toggle: () => (hasPlanner ? setPinned(!pinned) : setSheet(!sheet)), buttonRef: plannerToggle }
+              : undefined
+          }
         />
         {notices}
         {chat}
@@ -123,7 +135,7 @@ export function AppShell({ trip, stage, notices, chat, planner, onNextStep }: Ap
         )}
       </main>
 
-      {hasPlanner ? (
+      {planner === null ? null : hasPlanner ? (
         // Hidden and not removed, so that its forms keep what was typed.
         <aside
           ref={holdDesktopPanel}

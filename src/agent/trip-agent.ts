@@ -54,6 +54,8 @@ import {
   type PriceWatch,
   readDrop,
   type WatchRequest,
+  WATCH_ENDED_ELSEWHERE,
+  WATCHED_ELSEWHERE,
   watchRequestSchema,
 } from "../domain/watch";
 import { bookingProvider } from "../providers/booking";
@@ -131,6 +133,10 @@ const BOOKING_CHECK_RETRY = 300;
 /** Names the watch that a place is being reserved for, until the trip has that watch. */
 const RESERVING_KEY = "reserving-watch";
 
+const OWNER_KEY = "owner";
+/** Set when the browser deletes all its trips, and with them what it used today. */
+const FORGET_OWNER_KEY = "forget-owner";
+
 const PUSH_KEY = "push-subscription";
 /** How long to wait after each failed notification. */
 const PUSH_RETRY_MINUTES = [5, 30, 120, 360, 960];
@@ -176,13 +182,24 @@ export function chooseAssistant({ AI, DEMO, EVAL }: Env): Assistant {
 
 const VoiceAgent = withVoice(Agent, { maxMessageCount: MAX_MESSAGES });
 
-/** One agent per browser. It owns the trip and is the only writer of its state. */
+/** One agent per conversation. It owns the trip and is the only writer of its state. */
 export class TripAgent extends VoiceAgent<Env, TripState> {
   override initialState: TripState = {
     ...initialTripState,
     tripId: crypto.randomUUID(),
     demo: this.env.DEMO === "true",
   };
+
+  /**
+   * The browser that this trip belongs to, so that a new conversation does not
+   * reset its daily limits. Not in the state, which every page with the trip gets.
+   * Until the browser says who it is, the trip counts for itself.
+   */
+  private savedOwner: string | null = null;
+  /** "counted" once the daily counts are under the owner's name, and "saved" once nothing of the move is left to do. */
+  private ownerMove: "none" | "counted" | "saved" = "none";
+  private adoptingOwner?: Promise<void>;
+  private usageQueue: Promise<void> = Promise.resolve();
 
   private readonly assistant: Assistant = chooseAssistant(this.env);
   /** Stops searches that are still running when the trip is cleared. */
@@ -235,6 +252,11 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
    * that the trip opens even when that service is down.
    */
   override async onStart(): Promise<void> {
+    const owner = await this.ctx.storage.get<string | { pending: string }>(OWNER_KEY);
+    if (owner) {
+      this.savedOwner = typeof owner === "string" ? owner : owner.pending;
+      this.ownerMove = typeof owner === "string" ? "saved" : "counted";
+    }
     const saved: TripState = { ...this.initialState, ...this.state };
     const resume = <Option>(choice: Choice<Option>) =>
       choice.status === "searching" ? noChoice : choice;
@@ -318,7 +340,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     // Another message can start during that check, because speech does not wait for the chat.
     while (this.state.busy) await this.current;
     if (isKnown()) {
-      await this.usage.giveBack("messages", this.name, day);
+      await this.refund("messages", day);
       return null;
     }
 
@@ -370,7 +392,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     const allowed = await this.mayUse("calls");
     if (this.call !== call) {
       // The user hung up before the speech models were used, so this was no call.
-      if (allowed) await this.usage.giveBack("calls", this.name, day);
+      if (allowed) await this.refund("calls", day);
       return false;
     }
     if (allowed) return true;
@@ -517,7 +539,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
         if (this.state.cleared) await this.neverStarted(bookingId);
       } catch (error) {
         this.finishBooking(bookingId);
-        if (await this.neverStarted(bookingId)) await this.usage.giveBack("bookings", this.name, day);
+        if (await this.neverStarted(bookingId)) await this.refund("bookings", day);
         throw error;
       }
     });
@@ -704,16 +726,52 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
    * Remembers the browser's time zone, so "8:00" means 8:00 for the user, and
    * whether the browser saved its ID. Without that ID nobody can stop a watch,
    * so none starts before the browser says that it did.
+   * `owner` is the browser's own ID, which all its conversations share.
    */
   @callable()
-  async setTimeZone(timeZone: string, saved?: boolean): Promise<void> {
+  async setTimeZone(timeZone: string, saved?: boolean, owner?: string): Promise<void> {
     if (isTimeZone(timeZone) && timeZone !== this.state.timeZone) this.update({ timeZone });
-    if (typeof saved !== "boolean") return;
-    if (this.state.temporary !== !saved) this.update({ temporary: !saved });
+    if (typeof saved === "boolean") {
+      if (this.state.temporary !== !saved) this.update({ temporary: !saved });
+      if (!saved) await this.dropWatch();
+    }
+    // Last, because it can fail, and the rest must be known by then.
+    if (isRandomId(owner)) await this.setOwner(owner);
+  }
+
+  /** Ends the watch and takes it out of the trip, unless another one replaced it. Returns whether there was one. */
+  private async dropWatch(): Promise<boolean> {
     const { watch } = this.state;
-    if (saved || !watch) return;
+    if (!watch) return false;
     await this.endWatch(watch);
-    if (this.state.watch?.id === watch.id) this.update({ watch: null });
+    if (this.state.watch?.id !== watch.id) return false;
+    this.update({ watch: null });
+    return true;
+  }
+
+  /** The first browser that says so keeps the trip, so that nobody can move to new limits halfway. */
+  private async setOwner(owner: string): Promise<void> {
+    if (this.state.cleared || this.ownerMove === "saved" || owner === this.name) return;
+    if (this.savedOwner && this.savedOwner !== owner) return;
+    this.adoptingOwner ??= this.withUsage(async () => {
+      if (this.state.cleared) return;
+      const isAlone = await this.usage.adopt(this.name, owner);
+      this.savedOwner = owner;
+      this.ownerMove = "counted";
+      // Keep the owner even if ending the old watch fails or the agent restarts.
+      await this.ctx.storage.put(OWNER_KEY, { pending: owner });
+      if (this.state.cleared) return;
+      if (!isAlone) {
+        // Another trip already has this browser's watch. End ours before releasing its place.
+        if (await this.dropWatch()) this.say("assistant", WATCH_ENDED_ELSEWHERE);
+        if (!(await this.usage.adopt(this.name, owner))) throw new Error("This trip still has a second price watch");
+      }
+      if (!this.state.cleared) await this.ctx.storage.put(OWNER_KEY, owner);
+      this.ownerMove = "saved";
+    }).finally(() => {
+      this.adoptingOwner = undefined;
+    });
+    await this.adoptingOwner;
   }
 
   /** Watches the price of the trip's flights. It replaces an earlier watch. */
@@ -772,9 +830,12 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
    *
    * Nobody can cancel or look up a booking here afterwards, so `released` must
    * name the approval of every one that the user was shown and let go.
+   *
+   * The browser's daily counts stay, because its other trips share them.
+   * `everything` deletes them too, for a browser that deletes all its trips.
    */
   @callable()
-  async clearData(tripId: string, released: string[] = []): Promise<void> {
+  async clearData(tripId: string, released: string[] = [], everything = false): Promise<void> {
     if (tripId !== this.state.tripId) return;
     const { booking } = this.state;
     if (booking?.items.some(({ status }) => status === "booking")) throw new Error(CLEAR_PROBLEMS.booking);
@@ -784,6 +845,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     // Close the trip before anything else, so that no approval can slip in while the rest stops.
     this.setState({ ...this.initialState, tripId, cleared: true });
     this.searches.abort();
+    if (everything === true) await this.ctx.storage.put(FORGET_OWNER_KEY, true);
     // Nobody listens to a trip that is closed, also when a browser keeps its connection open.
     if (this.call) this.forceEndCall(this.call.connection);
     await this.schedule(0, "deleteEverything", undefined, { idempotent: true });
@@ -796,7 +858,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
   async deleteEverything(attempt = 1): Promise<void> {
     try {
       // Other visitors get the watch's place back, also while the bookings can't be deleted.
-      const results = await Promise.allSettled([this.usage.forget(this.name), this.deleteBookingRuns()]);
+      const results = await Promise.allSettled([this.forgetUsage(), this.deleteBookingRuns()]);
       const failed = results.find(({ status }) => status === "rejected");
       if (failed) throw (failed as PromiseRejectedResult).reason;
     } catch (error) {
@@ -808,6 +870,13 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     this.broadcast(JSON.stringify({ type: TRIP_DELETED }));
     // Nothing is stored now. This closes the connections and stops the empty agent.
     await this.destroy();
+  }
+
+  private async forgetUsage(): Promise<void> {
+    await this.withUsage(async () => {
+      await this.usage.forget(this.name);
+      if (await this.ctx.storage.get(FORGET_OWNER_KEY)) await this.usage.forget(this.owner);
+    });
   }
 
   /** Returns what to tell the user, and whether the watch runs now. */
@@ -827,8 +896,12 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     const latest = new Date(Date.now() + MAX_WATCH_DAYS * 86_400_000).toISOString().slice(0, 10);
     const endsOn = latest < details.departOn ? latest : details.departOn;
     await this.ctx.storage.put(RESERVING_KEY, id);
-    if (!(await this.usage.reserveWatch(this.name, endsOn, undefined, id))) {
+    const reserved = await this.withUsage<boolean | "elsewhere">(() =>
+      this.usage.reserveWatch(this.name, endsOn, undefined, id, this.owner),
+    );
+    if (reserved !== true) {
       await this.ctx.storage.delete(RESERVING_KEY);
+      if (reserved === "elsewhere") return refused(WATCHED_ELSEWHERE);
       return refused(`This demo watches at most ${MAX_WATCHES} trips at a time, and all places are taken.`);
     }
     if (this.state.cleared) {
@@ -1299,15 +1372,30 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     return `${"airline" in option ? option.airline : option.name} is in your trip.`;
   }
 
+  /** Resolve the owner at the point of each usage operation, in order with adoption. */
+  private withUsage<T>(operation: () => Promise<T>): Promise<T> {
+    const result = this.usageQueue.then(operation);
+    this.usageQueue = result.then(() => {}, () => {});
+    return result;
+  }
+
+  private refund(what: Limited, day: string): Promise<void> {
+    return this.withUsage(() => this.usage.giveBack(what, this.owner, day));
+  }
+
   private async mayUse(what: Limited): Promise<boolean> {
     const day = this.today();
-    const allowed = await this.usage.take(what, this.name);
+    const allowed = await this.withUsage(() => this.usage.take(what, this.owner, day));
     if (this.state.cleared) {
       // Nothing more leaves the agent, so what was just taken is free for others.
-      if (allowed) await this.usage.giveBack(what, this.name, day);
+      if (allowed) await this.refund(what, day);
       throw new Error("This trip was cleared");
     }
     return allowed;
+  }
+
+  private get owner(): string {
+    return this.savedOwner ?? this.name;
   }
 
   private get usage() {

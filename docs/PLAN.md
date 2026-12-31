@@ -31,7 +31,7 @@ flowchart LR
 ```
 
 - **One Worker** serves the web app and hosts the agent and workflow.
-- **One agent per browser**, found by a random ID that the browser creates.
+- **One agent per conversation**, found by a random ID that the browser creates. A browser can have 20. They share one owner ID, so a new conversation does not reset the daily limits.
 - **Code controls the steps.** The LLM reads the request and writes replies. It does not decide when to book, and it never supplies a price.
 - **Each provider sits behind an interface**, so tests can use fakes.
 
@@ -41,13 +41,13 @@ flowchart LR
 |---|---|---|
 | Conversation, current trip, options found | Agent storage | Must survive a refresh or restart |
 | Price watches and price history | Agent storage | Checks run while the browser is closed |
-| Random browser ID, preferences | Browser storage | Only this browser needs them |
+| List of conversations with their random IDs, owner ID, optional name, preferences | Browser storage | Only this browser needs them. The owner ID also goes to each agent, which never shows it |
 | Traveller names, birth dates, contacts | Browser storage | Sent only to book an approved item, and never to the LLM |
 | The same details, after an approval | Booking workflow, deleted with the trip or one hour after it ends | A booking must survive a restart |
 
 If someone types such details in the chat, the agent removes contacts, document numbers, birth dates and names introduced as names ("my name is...") before it stores the message or sends it to the LLM. A place in the form that contains them is refused. Other names can't be told apart from places with certainty, so the page also asks people to leave them out.
 
-A "Clear my data" button deletes both. The page says so only after the server confirms that nothing is left. That includes the count of messages kept for the browser and the booking workflows. If something cannot be deleted yet, the agent keeps trying. Clearing does not cancel test bookings, so the page first shows the ones that are left, with their codes. If a trip is not cleared, its count goes when the app is first used on a later day.
+"Delete this trip" deletes one conversation, and "Delete all my data" in Settings deletes every one, the traveller details and the preferences. Each asks first. The page says that a trip is gone only after the server confirms that nothing of it is left, booking workflows included. The daily counts stay when one trip is deleted, because the others share them, and go when all are. If something cannot be deleted yet, the agent keeps trying. Clearing does not cancel test bookings, so the page first shows the ones that are left, with their codes. If nothing is deleted, the counts go when the app is first used on a later day.
 
 ## Booking rules
 

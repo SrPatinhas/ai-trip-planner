@@ -1,11 +1,13 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useRef, useState } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { initialTripState, type TripState } from "../../src/agent/state";
 import { ActionButton } from "../../src/components/action-button";
 import { AppShell } from "../../src/components/layout/app-shell";
 import { PlannerPanel } from "../../src/components/layout/planner-panel";
+import type { SidebarContent } from "../../src/components/layout/sidebar";
+import { type Conversation, MAX_CONVERSATIONS } from "../../src/lib/browser-id";
 import { type Stage, stageOf } from "../../src/lib/stage";
 import { setWidth } from "./setup";
 
@@ -15,13 +17,32 @@ const trip: TripState = {
 };
 const idle: Stage = { tab: "overview", action: null };
 
+const conversation = (id: string, destination: string | null, usedAt: number | null = 1): Conversation => ({
+  id,
+  destination,
+  departOn: null,
+  returnOn: null,
+  lastMessageId: null,
+  usedAt,
+});
+const sidebar: SidebarContent = {
+  conversations: [conversation("a", "Rome"), conversation("b", "Paris")],
+  openId: "a",
+  name: "",
+  onOpen: () => {},
+  onStart: () => {},
+  onSettings: () => {},
+};
+
 /** Counts the presses of the next step, as the app does. */
-function Shell({ stage }: { stage: Stage }) {
+function Shell({ stage, content }: { stage: Stage; content?: Partial<SidebarContent> }) {
   const [asked, setAsked] = useState(0);
   return (
     <AppShell
     trip={trip}
     stage={stage}
+    sidebar={{ ...sidebar, ...content }}
+    moved={false}
     notices={null}
     onNextStep={() => setAsked(asked + 1)}
     chat={<p>The chat</p>}
@@ -29,7 +50,7 @@ function Shell({ stage }: { stage: Stage }) {
     />
   );
 }
-const shell = (stage = idle) => <Shell stage={stage} />;
+const shell = (stage = idle, content?: Partial<SidebarContent>) => <Shell stage={stage} content={content} />;
 
 describe("the sidebar", () => {
   it("collapses, keeps the conversation reachable by name and remembers the choice", async () => {
@@ -40,6 +61,25 @@ describe("the sidebar", () => {
     unmount();
     render(shell());
     expect(screen.getByRole("button", { name: "Expand the sidebar" })).toBeTruthy();
+  });
+
+  it("opens another conversation, and marks the open one", async () => {
+    const onOpen = vi.fn();
+    render(shell(idle, { onOpen }));
+    expect(screen.getByRole("button", { name: /Rome/ }).getAttribute("aria-current")).toBe("page");
+    await userEvent.click(screen.getByRole("button", { name: /Rome/ }));
+    expect(onOpen).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: /Paris/ }));
+    expect(onOpen).toHaveBeenCalledWith("b");
+  });
+
+  it("does not start a chat over the limit, and says why", async () => {
+    const onStart = vi.fn();
+    const conversations = Array.from({ length: MAX_CONVERSATIONS }, (_, n) => conversation(String(n), "Rome"));
+    render(shell(idle, { onStart, conversations, openId: "0" }));
+    await userEvent.click(screen.getByRole("button", { name: "New chat" }));
+    expect(onStart).not.toHaveBeenCalled();
+    expect(screen.getByText(/Delete one to start another/)).toBeTruthy();
   });
 
   it("starts collapsed on a tablet", () => {
