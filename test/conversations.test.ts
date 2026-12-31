@@ -76,6 +76,34 @@ describe("several conversations in one browser", () => {
     await second.stopWatch();
   });
 
+  it("keep the count of a trip that names itself as its owner", async () => {
+    const name = crypto.randomUUID();
+    const agent = await agentFor(name);
+    await agent.sendMessage("to Rome");
+    await agent.setTimeZone("UTC", true, name);
+    await usage().adopt(name, name);
+    expect(await counted(name)).toEqual([{ what: "messages", count: 1 }]);
+  });
+
+  it("keep the place of a watch that still runs when another trip asks to delete everything", async () => {
+    const owner = crypto.randomUUID();
+    const name = crypto.randomUUID();
+    const [watching, other] = await Promise.all([agentFor(), agentFor(name)]);
+    await watching.setTimeZone("UTC", true, owner);
+    await watching.updateDetails(trip);
+    await watching.startWatch({ target: 100, every: "day", time: "08:00" });
+    await other.setTimeZone("UTC", true, owner);
+    const tripId = await runInDurableObject(other, (instance: TripAgent) => instance.state.tripId);
+    await other.clearData(tripId, [], true);
+    await vi.waitFor(async () => {
+      const next = await runInDurableObject(await agentFor(name), (instance: TripAgent) => instance.state.tripId);
+      expect(next).not.toBe(tripId);
+    });
+    expect(await watches(owner)).toHaveLength(1);
+    await watching.stopWatch();
+    expect(await watches(owner)).toHaveLength(0);
+  });
+
   it("keep the daily count when one is deleted, and lose it when all are", async () => {
     const owner = crypto.randomUUID();
     const name = crypto.randomUUID();

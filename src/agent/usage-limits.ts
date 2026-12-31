@@ -34,6 +34,8 @@ export class UsageLimits extends DurableObject<Env> {
    * so once it is connected, and the trip can be used before that.
    */
   adopt(trip: string, owner: string): void {
+    // Moving a count onto itself would delete it.
+    if (trip === owner) return;
     const { sql } = this.ctx.storage;
     sql.exec(
       "INSERT INTO usage (day, what, who, count) SELECT day, what, ?, count FROM usage WHERE who = ? ON CONFLICT DO UPDATE SET count = count + excluded.count",
@@ -105,9 +107,13 @@ export class UsageLimits extends DurableObject<Env> {
     sql.exec("UPDATE totals SET count = count - 1 WHERE day = ? AND what = ? AND count > 0", day, what);
   }
 
-  /** Deletes what is kept for one browser. The totals for everyone stay. */
+  /**
+   * Deletes what is kept under one name, a trip's or a browser's. The totals for
+   * everyone stay, and so do the watches of the browser's other trips: each trip
+   * frees its own place, because a watch without one would get around the limit.
+   */
   forget(browserId: string): void {
     this.ctx.storage.sql.exec("DELETE FROM usage WHERE who = ?", browserId);
-    this.ctx.storage.sql.exec("DELETE FROM watches WHERE who = ? OR owner = ?", browserId, browserId);
+    this.releaseWatch(browserId);
   }
 }

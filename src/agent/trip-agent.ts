@@ -733,7 +733,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
 
   /** The first browser that says so keeps the trip, so that nobody can move to new limits halfway. */
   private async setOwner(owner: string): Promise<void> {
-    if (this.state.cleared || this.savedOwner) return;
+    if (this.state.cleared || this.savedOwner || owner === this.name) return;
     this.savedOwner = owner;
     try {
       await this.usage.adopt(this.name, owner);
