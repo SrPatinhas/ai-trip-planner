@@ -6,7 +6,7 @@ import { type DateOption, tripNights, type TripState } from "../agent/state";
 import { isHeld, itemKey } from "../domain/booking";
 import { formatDateRange, formatMoney, plural } from "../domain/format";
 import { addUp } from "../domain/money";
-import { fullPrice } from "../domain/stays";
+import { allPrices } from "../domain/stays";
 import { stayKeys } from "../domain/stops";
 import { hasStayWishes } from "../domain/trip";
 import { useRenderAt } from "../lib/use-render-at";
@@ -165,7 +165,7 @@ function Costs({ option, nightCount, isBooked, flightSettled }: { option: DateOp
         <dt>Flights</dt>
         <dd>{part([flights], flight && formatMoney(flight.price))}</dd>
         <dt>{choices.length > 1 ? `${choices.length} stays` : "Stay"}</dt>
-        <dd>{part(choices, stays && addUp(stays.map(fullPrice)).map(formatMoney).join(" + "))}</dd>
+        <dd>{part(choices, stays && addUp(stays.flatMap(allPrices)).map(formatMoney).join(" + "))}</dd>
         {totals && (
           <>
             <dt className="font-semibold">{isBooked ? "Booked" : chosen ? "Your choices" : "Estimated total"}</dt>

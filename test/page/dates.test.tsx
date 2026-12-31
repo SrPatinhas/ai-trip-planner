@@ -39,6 +39,12 @@ describe("the date options", () => {
     expect(calls.onChoose).toHaveBeenCalledExactlyOnceWith("b");
   });
 
+  it("shows fees in another currency with the stays, as the total does", () => {
+    const abroad = { ...option.stays, options: [{ ...option.stays.options[0]!, payAtStay: { amount: 10, currency: "USD" } }] };
+    render(<DateOptions trip={{ ...trip, stays: abroad }} {...actions()} />);
+    expect(card("A").getByText("Stay").nextSibling!.textContent).toBe("from €200.00 + US$10.00");
+  });
+
   it("adds dates, and keeps what was typed when that is refused", async () => {
     const calls = { ...actions(), onAdd: vi.fn(async (): Promise<string | null> => "Option A already has those dates.") };
     render(<DateOptions trip={{ ...trip, alternatives: [] }} {...calls} />);

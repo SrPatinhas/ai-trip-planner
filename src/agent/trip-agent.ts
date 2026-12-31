@@ -587,8 +587,8 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     if (!["flights", "transport", "stays"].includes(part)) throw new Error("Unknown search");
     if (stay !== undefined && !stayKeys(this.state).includes(stay)) throw new Error("Unknown stay");
     return this.work(async () => {
-      const failed = stayKeys(this.state).find((key) => stayOf(this.state, key).status === "failed");
-      const key = stay ?? openStay(this.state) ?? failed ?? FIRST_STAY;
+      // Without a name, it is the one that the chat asks about next.
+      const key = stay ?? stayKeys(this.state).find((candidate) => !selected(stayOf(this.state, candidate))) ?? FIRST_STAY;
       const locked = part === "transport" ? null : this.lockedReason(part === "stays" ? key : "flight");
       if (locked) return this.refuse(locked);
       this.reset(part, key);
@@ -1351,6 +1351,12 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     if (same) {
       Object.assign(details, { departOn: before.departOn, returnOn: before.returnOn });
       problems.push(`Option ${same.letter} already has those dates. Choose it to use them.`);
+    }
+    for (const field of ["origin", "destination"] as const) {
+      const taken = details[field] !== before[field] && this.state.stops.find((stop) => samePlace(stop.destination, details[field]));
+      if (!taken) continue;
+      details[field] = before[field];
+      problems.push(`${taken.destination} is already one of the other places in your trip. Remove it there first.`);
     }
     const outdated = outdatedBy(before, details);
     // Wishes for a stay can still change for the places without a booking.

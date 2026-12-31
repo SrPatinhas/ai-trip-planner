@@ -205,7 +205,7 @@ export class LiteApiStays implements StayProvider {
     if (near && !destination.includes(",")) {
       // A stop is mostly in the country of the first destination, but Vienna and Bratislava are not.
       const inside = await ask(withCountry(name, near));
-      place = inside.find((found) => isIn(found, stayArea === ANYWHERE ? destination : stayArea, near));
+      place = inside.find((found) => isIn(found, destination, stayArea !== ANYWHERE, near));
       place ??= (await ask(name))[0];
     } else {
       // "Rome" alone finds the one in Georgia, USA.
@@ -264,8 +264,9 @@ function readBookingError(error: unknown): BookResult {
 const plain = (text: string): string => text.normalize("NFD").replace(/\p{M}/gu, "").trim().toLowerCase();
 
 /** Whether the search found this name in this country, and not something that only resembles it. */
-const isIn = ({ displayName, formattedAddress }: FoundPlace, name: string, country: string): boolean =>
-  plain(displayName ?? "") === plain(name) && endsWithCountry(formattedAddress ?? "", country);
+const isIn = ({ displayName, formattedAddress }: FoundPlace, city: string, isArea: boolean, country: string): boolean =>
+  // "Near the Duomo" is no name to compare, but its address has the city.
+  (isArea ? plain(formattedAddress ?? "").includes(plain(city)) : plain(displayName ?? "") === plain(city)) && endsWithCountry(formattedAddress ?? "", country);
 
 /** Two adults to a room, so five travellers get three rooms. */
 function rooms(travellers: number): { adults: number }[] {

@@ -2887,3 +2887,16 @@ Step R4b: up to three more places after the first destination, each with its nig
 **Outcome**
 
 Duffel lists Florence in South Carolina before the one in Italy, and the app took the first answer. Birmingham went to Alabama and Siena to Virginia in the same way. The planner now asks which one is meant, with a button for each. This pull request has only that. The late review findings on the several destinations, and step R5, have their own.
+
+## 034: Late review findings on the several destinations
+
+- **Date:** 2026-12-31
+- **Tool:** Claude Code (Claude Opus 5.6)
+
+**Prompt**
+
+The same as 033.
+
+**Outcome**
+
+CodeRabbit's last seven findings on #23 came shortly before the merge. All of them were right. One is part of 033, and this pull request fixes the other six.

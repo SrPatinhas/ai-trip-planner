@@ -151,6 +151,34 @@ describe("a trip with several places", () => {
     });
   });
 
+  it("keeps the route apart from the other places", async () => {
+    const { agent, state, add } = await start();
+    await add("Florence", 2);
+    for (const field of ["destination", "origin"]) {
+      const { problems, refused } = await agent.updateDetails({ [field]: "Florence, Italy" });
+      expect(problems.join()).toMatch(/Florence is already one of the other places/);
+      expect(refused).toEqual([field]);
+    }
+    expect((await state()).details).toMatchObject({ origin: "Lisbon", destination: "Rome" });
+    expect(await add("Florence", 1)).toBeNull();
+  });
+
+  it("searches again for the first place without a stay, and leaves a later list alone", async () => {
+    const { agent, state, add, flight } = await start();
+    await add("Florence", 2);
+    await flight();
+    const key = stayKey((await state()).stops[0]!);
+    await runInDurableObject(agent, (instance: TripAgent) => {
+      const { stays, moreStays } = instance.state;
+      const failed = { ...stays, status: "failed" as const, options: [], problem: "No answer" };
+      instance.setState({ ...instance.state, stays: failed, moreStays: { ...moreStays, [key]: { ...stays, searchId: "later" } } });
+    });
+    await agent.searchAgain("stays");
+    const after = await state();
+    expect(after.stays.status).toBe("ready");
+    expect(stayOf(after, key).searchId).toBe("later");
+  });
+
   it("says so before it searches when new dates leave no night for the first place", async () => {
     const { agent, state, last, add } = await start();
     await add("Florence", 3);
