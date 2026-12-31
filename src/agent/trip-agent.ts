@@ -24,7 +24,7 @@ import {
   unresolved,
 } from "../domain/booking";
 import { bestFlights } from "../domain/flights";
-import { chosenCity, isChoiceCountry } from "../domain/cities";
+import { chosenCity, isChoiceCountry, qualifiesPlace } from "../domain/cities";
 import { countryName, formatDate, formatDateRange, formatEuros, formatMoney, forSpeech, plural } from "../domain/format";
 import { canView, filtersSaid, type ListName, type ListView, MAX_SHOWN, sortSaid } from "../domain/list-view";
 import { type Limited, limitMessage, MAX_CALL_MINUTES, MAX_WATCHES } from "../domain/limits";
@@ -425,9 +425,13 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
         (!extracted || (typeof extracted === "string" && (samePlace(extracted, meant) || isChoiceCountry(extracted, meant))))
       ) {
         const other = open.field === "origin" ? "destination" : "origin";
-        // The answer alone names no other end of the trip.
-        if (checked.changes[other] && meant.endsWith(`, ${checked.changes[other]}`)) delete checked.changes[other];
-        checked.changes[open.field] = meant;
+        const place = checked.changes[other];
+        const countryOnly = typeof place === "string" && isChoiceCountry(place, meant);
+        if (typeof place !== "string" || countryOnly || !qualifiesPlace(message, place, meant)) {
+          // The answer alone names no other end of the trip.
+          if (countryOnly) delete checked.changes[other];
+          checked.changes[open.field] = meant;
+        }
       }
       const before = this.state;
       const hasChanged = () => JSON.stringify([before.details, before.stops]) !== JSON.stringify([this.state.details, this.state.stops]);

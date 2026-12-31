@@ -131,6 +131,16 @@ export function isChoiceCountry(value: string, choice: string): boolean {
   return name === land || countryAliases(land).includes(name);
 }
 
+/** Whether the choice's country qualifies another city in the same message. */
+export function qualifiesPlace(answer: string, place: string, choice: string): boolean {
+  const land = choiceCountry(choice);
+  const city = simple(place);
+  const said = ` ${simple(answer)} `;
+  return [land, ...countryAliases(land)].some((name) =>
+    city.endsWith(` ${name}`) || said.includes(` ${city} ${name} `),
+  );
+}
+
 /** The one choice that an answer names, such as "Italy" or "the one in the UK". */
 export function chosenCity(answer: string, choices: string[]): string | null {
   const said = ` ${simple(answer)} `;
