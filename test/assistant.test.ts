@@ -33,7 +33,7 @@ describe("LlmAssistant", () => {
       JSON.stringify({ changes: { ...nothing, destination: "Rome" }, pick: null, watch: null, answer: null }),
     );
     const reading = await new LlmAssistant(model).read("Rome please", context);
-    expect(reading).toEqual({ changes: { ...nothing, destination: "Rome" }, pick: null, watch: null, answer: null });
+    expect(reading).toEqual({ changes: { ...nothing, destination: "Rome" }, dates: null, pick: null, watch: null, answer: null });
 
     const prompt = JSON.stringify(model.doGenerateCalls[0]!.prompt);
     expect(prompt).toContain("Today is 2027-03-01");
@@ -238,5 +238,47 @@ describe("DemoAssistant", () => {
       watch: null,
       changes: { stayType: "hotel", nightlyBudget: 150 },
     });
+  });
+});
+
+describe("requests about other dates", () => {
+  const known = { ...emptyDetails, destination: "Rome", departOn: "2027-05-12", returnOn: "2027-05-16" };
+  const read = (message: string, details: typeof emptyDetails = known) =>
+    new DemoAssistant().read(message, { today: "2027-01-10", details, asked: null, options: [], history: [] });
+
+  it.each([
+    ["Move the trip one week later", { action: "shift", days: 7 }],
+    ["What about a week earlier?", { action: "shift", days: -7 }],
+    ["try it 3 days later", { action: "shift", days: 3 }],
+    ["What about 19 to 23 May?", { action: "add", departOn: "2027-05-19", returnOn: "2027-05-23" }],
+    ["go back to option a", { action: "choose", letter: "A" }],
+    ["Option B, please", { action: "choose", letter: "B" }],
+  ])("%s", async (message, dates) => expect(await read(message)).toMatchObject({ dates, changes: {} }));
+
+  it("leaves a change of dates, and other sentences, alone", async () => {
+    for (const message of ["19 to 23 May", "sorry, 12 to 17 May", "Is option B cheaper?", "I like the later flight"]) {
+      expect((await read(message)).dates ?? null).toBeNull();
+    }
+    expect((await read("What about 19 to 23 May?", emptyDetails)).dates ?? null).toBeNull();
+  });
+
+  it("keeps only complete requests from the LLM", async () => {
+    const answer = (dates: object | null) =>
+      new LlmAssistant(
+        new MockLanguageModelV4({
+          doGenerate: async () => ({
+            content: [{ type: "text", text: JSON.stringify({ changes: noChanges, pick: null, watch: null, answer: null, dates }) }],
+            finishReason: { unified: "stop", raw: "stop" },
+            usage: { inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 1, text: 1, reasoning: 0 } },
+            warnings: [],
+          }),
+        }),
+      ).read("x", { today: "2027-01-10", details: known, asked: null, options: [], history: [] });
+    const noChanges = Object.fromEntries(Object.keys(emptyDetails).map((field) => [field, null]));
+    expect((await answer({ action: "shift", days: 7 })).dates).toEqual({ action: "shift", days: 7 });
+    expect((await answer({ action: "choose", letter: "option b" })).dates).toEqual({ action: "choose", letter: "B" });
+    expect((await answer({ action: "choose", letter: "the red one" })).dates).toBeNull();
+    expect((await answer({ action: "add", departOn: "2027-05-19" })).dates).toBeNull();
+    expect((await answer(null)).dates).toBeNull();
   });
 });

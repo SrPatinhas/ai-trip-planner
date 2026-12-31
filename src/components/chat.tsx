@@ -1,13 +1,14 @@
 import { type ReactNode, useEffect, useRef } from "react";
-import { openList, type Searches, type TripState } from "../agent/state";
+import { type Searches, shownListId, type TripState } from "../agent/state";
 import { quickActions } from "../lib/quick-actions";
 import type { PlannerTab } from "../lib/stage";
 import { type Send, useUnsent } from "../lib/unsent";
 import { Composer } from "./chat/composer";
 import { Message, Working } from "./chat/message";
 import { NotSent } from "./chat/not-sent";
-import { OptionCards } from "./chat/option-cards";
+import { ShownList } from "./chat/shown-list";
 import { QuickActions } from "./chat/quick-actions";
+import type { DateActions } from "./date-options";
 
 interface ChatProps {
   conversationId: string;
@@ -16,19 +17,19 @@ interface ChatProps {
   /** Both resolve to why nothing was done, or to null. */
   onChoose: (list: "flights" | "stays", id: string, searchId: string | null) => Promise<string | null>;
   onSearch: (part: keyof Searches) => Promise<string | null>;
+  dates: DateActions;
   /** Opens a tab of the trip planner. */
   onPlanner: (tab: PlannerTab) => void;
   /** The call that runs, shown above the message box. */
   children?: ReactNode;
 }
 
-export function Chat({ conversationId, trip, onSend, onChoose, onSearch, onPlanner, children }: ChatProps) {
+export function Chat({ conversationId, trip, onSend, onChoose, onSearch, onPlanner, dates, children }: ChatProps) {
   const { messages, busy } = trip;
   const { draft, failed, inBox, change: changeUnsent, retry, discard, say } = useUnsent(conversationId, onSend, messages);
   const scroller = useRef<HTMLDivElement>(null);
   const lastId = messages.at(-1)?.id;
-  const list = openList(trip);
-  const listId = list && trip[list].searchId;
+  const listId = shownListId(trip);
 
   useEffect(() => {
     if (lastId || failed.length) scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
@@ -58,7 +59,7 @@ export function Chat({ conversationId, trip, onSend, onChoose, onSearch, onPlann
           ))}
           {busy && <Working />}
         </ol>
-        {list && <OptionCards trip={trip} list={list} onChoose={onChoose} onDetails={() => onPlanner(list)} next={scroller} />}
+        <ShownList trip={trip} onChoose={onChoose} onPlanner={onPlanner} dates={dates} next={scroller} />
         {failed.length > 0 && (
           <div className="mx-auto max-w-3xl px-4 pb-5 sm:px-6">
             <NotSent messages={failed} busy={busy} onRetry={retry} onDiscard={discard} next={scroller} />

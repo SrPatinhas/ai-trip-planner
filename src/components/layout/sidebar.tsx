@@ -2,6 +2,7 @@ import { MessageSquareText, PanelLeftClose, PanelLeftOpen, Plane, Plus, Settings
 import { cn } from "@/lib/utils";
 import { formatDateRange } from "../../domain/format";
 import { type Conversation, MAX_CONVERSATIONS } from "../../lib/browser-id";
+import { Flag } from "../flag";
 import { Hint } from "../section";
 import { Button } from "../ui/button";
 
@@ -90,7 +91,10 @@ export function Sidebar({ expanded, onToggle, conversations, openId, name, onOpe
                     expanded ? "w-full p-3" : "size-11 justify-center",
                   )}
                 >
-                  <MessageSquareText aria-hidden className="size-5 shrink-0" />
+                  <Flag
+                    country={conversation.country}
+                    fallback={<MessageSquareText aria-hidden className="size-5 shrink-0" />}
+                  />
                   <span className={cn(expanded ? "grid min-w-0" : "sr-only")}>
                     <span className="truncate font-medium">{title}</span>
                     <span className="truncate text-[0.8125rem] text-muted-foreground">

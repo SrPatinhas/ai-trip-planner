@@ -12,6 +12,7 @@ What each service does, how to set it up and which variables it needs. Checked o
 | [LiteAPI](#4-liteapi-stays) | Stay search and test bookings | `LITEAPI_KEY` | PR 4 | Free in sandbox |
 | [SerpApi](#5-serpapi-live-flight-prices) | Live prices for price watches | `SERPAPI_API_KEY` | PR 7 | Free for 250 searches a month |
 | [Web Push](#6-browser-notifications) | Price drop notifications | `PUSH_NOTIFICATIONS`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | PR 7 | Free, no account |
+| [Wikipedia](#7-wikipedia-destination-photos) | Destination photos | None | R3 | Free, no account |
 
 ## Without any account
 
@@ -193,6 +194,17 @@ Tells the user about a price drop when the tab is closed. There is no account to
 This step is optional. Without `PUSH_NOTIFICATIONS`, a deployment does not ask for the `VAPID_` secrets, and price drops still appear in the chat. If a notification cannot be sent, the app tries again for about a day, as long as the price is still news. Demo mode can use the keys too, because they need no account.
 
 Notifications need HTTPS or `localhost`. On iPhone and iPad, the site must first be added to the Home Screen.
+
+## 7. Wikipedia (destination photos)
+
+Finds a photo of the destination. It needs no account and no variable.
+
+- The country comes from Duffel's place search, so the flag belongs to the same city as the flights. A photo is only used when its Wikipedia article is about a place in that country.
+- The planner sends the name of the destination and nothing else. Answers are cached for a day, and each browser can look up 30 destinations a day.
+- The photo loads from Wikimedia, so Wikimedia sees the visitor's IP address, as with any image from another site. It doesn't see the page's address.
+- Each photo shows its author and licence with a link to the original. Without those, no photo is shown.
+- Wikimedia refuses requests that come too quickly. The trip then goes on without a photo.
+- Demo mode knows the flags of a few cities, shows no photos and asks no service.
 
 ## Setup checklist
 

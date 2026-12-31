@@ -6,12 +6,14 @@ export function readMessagePrompt(
   details: TripDetails,
   question: string | null,
   options: string[],
+  dateOptions: string[],
 ): string {
   return `You read messages for a trip planner and return structured data. Today is ${today}.
 
 Known trip details: ${JSON.stringify(details)}
 The planner's last question: ${question ? JSON.stringify(question) : "none"}
 Options on screen: ${options.length ? options.map((option, index) => `\n${index + 1}. ${option}`).join("") : "none"}
+Date options of the trip: ${dateOptions.length ? dateOptions.map((option) => `\n- ${option}`).join("") : "none"}
 
 Fill "changes" with only what the latest message states or corrects. Use null for everything else.
 - origin, destination: a city or airport, as a name.
@@ -25,6 +27,11 @@ Fill "changes" with only what the latest message states or corrects. Use null fo
 - nightlyBudget: the most they'd pay per night in euros, for everyone.
 
 Fill "pick" with the number of an option on screen, only if the latest message clearly chooses one. "The cheapest" and "the second one" count. Otherwise use null. Fill "pickKind" with "flight" or "stay" if they name what they choose, such as "the first hotel".
+
+Fill "dates" only if the trip has dates and the latest message asks about other dates next to them, or names a date option by its letter. Otherwise use null. A correction such as "sorry, I meant the 14th" is a change, not another option.
+- action "shift": they want to move or try the whole trip earlier or later. Put the number of days in "days", negative for earlier. "One week later" is 7.
+- action "add": they name other dates to try or compare. Put them in "departOn" and "returnOn" here, and use null for both in "changes".
+- action "choose": they choose a date option or go back to it, such as "go back to option A". Put its letter in "letter".
 
 Fill "watch" only if the latest message asks to check flight prices on a schedule. Otherwise use null.
 - target: the price in euros for one traveller to be told about.

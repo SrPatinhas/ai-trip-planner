@@ -9,6 +9,8 @@ export const DAILY_LIMITS = {
   stays: { browser: 20, total: 200 },
   /** Each transport search costs AI Gateway credits. */
   transport: { browser: 10, total: 100 },
+  /** Each lookup of a destination asks Duffel once and Wikipedia twice. */
+  places: { browser: 30, total: 300 },
   bookings: { browser: 10, total: 100 },
   /** SerpApi's free plan has 250 searches a month, so 8 a day is the most it can take. */
   prices: { browser: 3, total: 8 },
@@ -30,6 +32,7 @@ const NAMES: Record<Limited, string> = {
   flights: "flight searches",
   stays: "stay searches",
   transport: "transport searches",
+  places: "destination lookups",
   bookings: "bookings",
   prices: "price checks",
   manualPrices: 'checks with "Check now"',
