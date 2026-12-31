@@ -62,6 +62,8 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
   const clearedHere = useRef(false);
   const [leftover, setLeftover] = useState(false);
   const [trip, setTrip] = useState<TripState>();
+  /** How often the user asked for the next step. */
+  const [asked, setAsked] = useState(0);
   const [error, setError] = useState<string>();
   const agent = useAgent<TripAgent, TripState>({
     agent: "TripAgent",
@@ -205,6 +207,7 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
         stage={{ tab: "overview", action: null }}
         sidebar={sidebar}
         moved={moved}
+        onNextStep={() => {}}
         notices={null}
         chat={
           <div className="m-auto grid max-w-md justify-items-center gap-4 p-6 text-center">
@@ -245,6 +248,7 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
       stage={stage}
       sidebar={sidebar}
       moved={moved}
+      onNextStep={() => setAsked((times) => times + 1)}
       notices={
         <>
           {/* The trip stays on screen while the connection is down. */}
@@ -281,6 +285,7 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
       planner={
         <PlannerPanel
           stage={stage}
+          asked={asked}
           overview={
             <>
               <BookingPanel

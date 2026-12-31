@@ -1,5 +1,5 @@
-import { openList, type TripState } from "../agent/state";
-import { unconfirmed } from "../domain/booking";
+import { openList, selected, type TripState } from "../agent/state";
+import { isHeld, unconfirmed } from "../domain/booking";
 
 export type PlannerTab = "overview" | "flights" | "stays";
 
@@ -20,5 +20,7 @@ export function stageOf(trip: Pick<TripState, "flights" | "stays" | "booking">):
   const list = openList(trip);
   if (list === "flights") return { tab: "flights", action: "Choose a flight" };
   if (list === "stays") return { tab: "stays", action: "Choose a place to stay" };
-  return { tab: "overview", action: null };
+  const chosen = selected(trip.flights) && selected(trip.stays);
+  const booked = isHeld(trip.booking, "flight") && isHeld(trip.booking, "stay");
+  return { tab: "overview", action: chosen && !booked ? "Go to booking" : null };
 }
