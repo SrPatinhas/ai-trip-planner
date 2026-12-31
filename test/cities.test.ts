@@ -134,7 +134,8 @@ describe("a trip to a name that several countries have", () => {
       if (url.pathname === "/places/suggestions") {
         const query = url.searchParams.get("query");
         const found = query === "Lisbon" ? [airport("Lisbon", "PT", "LIS")]
-          : query === "Rome, Italy" ? [airport("Rome", "IT", "FCO")]
+          : (query === "Rome" || query === "Rome, Italy") ? [airport("Rome", "IT", "FCO")]
+          : (query === "Milan" || query === "Milan, Italy") ? [airport("Milan", "IT", "MXP")]
           : FLORENCE;
         return Response.json({ data: found.map((one) => ({ iata_code: one.code, iata_country_code: one.country, name: one.name, city_name: one.city, type: "airport" })) });
       }
@@ -161,12 +162,20 @@ describe("a trip to a name that several countries have", () => {
     expect(routes).toEqual(["FLR"]);
   });
 
-  it("keeps another city that the user names instead", async () => {
-    const { agent, state } = await start();
-    const read = async () => ({ changes: { destination: "Rome, Italy" }, pick: null, watch: null, answer: null });
+  it("keeps another destination named in a reply and searches for flights there", async () => {
+    const { agent, routes, state } = await start();
+    await agent.sendMessage("to Rome, Italy");
+    expect((await state()).details.destination).toBe("Rome");
+    expect(routes).toEqual(["FCO"]);
+  });
+
+  it.each(["Milan", "Milan, Italy"])("does not use the country of a new origin as the destination answer (%s)", async (origin) => {
+    const { agent, routes, state } = await start();
+    const read = async () => ({ changes: { origin }, pick: null, watch: null, answer: null });
     await runInDurableObject(agent, (instance: TripAgent) => void Object.assign(instance, { assistant: { read } }));
-    await agent.sendMessage("Actually let's go to Rome, Italy instead");
-    expect((await state()).details.destination).toBe("Rome, Italy");
+    await agent.sendMessage("from Milan, Italy");
+    expect((await state()).details).toMatchObject({ origin, destination: "Florence" });
+    expect(routes).toEqual([]);
   });
 
   it("does not take the country for the other end of the trip", async () => {
