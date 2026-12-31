@@ -1,8 +1,8 @@
 import { CalendarPlus } from "lucide-react";
 import { type FormEvent, type RefObject, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
-import { canPrice, costsOf, type DateRequest, dateOptions, datesLocked, lowest, MAX_DATE_OPTIONS } from "../agent/date-options";
-import type { DateOption, TripState } from "../agent/state";
+import { canPrice, costsOf, type DateRequest, dateOptions, datesLocked, lowest, MAX_DATE_OPTIONS, viewOf } from "../agent/date-options";
+import { type DateOption, stayDates, type TripState } from "../agent/state";
 import { isHeld } from "../domain/booking";
 import { formatDateRange, formatMoney, plural } from "../domain/format";
 import { fullPrice } from "../domain/stays";
@@ -122,7 +122,7 @@ export function DateCards({ trip, next, className, itemClassName, onChoose, onPr
               {isOwn && <Badge>Your trip</Badge>}
               {id === cheapest && <Badge variant="success">Lowest total</Badge>}
             </div>
-            <Costs option={option} isBooked={isOwn && isBooked} flightSettled={isOwn && flightSettled} />
+            <Costs option={option} dates={stayDates(viewOf(trip, id))} isBooked={isOwn && isBooked} flightSettled={isOwn && flightSettled} />
             {!isOwn && !locked && (
               <div className="mt-auto flex flex-wrap items-center gap-2">
                 <ActionButton blocked={trip.busy} next={next} label={`Choose option ${letter}`} onAction={() => onChoose(id)}>
@@ -145,8 +145,8 @@ export function DateCards({ trip, next, className, itemClassName, onChoose, onPr
   );
 }
 
-function Costs({ option, isBooked, flightSettled }: { option: DateOption; isBooked: boolean; flightSettled: boolean }) {
-  const { flights, stays, departOn, returnOn } = option;
+function Costs({ option, dates, isBooked, flightSettled }: { option: DateOption; dates: ReturnType<typeof stayDates>; isBooked: boolean; flightSettled: boolean }) {
+  const { flights, stays } = option;
   const { flight, stay, totals, chosen, expired } = costsOf(option);
   const isSearching = flights.status === "searching" || stays.status === "searching";
   const part = (choice: DateOption["flights"] | DateOption["stays"], price: string | null) => {
@@ -156,9 +156,7 @@ function Costs({ option, isBooked, flightSettled }: { option: DateOption; isBook
   };
   return (
     <div className="grid gap-1 text-sm">
-      {departOn && returnOn && (
-        <span className="text-muted-foreground">{plural(nights({ checkIn: departOn, checkOut: returnOn }), "night")}</span>
-      )}
+      {dates && <span className="text-muted-foreground">{plural(nights(dates), "night")}</span>}
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 [&>dd]:text-right [&>dd]:tabular-nums">
         <dt>Flights</dt>
         <dd>{part(flights, flight && formatMoney(flight.price))}</dd>

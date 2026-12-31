@@ -3,9 +3,11 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { initialTripState, type TripState } from "../../src/agent/state";
 import { OptionCards } from "../../src/components/chat/option-cards";
+import { DateOptions } from "../../src/components/date-options";
 import { FlightOptions } from "../../src/components/flight-options";
 import { Picture } from "../../src/components/picture";
 import { StayOptions } from "../../src/components/stay-options";
+import { TripOverview } from "../../src/components/trip-overview";
 
 const money = (amount: number) => ({ amount, currency: "EUR" });
 const leg = (durationMinutes: number) => ({ from: "LIS", to: "FCO", departAt: "2027-05-12T08:00:00", arriveAt: "2027-05-12T11:00:00", durationMinutes, stops: 0 });
@@ -27,14 +29,22 @@ describe("the flights", () => {
   it("show what the airline states, and say what it doesn't", () => {
     const { container } = render(<FlightOptions trip={trip} {...planner} />);
     const [first, second] = screen.getAllByRole("radio").map((radio) => radio.closest("label")!.textContent);
-    expect(first).toContain("1 cabin bag and 1 checked bag each · Changes for €50.00 · No refunds");
+    expect(first).toContain("1 cabin bag and 1 checked bag each · Before departure: changes for €50.00, no refunds");
     expect(first).toContain("€50.50 each");
-    expect(second).toContain("Bags not stated · Changes not stated · Refunds not stated");
+    expect(second).toContain("Bags not stated · Before departure: changes not stated, refunds not stated");
     expect(second).toContain("about €100.01 each");
     const logo = container.querySelector("img")!;
     expect(logo.getAttribute("referrerpolicy")).toBe("no-referrer");
     fireEvent.error(logo);
     expect(container.querySelector("img")).toBeNull();
+  });
+
+  it("show the day of arrival in the comparison too", async () => {
+    const [first] = trip.flights.options;
+    const overnight = { ...first!, outbound: { ...first!.outbound, departAt: "2027-05-12T23:00:00", arriveAt: "2027-05-13T03:00:00" } };
+    render(<FlightOptions trip={{ ...trip, flights: { ...trip.flights, options: [overnight, overnight] } }} {...planner} />);
+    await userEvent.click(screen.getByRole("button", { name: "Compare side by side" }));
+    expect(screen.getByRole("row", { name: /^Out/ }).textContent).toContain("03:00 (Thu, 13 May 2027)");
   });
 
   it("are sorted and filtered by the trip, not by each screen", async () => {
@@ -94,6 +104,28 @@ it("tries a photo again before it says that there is none", () => {
   } finally {
     vi.useRealTimers();
   }
+});
+
+it.each([
+  [20, "USD", "€100.00 + US$10.00 each"],
+  [100, "JPY", "€100.00 + JP¥50 each"],
+  [101, "JPY", "about €100.00 + JP¥51 each"],
+])("shares fees of %i %s without converting them", (amount, currency, expected) => {
+  const abroad = { ...stay, payAtStay: { amount, currency } };
+  render(<StayOptions trip={{ ...trip, stays: { ...trip.stays, options: [abroad] } } as TripState} {...planner} />);
+  expect(within(screen.getByRole("radio").closest("label")!).getByText(expected, { exact: true })).toBeTruthy();
+});
+
+it("counts the nights at the stay and not the one on the plane", () => {
+  const [first] = trip.flights.options;
+  const landed = { ...first!, outbound: { ...first!.outbound, arriveAt: "2027-05-13T03:00:00" } };
+  const details = { ...trip.details, destination: "Rome", departOn: "2027-05-12", returnOn: "2027-05-16" };
+  const overnight = { ...trip, details, flights: { ...trip.flights, options: [landed], selectedId: "f1" } };
+  const { unmount } = render(<TripOverview trip={overnight} />);
+  expect(screen.getByText("3 nights")).toBeTruthy();
+  unmount();
+  render(<DateOptions trip={{ ...overnight, alternatives: [{ id: "b", letter: "B", departOn: "2027-05-19", returnOn: "2027-05-23", flights: trip.flights, transport: trip.transport, stays: trip.stays }] } as TripState} onAdd={nothing} onChoose={nothing} onPrice={nothing} onRemove={nothing} />);
+  expect(within(screen.getByRole("listitem", { name: "Option A" })).getByText("3 nights")).toBeTruthy();
 });
 
 describe("the stays", () => {

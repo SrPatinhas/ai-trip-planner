@@ -3,7 +3,7 @@ import { cancelTerms } from "../agent/replies";
 import { searchedStayDates, selected, shownStays, type TripState } from "../agent/state";
 import { formatDate, formatMoney, plural } from "../domain/format";
 import { addUp } from "../domain/money";
-import { fullPrice, type StayOffer } from "../domain/stays";
+import type { StayOffer } from "../domain/stays";
 import { nights } from "../domain/trip";
 import type { CompareRow } from "./compare-table";
 import { ListControls, type OnView } from "./list-controls";
@@ -87,13 +87,14 @@ export function StayPrice({ stay, trip }: { stay: StayOffer; trip: TripState }) 
     ? `${plural(nights(dates), "night")} from ${formatDate(dates.checkIn)}`
     : "the stay";
   const flight = selected(trip.flights);
-  const together = flight && addUp([flight.price, stay.price, ...(stay.payAtStay ? [stay.payAtStay] : [])]);
+  const whole = addUp([stay.price, ...(stay.payAtStay ? [stay.payAtStay] : [])]);
+  const together = flight && addUp([flight.price, ...whole]);
   return (
     <>
       <strong className="text-base">{formatMoney(stay.price)}</strong>
       <Hint>for {length}</Hint>
       {stay.payAtStay && <Hint>+ {formatMoney(stay.payAtStay)} paid there</Hint>}
-      <Each price={fullPrice(stay)} travellers={trip.details.travellers ?? 1} />
+      <Each prices={whole} travellers={trip.details.travellers ?? 1} />
       {together && <Hint className="font-medium text-foreground">{together.map(formatMoney).join(" + ")} with your flight</Hint>}
     </>
   );

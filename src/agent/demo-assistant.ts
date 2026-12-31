@@ -14,6 +14,9 @@ const NUMBER_WORDS = ["one", "two", "three", "four", "five", "six", "seven", "ei
 /** A place name runs until punctuation, a digit or a word that starts the next detail. */
 const PLACE = "([\\p{L}][\\p{L}'. -]*?)(?=\\s+(?:to|from|on|in|for|with|leaving|departing|returning|and|next|by)\\b|\\s*[,.;!?\\d]|\\s*$)";
 
+/** Without an explicit route, "I want to return later" names no place. */
+const NO_VERB = "(?!(?:return|come|go|leave|move|change|travel|fly|visit|see|stay|spend|book|be|get|make|add|try|take|have|know|plan|look|show)\\b(?!'))";
+
 /**
  * Reads messages with patterns instead of an LLM, so the app can be tried and
  * tested without a Cloudflare account. It understands simple sentences only.
@@ -41,8 +44,12 @@ export class DemoAssistant implements Assistant {
     // Without the dates, "May 12 to May 16" is not a route.
     const route = text.replace(DATE, ";");
     const from = new RegExp(`\\bfrom ${PLACE}`, "iu").exec(route);
-    const to = new RegExp(`\\b(?:to|visit) ${PLACE}`, "iu").exec(route);
-    const pair = new RegExp(`^(\\p{L}[\\p{L}'. -]*?) to ${PLACE}`, "iu").exec(route);
+    // In "from Phoenix to Show Low", "to" links two places instead of introducing a verb.
+    const explicitTo = from && new RegExp(`^\\s+to ${PLACE}`, "iu").exec(route.slice(from.index + from[0].length));
+    const guardedTo = new RegExp(`\\b(?:to|visit) ${NO_VERB}${PLACE}`, "iu").exec(route);
+    // A later purpose clause must not replace a destination already named before "from".
+    const to = from && guardedTo && guardedTo.index < from.index ? guardedTo : explicitTo ?? guardedTo;
+    const pair = new RegExp(`^(\\p{L}(?:(?! to )[\\p{L}'. -])*?) to ${NO_VERB}${PLACE}`, "iu").exec(route);
     if (from ?? pair) changes.origin = (from ?? pair)![1];
     if (to) changes.destination = to[1];
 
@@ -69,10 +76,14 @@ export class DemoAssistant implements Assistant {
       }
     }
     // An answer such as "from Rossio" names the start of the airport transfer, not a new trip.
-    if (context.asked === "transportFrom") {
+    if (context.asked === "transportFrom" && (from || !view)) {
       const rest = withoutTransferRoute(changes, Boolean(from));
       const alone = Object.keys(rest).length === 0 && !text.endsWith("?");
-      return onlyChanges({ ...rest, transportFrom: from?.[1] ?? (alone ? text : undefined) });
+      if (view) delete rest.stayType;
+      return {
+        ...onlyChanges({ ...rest, transportFrom: from?.[1] ?? (alone ? text : undefined) }),
+        ...(view && { view }),
+      };
     }
     if (!view && context.asked && Object.keys(changes).length === 0 && !text.endsWith("?")) {
       const asked = context.asked;
@@ -146,13 +157,26 @@ const FILTERS: [RegExp, string][] = [
   [/\bbreakfast\b/i, "breakfast"],
 ];
 
+function namedViewList(text: string): ViewRequest["list"] {
+  const flight = /\bflights?\b/i.exec(text);
+  const stay = STAY.exec(text);
+  return flight && (!stay || flight.index < stay.index) ? "flights" : stay ? "stays" : undefined;
+}
+
 /** Understands "show the fastest first", "only direct flights with a bag" and "show all flights". */
 function readView(text: string): ViewRequest | null {
-  if (/\bshow (?:me )?(?:all|every)\b|\b(?:clear|remove) (?:the |all )?filters?\b/i.test(text)) return { all: true };
+  const action = /\b(?:sort|order|show|list|clear|remove)\b/i.exec(text);
+  // "Show the cheapest hotels after my flight" names hotels as the thing to show.
+  const target = text.slice(action?.index ?? 0).split(/\b(?:after|before|once|when)\b/i, 1)[0]!;
+  // A bare heading like "Flights:" can name the list when the action omits it.
+  const heading = action && /^(?:the\s+)?(\p{L}+)\s*[:,–-]?\s*$/iu.exec(text.slice(0, action.index));
+  const named = namedViewList(target) ?? (heading ? namedViewList(heading[1]!) : undefined);
+  const list = named ? { list: named } : {};
+  if (/\bshow (?:me )?(?:all|every)\b|\b(?:clear|remove) (?:the |all )?filters?\b/i.test(text)) return { ...list, all: true };
   const sort = /\b(?:sort|order|show|list)\b|\bfirst[.!?]?$/i.test(text) ? SORTS.find(([words]) => words.test(text))?.[1] : undefined;
   const only = /\b(?:only|just)\b/i.test(text) ? FILTERS.filter(([words]) => words.test(text)).map(([, filter]) => filter) : [];
   if (!sort && only.length === 0) return null;
-  return { ...(sort && { sort }), ...(only.length > 0 && { only }) };
+  return { ...list, ...(sort && { sort }), ...(only.length > 0 && { only }) };
 }
 
 /** The number of the option with the lowest price. Each line starts with its name and price. */

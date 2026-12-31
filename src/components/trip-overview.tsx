@@ -1,6 +1,6 @@
 import { CalendarDays, Moon, Users } from "lucide-react";
 import { useState } from "react";
-import { placeOf, type TripState } from "../agent/state";
+import { placeOf, stayDates, type TripState } from "../agent/state";
 import { countryName, formatDateRange, plural } from "../domain/format";
 import { nights } from "../domain/trip";
 import { Flag } from "./flag";
@@ -49,7 +49,7 @@ export function TripOverview({ trip }: { trip: TripState }) {
           {dates && (
             <li>
               <Moon aria-hidden />
-              {plural(nights(dates), "night")}
+              {plural(nights(stayDates(trip) ?? dates), "night")}
             </li>
           )}
           {travellers && (

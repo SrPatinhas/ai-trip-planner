@@ -84,6 +84,12 @@ describe("looking up a destination", () => {
     expect(kept).toEqual([{ cacheEverything: true, cacheTtlByStatus: { "200-299": 86_400, "300-599": -1 } }]);
   });
 
+  it("says so when a stay search can't know the country", async () => {
+    const places = (country: string | null) => new LivePlaces(async () => country);
+    expect(await places("IT").countryOf("Rome")).toBe("IT");
+    await expect(places(null).countryOf("Rome")).rejects.toThrow(/which country Rome is in.*"City, Country"/);
+  });
+
   it("asks for no photo without a country", async () => {
     const asked = wikipedia([nice]);
     expect(await find(null)).toEqual({ name: "Nice", country: null, photo: null });

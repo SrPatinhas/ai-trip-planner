@@ -143,6 +143,15 @@ describe("DemoAssistant", () => {
     });
   });
 
+  it.each([
+    ["from Lisbon to Be'er Sheva", "Lisbon", "Be'er Sheva"],
+    ["From Phoenix to Show Low", "Phoenix", "Show Low"],
+    ["from phoenix to show low", "phoenix", "show low"],
+    ["Fly to Rome from Lisbon to visit family", "Lisbon", "Rome"],
+  ])("reads the route in %s", async (message, origin, destination) => {
+    expect(await read(message)).toEqual({ origin, destination });
+  });
+
   it("does not read a year as the budget", async () => {
     expect(await read("Lisbon to Rome, 12 to 16 May 2027, €900")).toMatchObject({ budget: 900 });
     expect(await read("Lisbon to Rome, 12 to 16 May 2027, 900 €")).toMatchObject({ budget: 900 });
@@ -255,6 +264,13 @@ describe("requests about other dates", () => {
     ["Option B, please", { action: "choose", letter: "B" }],
   ])("%s", async (message, dates) => expect(await read(message)).toMatchObject({ dates, changes: {} }));
 
+  it("does not take a wish for a route", async () => {
+    expect((await read("I want to return later.")).changes).toEqual({});
+    expect((await read("I want to return two days later.")).changes).toEqual({});
+    expect((await read("I want to go to Rome")).changes).toEqual({ destination: "Rome" });
+    expect((await read("Move the trip one week later, from Porto to Athens")).changes).toMatchObject({ origin: "Porto", destination: "Athens" });
+  });
+
   it("keeps the other details of the message", async () => {
     expect(await read("Move the trip one week later, and we are 3 people")).toMatchObject({ dates: { action: "shift", days: 7 }, changes: { travellers: 3 } });
     expect(await read("Move the trip one week later, from Porto to Athens, with a hostel at €90 per night")).toMatchObject({
@@ -321,6 +337,9 @@ describe("requests to sort or filter", () => {
     ["Only direct flights with a bag, please", { only: ["direct", "bag"] }],
     ["show only refundable hotels", { only: ["refundable"] }],
     ["Show all flights", { all: true }],
+    ["Show the fastest flights before the hotel", { list: "flights", sort: "fastest" }],
+    ["After the flight, show the cheapest hotels", { list: "stays", sort: "cheapest" }],
+    ["Flights: show all", { list: "flights", all: true }],
   ])("%s", async (message, view) => expect(await read(message, { asked: "stayArea" })).toMatchObject({ view, changes: {}, pick: null }));
 
   it("does not take a choice or a wish for one", async () => {

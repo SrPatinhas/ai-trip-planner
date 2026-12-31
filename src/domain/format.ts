@@ -8,8 +8,9 @@ const day = new Intl.DateTimeFormat("en-GB", {
   timeZone: "UTC",
 });
 
-export const formatMoney = ({ amount, currency }: Money): string =>
-  new Intl.NumberFormat("en-IE", { style: "currency", currency }).format(amount);
+export const currencyFormatter = (currency: string): Intl.NumberFormat =>
+  new Intl.NumberFormat("en-IE", { style: "currency", currency });
+export const formatMoney = ({ amount, currency }: Money): string => currencyFormatter(currency).format(amount);
 export const formatEuros = (amount: number): string => formatMoney({ amount, currency: "EUR" });
 export const formatDate = (isoDate: string): string => day.format(new Date(`${isoDate}T00:00:00Z`));
 /** Provider times are local to the airport, so they are shown as they are, without conversion. */

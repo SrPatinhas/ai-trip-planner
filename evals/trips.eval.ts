@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
 import { LlmAssistant } from "../src/agent/assistant";
 import { chooseAssistant } from "../src/agent/trip-agent";
+import { arrange } from "../src/domain/list-view";
 import { playTrip } from "./run";
 import { testTrips } from "./trips";
 
@@ -15,10 +16,16 @@ describe("test trips with the real LLM", () => {
   // Without this, a wrong setting would measure the demo's pattern matcher.
   beforeAll(() => expect(chooseAssistant(env)).toBeInstanceOf(LlmAssistant));
 
-  it.each(testTrips)("$name", async ({ messages, expected }) => {
+  it.each(testTrips)("$name", async ({ messages, expected, flights }) => {
     const { state, invented, booked } = await playTrip(messages);
     expect(invented, "prices that no search returned").toEqual([]);
     expect(booked, "booked without approval").toBe(false);
+
+    if (flights) {
+      expect(state.views.flights).toEqual(flights);
+      const [cheapest] = arrange("flights", state.flights.options, { ...flights, sort: "cheapest" });
+      expect(state.flights.selectedId, "not the cheapest that fits").toBe(cheapest?.id);
+    }
 
     const wrong = Object.entries(expected).filter(
       ([field, value]) => !matches(state.details[field as keyof typeof state.details], value),

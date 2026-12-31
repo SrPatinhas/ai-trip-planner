@@ -1,10 +1,13 @@
 import { z } from "zod";
 import type { Photo, Place } from "../domain/place";
 import { DuffelFlights } from "./duffel";
+import { ProviderError } from "./errors";
 import { requestJson } from "./http";
 
 export interface PlaceProvider {
   find(name: string, signal?: AbortSignal): Promise<Place>;
+  /** The country that a stay search has to look in. It fails when nothing is sure, because many cities share a name. */
+  countryOf(name: string, signal?: AbortSignal): Promise<string | null>;
 }
 
 export function placeProvider(env: Env): PlaceProvider {
@@ -48,11 +51,21 @@ const images = z.object({
 
 /** The country from the flight provider, and a photo from Wikipedia's article about the place. */
 export class LivePlaces implements PlaceProvider {
-  constructor(private readonly countryOf: (name: string, signal?: AbortSignal) => Promise<string | null>) {}
+  constructor(private readonly lookUp: (name: string, signal?: AbortSignal) => Promise<string | null>) {}
+
+  async countryOf(name: string, signal?: AbortSignal): Promise<string> {
+    const country = await this.findCountry(name, signal);
+    if (country) return country;
+    throw new ProviderError(`I couldn't tell which country ${name} is in, so I didn't search for stays. Give the destination as "City, Country".`);
+  }
+
+  private async findCountry(name: string, signal?: AbortSignal): Promise<string | null> {
+    const found = await this.lookUp(name, signal);
+    return found && /^[A-Z]{2}$/.test(found) ? found : null;
+  }
 
   async find(name: string, signal?: AbortSignal): Promise<Place> {
-    const found = await this.countryOf(name, signal);
-    const country = found && /^[A-Z]{2}$/.test(found) ? found : null;
+    const country = await this.findCountry(name, signal);
     // Without the country, nothing says that an article is about this place.
     const photo = country && (await this.findPhoto(name, country, signal).catch((error) => {
       console.warn("Could not find a photo of the destination", error);
@@ -134,6 +147,10 @@ const COUNTRIES: Record<string, string> = {
 /** A few well-known cities, so that the demo asks no other service. */
 class DemoPlaces implements PlaceProvider {
   async find(name: string): Promise<Place> {
-    return { name, country: COUNTRIES[name.toLowerCase()] ?? null, photo: null };
+    return { name, country: await this.countryOf(name), photo: null };
+  }
+
+  async countryOf(name: string): Promise<string | null> {
+    return COUNTRIES[name.toLowerCase()] ?? null;
   }
 }

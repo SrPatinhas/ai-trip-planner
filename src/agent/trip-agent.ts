@@ -1354,7 +1354,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       );
     }
     if (!hasStayWishes(details)) return reply(questionFor(missingForStay(details)!));
-    if (this.state.stays.status === "idle") await this.findStays({ ...details, ...dates, country: placeOf(this.state)?.country });
+    if (this.state.stays.status === "idle") await this.findStays({ ...details, ...dates });
     const { stays } = this.state;
     if (stays.status === "failed") return reply(stays.problem);
     const stay = selected(stays);
@@ -1392,6 +1392,8 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     };
     this.ctx.waitUntil(
       find().catch((error) => {
+        // The next change of the trip tries again.
+        if (this.lookedUp === destination) this.lookedUp = null;
         if (!this.state.cleared) console.warn("Could not look up the destination", error);
       }),
     );
@@ -1450,7 +1452,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     if (view().flights.status !== "ready" || !hasStayWishes(details) || !dates || nights(dates) < 1) return;
     // A new flight can land on another day than the one before it.
     const { stays } = view();
-    if (stays.status !== "ready" || stays.inputs !== searchInputs("stays", view())) await this.findStays({ ...details, ...dates, country: placeOf(this.state)?.country }, id);
+    if (stays.status !== "ready" || stays.inputs !== searchInputs("stays", view())) await this.findStays({ ...details, ...dates }, id);
   }
 
   private chooseOption(id: string): { done: boolean; text: string } {
@@ -1503,8 +1505,11 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     });
   }
 
-  private findStays(query: StayQuery, optionId = this.state.option.id): Promise<void> {
+  private findStays(wishes: Omit<StayQuery, "country">, optionId = this.state.option.id): Promise<void> {
     return this.search("stays", optionId, "The stay search didn't answer.", async () => {
+      // The lookup for the flag may still run, or have failed.
+      const known = placeOf(this.state)?.country;
+      const query = { ...wishes, country: known ?? (await placeProvider(this.env).countryOf(wishes.destination, this.searches.signal)) };
       const offers = await stayProvider(this.env).search(query, this.searches.signal);
       const prices = offers.flatMap((offer) =>
         offer.payAtStay ? [offer.price, offer.payAtStay, fullPrice(offer)] : [offer.price],
@@ -1588,11 +1593,12 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
   }
 
   /** Sorts or filters the list that a request fits. Returns what to say when that list is not the open one. */
-  private changeView({ sort, only = [], all }: ViewRequest): string | null {
+  private changeView({ list: named, sort, only = [], all }: ViewRequest): string | null {
     const open = openList(this.state);
     const ready = (["flights", "stays"] as const).filter((list) => this.state[list].status === "ready");
-    const list = [...(open ? [open] : []), ...ready.toReversed(), "flights" as const, "stays" as const].find((candidate) => canView(candidate, { sort, only }));
-    if (!list) return "I can't sort or filter one list by all of that.";
+    const lists = named ? [named] : [...(open ? [open] : []), ...ready.toReversed(), "flights" as const, "stays" as const];
+    const list = lists.find((candidate) => canView(candidate, { sort, only }));
+    if (!list) return `I can't sort or filter ${named ? `the ${named}` : "one list"} by all of that.`;
     const before = this.state.views[list];
     const view = { sort: sort ?? before.sort, only: [...new Set([...(all ? [] : before.only), ...only])] };
     this.update({ views: { ...this.state.views, [list]: view } });
