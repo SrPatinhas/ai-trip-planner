@@ -35,7 +35,7 @@ export class SpeechTransport implements VoiceTransport {
   private inner: VoiceTransport | null = null;
   private sound = true;
   private serverStatus = "idle";
-  /** From an interrupt until the server confirms it. Speech that arrives in between belongs to the answer that was stopped. */
+  /** From an interrupt or the end of a call until the server confirms it. Speech that arrives in between was stopped. */
   private dropping = false;
   private playing = false;
   /** What is planned to play, on the page's clock in seconds. The client plays each part right after the one before. */
@@ -89,7 +89,8 @@ export class SpeechTransport implements VoiceTransport {
   sendJSON(data: Record<string, unknown>): void {
     // The client stops the speech itself when the user talks over it or hangs up.
     if (data.type === "interrupt" || data.type === "end_call") this.forget();
-    if (data.type === "interrupt" && this.serverStatus === "speaking") this.dropping = true;
+    // An answer can also start just after hanging up.
+    if (data.type === "end_call" || (data.type === "interrupt" && this.serverStatus === "speaking")) this.dropping = true;
     this.inner?.sendJSON(data);
   }
 
