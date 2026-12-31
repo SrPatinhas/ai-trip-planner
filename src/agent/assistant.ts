@@ -2,6 +2,7 @@ import { createAI } from "agents/models/ai-sdk";
 import { generateText, type LanguageModel, Output } from "ai";
 import { z } from "zod";
 import { mayStatePrice } from "../domain/amounts";
+import { FLIGHT_FILTERS, FLIGHT_SORTS } from "../domain/list-view";
 import type { DetailChanges, DetailField, TripDetails } from "../domain/trip";
 import { questionFor, STAY_TYPES } from "../domain/trip";
 import { type WatchRequest, watchRequestSchema } from "../domain/watch";
@@ -17,10 +18,20 @@ export interface Reading {
   pickKind?: "flight" | "stay" | null;
   /** A request about other dates for the trip, if the message has one. */
   dates?: DateRequest | null;
+  /** A request to sort or filter a list, if the message has one. */
+  view?: ViewRequest | null;
   /** A request to watch the price, if the message has one. */
   watch: WatchRequest | null;
   /** A reply to something the user asked, if anything. */
   answer: string | null;
+}
+
+export interface ViewRequest {
+  sort?: string;
+  /** Filters to add. */
+  only?: string[];
+  /** Drops the filters that are set. */
+  all?: boolean;
 }
 
 export interface ReadingContext {
@@ -69,6 +80,13 @@ const readingSchema = z.object({
       letter: z.string().nullish(),
     })
     .nullish(),
+  view: z
+    .object({
+      sort: z.enum([...FLIGHT_SORTS, "rating"]).nullish(),
+      only: z.array(z.enum([...FLIGHT_FILTERS, "breakfast"])).nullish(),
+      all: z.boolean().nullish(),
+    })
+    .nullish(),
   watch: watchRequestSchema.nullable(),
   pickKind: z.enum(["flight", "stay"]).nullish(),
   answer: z.string().nullable(),
@@ -82,6 +100,12 @@ function readDates(dates: z.infer<typeof readingSchema>["dates"]): DateRequest |
   if (action === "shift") return days ? { action, days } : null;
   const known = /^(?:option )?([a-d])$/i.exec(letter?.trim() ?? "");
   return known ? { action, letter: known[1]!.toUpperCase() } : null;
+}
+
+function readView(view: z.infer<typeof readingSchema>["view"]): ViewRequest | null {
+  const { sort, only, all } = view ?? {};
+  if (!sort && !only?.length && !all) return null;
+  return { ...(sort && { sort }), ...(only?.length && { only }), ...(all && { all }) };
 }
 
 export class LlmAssistant implements Assistant {
@@ -111,7 +135,7 @@ export class LlmAssistant implements Assistant {
       maxRetries: 1,
       timeout: 30_000,
     });
-    return { ...output, dates: readDates(output.dates), answer: safeAnswer(output.answer) };
+    return { ...output, dates: readDates(output.dates), view: readView(output.view), answer: safeAnswer(output.answer) };
   }
 }
 

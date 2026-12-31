@@ -24,6 +24,10 @@ export class DemoStays extends DemoBooking implements StayProvider {
       price: { amount: NIGHTLY[query.stayType] * (1.5 - index * 0.25) * total, currency: "EUR" },
       payAtStay: index === 0 ? { amount: 2 * total, currency: "EUR" } : null,
       refundable: index !== 2,
+      feeFrom: index === 0 ? new Date(Date.parse(query.checkIn) - 2 * 86_400_000).toISOString() : null,
+      breakfast: index === 0,
+      photo: null,
+      stars: null,
     }));
   }
 }

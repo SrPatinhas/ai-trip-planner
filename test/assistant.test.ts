@@ -33,7 +33,7 @@ describe("LlmAssistant", () => {
       JSON.stringify({ changes: { ...nothing, destination: "Rome" }, pick: null, watch: null, answer: null }),
     );
     const reading = await new LlmAssistant(model).read("Rome please", context);
-    expect(reading).toEqual({ changes: { ...nothing, destination: "Rome" }, dates: null, pick: null, watch: null, answer: null });
+    expect(reading).toEqual({ changes: { ...nothing, destination: "Rome" }, dates: null, view: null, pick: null, watch: null, answer: null });
 
     const prompt = JSON.stringify(model.doGenerateCalls[0]!.prompt);
     expect(prompt).toContain("Today is 2027-03-01");
@@ -309,5 +309,28 @@ describe("requests about other dates", () => {
     expect((await answer({ action: "choose", letter: "the red one" })).dates).toBeNull();
     expect((await answer({ action: "add", departOn: "2027-05-19" })).dates).toBeNull();
     expect((await answer(null)).dates).toBeNull();
+  });
+});
+
+describe("requests to sort or filter", () => {
+  const read = (message: string, more: Partial<ReadingContext> = {}) => new DemoAssistant().read(message, { ...context, asked: null, ...more });
+
+  it.each([
+    ["Show the fastest first", { sort: "fastest" }],
+    ["sort by rating", { sort: "rating" }],
+    ["Only direct flights with a bag, please", { only: ["direct", "bag"] }],
+    ["show only refundable hotels", { only: ["refundable"] }],
+    ["Show all flights", { all: true }],
+  ])("%s", async (message, view) => expect(await read(message, { asked: "stayArea" })).toMatchObject({ view, changes: {}, pick: null }));
+
+  it("does not take a choice or a wish for one", async () => {
+    for (const message of ["The cheapest please", "a hotel with breakfast", "the first one", "just the two of us"]) {
+      expect((await read(message)).view ?? null).toBeNull();
+    }
+  });
+
+  it("picks the cheapest wherever it is in the list", async () => {
+    const options = ["Fast Air, €220.00, x", "Slow Air, €1,090.50, x", "Mid Air, €90.00, x"];
+    expect((await read("the cheapest one", { options })).pick).toBe(3);
   });
 });

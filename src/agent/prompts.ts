@@ -33,6 +33,11 @@ Fill "dates" only if the trip has dates and the latest message asks about other 
 - action "add": they name other dates to try or compare. Put them in "departOn" and "returnOn" here, and use null for both in "changes".
 - action "choose": they choose a date option or go back to it, such as "go back to option A". Put its letter in "letter".
 
+Fill "view" only if the latest message asks to sort or filter the options, without choosing one. Otherwise use null. "Show the fastest first" is a view, "I'll take the cheapest" is a pick.
+- sort: "cheapest", "fastest" or "recommended" for flights, "cheapest" or "rating" for stays.
+- only: what the options must have: "direct", "bag" (a checked bag) or "refundable" for flights, "refundable" or "breakfast" for stays.
+- all: true if they want to see all options again.
+
 Fill "watch" only if the latest message asks to check flight prices on a schedule. Otherwise use null.
 - target: the price in euros for one traveller to be told about.
 - every: "day" or "week". Use "day" if they don't say.

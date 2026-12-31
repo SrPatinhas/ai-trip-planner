@@ -1,35 +1,62 @@
-import type { Choice } from "../agent/state";
+import { flightTerms } from "../agent/replies";
+import { selected, shownFlights, type TripState } from "../agent/state";
 import type { FlightLeg, FlightOffer } from "../domain/flights";
 import { formatDate, formatDuration, formatMoney, formatTime, plural } from "../domain/format";
+import type { CompareRow } from "./compare-table";
+import { ListControls, type OnView } from "./list-controls";
 import { OptionList } from "./option-list";
-import { Hint } from "./section";
+import { Picture } from "./picture";
+import { Each, Hint } from "./section";
 
 interface FlightOptionsProps {
-  flights: Choice<FlightOffer>;
-  travellers: number;
-  demo: boolean;
-  disabled: boolean;
+  trip: TripState;
   waiting: boolean;
   onSelect: (id: string) => Promise<string | null>;
   onSearch: () => Promise<string | null>;
+  onView: OnView;
 }
 
 export const FLIGHTS_NOTE = { demo: "Invented flights", test: "Test flights: times and prices may be invented" };
 
-export function FlightOptions({ flights, travellers, demo, ...actions }: FlightOptionsProps) {
+const stopsSaid = ({ stops }: FlightLeg) => (stops ? plural(stops, "stop") : "direct");
+const legSaid = (leg: FlightLeg) => (
+  <>
+    {leg.from} {formatTime(leg.departAt)} to {leg.to} {formatTime(leg.arriveAt)}
+    <Hint className="block">
+      {leg.durationMinutes === null ? "Duration not stated" : formatDuration(leg.durationMinutes)}, {stopsSaid(leg)}
+    </Hint>
+  </>
+);
+const ROWS: CompareRow<FlightOffer>[] = [
+  { label: "Price", value: ({ price }) => <strong>{formatMoney(price)}</strong> },
+  { label: "Out", value: ({ outbound }) => legSaid(outbound) },
+  { label: "Back", value: ({ inbound }) => legSaid(inbound) },
+  { label: "Bags", value: (flight) => flightTerms(flight).bags },
+  { label: "Changes", value: (flight) => flightTerms(flight).changes },
+  { label: "Refunds", value: (flight) => flightTerms(flight).refunds },
+];
+
+export function FlightOptions({ trip, onView, ...actions }: FlightOptionsProps) {
   return (
     <OptionList
       title="Flights"
-      note={FLIGHTS_NOTE[demo ? "demo" : "test"]}
-      choice={flights}
+      list="flights"
+      note={FLIGHTS_NOTE[trip.demo ? "demo" : "test"]}
+      choice={trip.flights}
+      shown={shownFlights(trip)}
+      chosen={selected(trip.flights)?.airline}
+      controls={<ListControls trip={trip} list="flights" onView={onView} />}
+      rows={ROWS}
+      name={({ airline }) => airline}
+      disabled={trip.busy}
       {...actions}
       render={(flight) => (
         <>
-          <span className="grid min-w-0 flex-[1_1_11rem]">
+          <span className="grid min-w-0 flex-[1_1_11rem] gap-0.5">
             <FlightFacts flight={flight} />
           </span>
           <span className="ml-auto grid justify-items-end tabular-nums">
-            <FlightPrice flight={flight} travellers={travellers} />
+            <FlightPrice flight={flight} travellers={trip.details.travellers ?? 1} />
           </span>
         </>
       )}
@@ -38,18 +65,27 @@ export function FlightOptions({ flights, travellers, demo, ...actions }: FlightO
 }
 
 /** Shared by the list in the planner and the cards in the chat. */
-export const FlightFacts = ({ flight }: { flight: FlightOffer }) => (
-  <>
-    <strong>{flight.airline}</strong>
-    <Leg leg={flight.outbound} />
-    <Leg leg={flight.inbound} />
-  </>
-);
+export function FlightFacts({ flight }: { flight: FlightOffer }) {
+  const { bags, changes, refunds } = flightTerms(flight);
+  return (
+    <>
+      <strong className="flex items-center gap-2">
+        {/* The name says the same, so the logo is decoration. */}
+        <Picture src={flight.logo} alt="" className="size-5 shrink-0 object-contain" />
+        {flight.airline}
+      </strong>
+      <Leg leg={flight.outbound} />
+      <Leg leg={flight.inbound} />
+      <Hint>{[bags, changes, refunds].join(" · ")}</Hint>
+    </>
+  );
+}
 
 export const FlightPrice = ({ flight, travellers }: { flight: FlightOffer; travellers: number }) => (
   <>
     <strong className="text-base">{formatMoney(flight.price)}</strong>
     <Hint>for {plural(travellers, "traveller")}</Hint>
+    <Each price={flight.price} travellers={travellers} />
   </>
 );
 
@@ -61,7 +97,7 @@ function Leg({ leg }: { leg: FlightLeg }) {
       {leg.from} {formatTime(leg.departAt)} to {leg.to} {formatTime(leg.arriveAt)}
       {arrivalDate !== leg.departAt.slice(0, 10) && ` (${formatDate(arrivalDate)})`}
       {leg.durationMinutes !== null && ` · ${formatDuration(leg.durationMinutes)}`}
-      {` · ${leg.stops ? plural(leg.stops, "stop") : "direct"}`}
+      {` · ${stopsSaid(leg)}`}
     </span>
   );
 }

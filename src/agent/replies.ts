@@ -1,4 +1,4 @@
-import type { FlightOffer } from "../domain/flights";
+import type { Condition, FlightOffer } from "../domain/flights";
 import { formatDate, formatDuration, formatEuros, formatMoney, formatTime, plural } from "../domain/format";
 import { fullPrice, type StayOffer } from "../domain/stays";
 import type { TripSummary } from "../domain/summary";
@@ -6,12 +6,13 @@ import { nights } from "../domain/trip";
 
 /** Text about options, built from search results only, so every price in it is a found one. */
 
-export function describeFlight({ airline, price, outbound, inbound }: FlightOffer): string {
+export function describeFlight(flight: FlightOffer): string {
+  const { airline, price, outbound, inbound } = flight;
   const legs = [outbound, inbound].map(
     ({ from, to, departAt, durationMinutes, stops }) =>
       `${from}-${to} at ${formatTime(departAt)}${durationMinutes ? `, ${formatDuration(durationMinutes)}` : ""}, ${stops ? plural(stops, "stop") : "direct"}`,
   );
-  return `${airline}, ${formatMoney(price)}, ${legs.join("; ")}`;
+  return `${airline}, ${formatMoney(price)}, ${legs.join("; ")}. ${Object.values(flightTerms(flight)).join(", ")}`;
 }
 
 /** One price to compare. Fees in another currency stay apart, because exchange rates are never guessed. */
@@ -21,6 +22,30 @@ export function describeStayPrice(stay: StayOffer): string {
   return payAtStay.currency === price.currency
     ? `${formatMoney(fullPrice(stay))} including ${formatMoney(payAtStay)} paid there`
     : `${formatMoney(price)} plus ${formatMoney(payAtStay)} paid there`;
+}
+
+const conditionSaid = (condition: Condition | null | undefined, what: string): string => {
+  if (!condition) return `${what} not stated`;
+  if (!condition.allowed) return `No ${what.toLowerCase()}`;
+  if (!condition.fee) return `${what} allowed, fee not stated`;
+  return condition.fee.amount === 0 ? `Free ${what.toLowerCase()}` : `${what} for ${formatMoney(condition.fee)}`;
+};
+
+/** What a fare includes, in the airline's terms. What it doesn't state is said too, and never filled in. */
+export function flightTerms({ terms }: FlightOffer): { bags: string; changes: string; refunds: string } {
+  const { cabin = 0, checked = 0 } = terms?.bags ?? {};
+  const bags = [cabin && plural(cabin, "cabin bag"), checked && plural(checked, "checked bag")].filter(Boolean);
+  return {
+    bags: bags.length ? `${bags.join(" and ")} each` : "Bags not stated",
+    changes: conditionSaid(terms?.change, "Changes"),
+    refunds: conditionSaid(terms?.refund, "Refunds"),
+  };
+}
+
+/** When a stay can be cancelled for free. The provider gives the moment in GMT. */
+export function cancelTerms({ refundable, feeFrom }: StayOffer): string {
+  if (!refundable) return "Not refundable";
+  return feeFrom ? `Free to cancel until ${formatDate(feeFrom.slice(0, 10))}, ${formatTime(feeFrom)} GMT` : "Refundable, terms not stated";
 }
 
 /** What the user approves for a flight. Times are local to each airport. */
@@ -39,9 +64,9 @@ export const stayFacts = ({ room, refundable }: StayOffer, dates: { checkIn: str
 ];
 
 export function describeStay(stay: StayOffer): string {
-  const { name, rating, room, refundable } = stay;
+  const { name, rating, room } = stay;
   const parts = [name, describeStayPrice(stay), room, rating && `rated ${rating}`];
-  return [...parts, refundable ? "refundable" : "not refundable"].filter(Boolean).join(", ");
+  return [...parts, cancelTerms(stay)].filter(Boolean).join(", ");
 }
 
 export const SEARCH_AGAIN = "Search for flights again to get a current one.";

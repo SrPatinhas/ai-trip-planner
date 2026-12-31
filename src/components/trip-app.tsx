@@ -18,6 +18,7 @@ import { DetailsForm } from "./details-form";
 import { FlightOptions } from "./flight-options";
 import { AppShell } from "./layout/app-shell";
 import type { SidebarContent } from "./layout/sidebar";
+import type { OnView } from "./list-controls";
 import { PlannerPanel } from "./layout/planner-panel";
 import { PriceWatchCard } from "./price-watch";
 import { Hint } from "./section";
@@ -252,6 +253,7 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
   }
 
   const stage = stageOf(trip);
+  const onView: OnView = (list, view) => attempt(() => agent.stub.setView(list, view));
   const dates: DateActions = {
     onAdd: (request) => attempt(() => agent.stub.addDates(request)),
     onChoose: (option) => attempt(() => agent.stub.chooseDates(option)),
@@ -294,6 +296,7 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
             onSearch: (part: "flights" | "transport" | "stays") => attempt(() => agent.stub.searchAgain(part)),
             onPlanner: openPlanner,
             dates,
+            onView,
           };
           return mode === "voice" ? (
             <VoiceMode {...talk} />
@@ -335,10 +338,8 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
             flights={
               <>
                 <FlightOptions
-                  flights={trip.flights}
-                  travellers={trip.details.travellers ?? 1}
-                  demo={trip.demo}
-                  disabled={trip.busy}
+                  trip={trip}
+                  onView={onView}
                   waiting={missingForFlights(trip.details) === null}
                   onSelect={(id) => attempt(() => agent.stub.selectFlight(id, trip.flights.searchId))}
                   onSearch={() => attempt(() => agent.stub.searchAgain("flights"))}
@@ -357,10 +358,8 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
             stays={
               <>
                 <StayOptions
-                  stays={trip.stays}
                   trip={trip}
-                  demo={trip.demo}
-                  disabled={trip.busy}
+                  onView={onView}
                   waiting={selected(trip.flights) !== null && hasStayWishes(trip.details)}
                   onSelect={(id) => attempt(() => agent.stub.selectStay(id, trip.stays.searchId))}
                   onSearch={() => attempt(() => agent.stub.searchAgain("stays"))}

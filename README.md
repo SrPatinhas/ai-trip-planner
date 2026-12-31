@@ -27,7 +27,7 @@ Open the address that Vite prints. `npm run dev` uses Workers AI, so it needs a 
 | `npm run dev:demo` | The same, on invented data and without accounts |
 | `npm run typecheck` | Generates the Worker types, then checks all TypeScript |
 | `npm test` | Runs the server tests inside the Workers runtime and the page tests in jsdom |
-| `npm run eval` | Tests the real LLM with eleven trips. Needs a Cloudflare account |
+| `npm run eval` | Tests the real LLM with twelve trips. Needs a Cloudflare account |
 | `npm run build` | Builds for production |
 
 ## Documents

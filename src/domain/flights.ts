@@ -1,4 +1,5 @@
 import type { Money } from "./money";
+import { worthKeeping } from "./list-view";
 import type { TripBasics } from "./trip";
 
 export interface FlightLeg {
@@ -12,6 +13,20 @@ export interface FlightLeg {
   stops: number;
 }
 
+/** Whether something is allowed and for what fee. A null fee was not stated, which is not the same as free. */
+export interface Condition {
+  allowed: boolean;
+  fee: Money | null;
+}
+
+/** What the airline states about a fare. Each part is null when it states nothing. */
+export interface FlightTerms {
+  /** For each traveller, on every flight of the trip. */
+  bags: { cabin: number; checked: number } | null;
+  refund: Condition | null;
+  change: Condition | null;
+}
+
 export interface FlightOffer {
   id: string;
   airline: string;
@@ -21,6 +36,9 @@ export interface FlightOffer {
   inbound: FlightLeg;
   /** When the provider stops honouring this offer, in UTC. */
   expiresAt: string;
+  /** Missing in trips from before the app read them, like `logo`. */
+  terms?: FlightTerms;
+  logo?: string | null;
 }
 
 export type FlightQuery = Pick<
@@ -28,17 +46,15 @@ export type FlightQuery = Pick<
   "origin" | "destination" | "departOn" | "returnOn" | "travellers"
 >;
 
-export const MAX_FLIGHTS = 5;
-
-/** Keeps offers that fly on the days asked for, cheapest first. */
+/** Keeps offers that fly on the days asked for and that a list can show, cheapest first. */
 export function bestFlights(offers: FlightOffer[], query: FlightQuery): FlightOffer[] {
-  return offers
-    .filter(
+  return worthKeeping(
+    "flights",
+    offers.filter(
       ({ outbound, inbound }) =>
         outbound.departAt.startsWith(query.departOn) &&
         inbound.departAt.startsWith(query.returnOn) &&
         outbound.from !== outbound.to,
-    )
-    .sort((a, b) => a.price.amount - b.price.amount)
-    .slice(0, MAX_FLIGHTS);
+    ),
+  );
 }

@@ -4,16 +4,16 @@ import type { PlannerTab } from "../../lib/stage";
 import { type DateActions, DateCards } from "../date-options";
 import { OptionCards } from "./option-cards";
 
-interface ShownListProps extends Pick<ComponentProps<typeof OptionCards>, "trip" | "onChoose" | "next"> {
+interface ShownListProps extends Pick<ComponentProps<typeof OptionCards>, "trip" | "onChoose" | "onView" | "next"> {
   onPlanner: (tab: PlannerTab) => void;
   dates: DateActions;
 }
 
 /** What the user can choose from now, as cards below the latest message. */
-export function ShownList({ trip, onChoose, onPlanner, dates, next }: ShownListProps) {
+export function ShownList({ trip, onChoose, onPlanner, onView, dates, next }: ShownListProps) {
   const list = shownList(trip);
   if (!list) return null;
-  if (list !== "dates") return <OptionCards trip={trip} list={list} onChoose={onChoose} onDetails={() => onPlanner(list)} next={next} />;
+  if (list !== "dates") return <OptionCards trip={trip} list={list} onChoose={onChoose} onDetails={() => onPlanner(list)} onView={onView} next={next} />;
   return (
     <section aria-label="Dates to choose from">
       <DateCards

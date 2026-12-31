@@ -1,6 +1,6 @@
 import { WebSearchError } from "agents/websearch";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { describeStayPrice } from "../src/agent/replies";
+import { cancelTerms, describeStayPrice } from "../src/agent/replies";
 import type { FlightOffer } from "../src/domain/flights";
 import { summarise } from "../src/domain/summary";
 import { bestStays, type StayOffer, type StayQuery } from "../src/domain/stays";
@@ -70,6 +70,10 @@ describe("LiteApiStays", () => {
         price: { amount: 180.3, currency: "EUR" },
         payAtStay: { amount: 12, currency: "EUR" },
         refundable: false,
+        feeFrom: null,
+        breakfast: false,
+        photo: null,
+        stars: null,
       },
     ]);
 
@@ -82,6 +86,39 @@ describe("LiteApiStays", () => {
       occupancies: [{ adults: 2 }, { adults: 1 }],
       currency: "EUR",
     });
+  });
+
+  it("reads the photo, meals and cancellation terms of every room", async () => {
+    const terms = (cancelTime: string, amount = 50) => ({ refundableTag: "RFN", cancelPolicyInfos: [{ cancelTime, amount, currency: "EUR" }] });
+    const room = (cancellationPolicies: object, boardType = "BI") => ({ ...rate(50), boardType, cancellationPolicies });
+    const hotel = { name: "Test", stars: 4, city_name: "Rome", address: "Via Test 1" };
+    stubLiteApi(() =>
+      Response.json({
+        data: [
+          // The first room whose cancellation costs something decides, and a policy without a fee doesn't count.
+          { hotelId: "h1", roomTypes: [{ offerId: "a", rates: [room(terms("2027-05-10 10:00:00")), room({ refundableTag: "RFN", cancelPolicyInfos: [...terms("2027-05-01 00:00:00", 0).cancelPolicyInfos, ...terms("2027-05-09 22:00:00").cancelPolicyInfos] })] }] },
+          { hotelId: "h2", roomTypes: [{ offerId: "b", rates: [room(terms("2027-05-10 10:00:00")), room({ refundableTag: "RFN" }, "RO")] }] },
+        ],
+        hotels: [{ id: "h1", ...hotel, main_photo: "https://static.cupid.travel/1.jpg", thumbnail: "https://static.cupid.travel/small/1.jpg" }, { id: "h2", ...hotel, main_photo: "http://static.cupid.travel/2.jpg" }],
+      }),
+    );
+    const [first, second] = await new LiteApiStays("sand_example").search(query);
+    expect(first).toMatchObject({ feeFrom: "2027-05-09T22:00:00.000Z", breakfast: true, photo: "https://static.cupid.travel/small/1.jpg", stars: 4, address: "Via Test 1, Rome" });
+    expect(cancelTerms(first!)).toBe("Free to cancel until Sun, 9 May 2027, 22:00 GMT");
+    expect(second).toMatchObject({ refundable: true, feeFrom: null, breakfast: false, photo: null });
+    expect(cancelTerms(second!)).toBe("Refundable, terms not stated");
+  });
+
+  it("searches in the country that the flights go to, and drops hotels from another one", async () => {
+    const calls = stubLiteApi(() =>
+      Response.json({
+        data: ["it", "us"].map((id) => ({ hotelId: id, roomTypes: [{ offerId: id, rates: [rate(50)] }] })),
+        hotels: [{ id: "it", name: "Roma", country_code: "IT" }, { id: "us", name: "Georgia", country_code: "US" }],
+      }),
+    );
+    const found = await new LiteApiStays("sand_example").search({ ...query, stayArea: "anywhere", country: "IT" });
+    expect(calls[0]!.url.searchParams.get("textQuery")).toBe("Rome, Italy");
+    expect(found.map(({ id }) => id)).toEqual(["it"]);
   });
 
   it("leaves out a stay whose fees are in several currencies", async () => {

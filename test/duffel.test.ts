@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { flightTerms } from "../src/agent/replies";
 import { bestFlights } from "../src/domain/flights";
 import { DemoFlights } from "../src/providers/demo-flights";
 import { DuffelFlights } from "../src/providers/duffel";
@@ -126,4 +127,44 @@ it("gives demo places that start alike different airports", async () => {
     expect(offers[0]!.outbound.to).toMatch(/^[A-Z]{3}$/);
   }
   expect(bestFlights(await search("São Paulo", "sao paulo"), query)).toEqual([]);
+});
+
+describe("what an airline states about a fare", () => {
+  const terms = async (change: (found: ReturnType<typeof offer>) => object) => {
+    stubDuffel([{ ...offer("off_1", "100.00"), ...change(offer("off_1", "100.00")) }]);
+    return (await new DuffelFlights(TOKEN).search(query))[0]!;
+  };
+  const withBags = (lists: object[][]) => (found: ReturnType<typeof offer>) => {
+    let at = 0;
+    return { slices: found.slices.map((slice) => ({ ...slice, segments: slice.segments.map((one) => ({ ...one, passengers: [{ baggages: lists[at++] }] })) })) };
+  };
+  const checked = { type: "checked", quantity: 2 };
+  const cabin = { type: "carry_on", quantity: 1 };
+
+  it("counts only the bags that every flight of the trip includes", async () => {
+    const flight = await terms(withBags([[checked, cabin], [{ ...checked, quantity: 1 }, cabin], [checked]]));
+    expect(flight.terms!.bags).toEqual({ cabin: 0, checked: 1 });
+    expect(flightTerms(flight).bags).toBe("1 checked bag each");
+  });
+
+  it("claims nothing about bags or terms that are not there", async () => {
+    for (const change of [withBags([[], [], []]), withBags([[checked], [], [checked]]), () => ({})]) {
+      expect((await terms(change)).terms).toEqual({ bags: null, refund: null, change: null });
+    }
+    expect(flightTerms(await terms(() => ({})))).toEqual({ bags: "Bags not stated", changes: "Changes not stated", refunds: "Refunds not stated" });
+  });
+
+  it("tells a free change from a fee that is not stated", async () => {
+    const fee = (allowed: boolean, penalty_amount: string | null) => ({ allowed, penalty_amount, penalty_currency: penalty_amount && "EUR" });
+    const said = async (change: object | null, refund: object | null) =>
+      flightTerms(await terms(() => ({ conditions: { change_before_departure: change, refund_before_departure: refund } })));
+    expect(await said(fee(true, "50.00"), fee(false, null))).toMatchObject({ changes: "Changes for €50.00", refunds: "No refunds" });
+    expect(await said(fee(true, "0.00"), fee(true, null))).toMatchObject({ changes: "Free changes", refunds: "Refunds allowed, fee not stated" });
+  });
+
+  it("only takes a logo from a secure address", async () => {
+    const logo = async (logo_symbol_url: string | null) => (await terms(() => ({ owner: { name: "Air", logo_symbol_url } }))).logo;
+    expect(await logo("https://assets.duffel.com/a.svg")).toBe("https://assets.duffel.com/a.svg");
+    for (const bad of ["javascript:alert(1)", "http://assets.duffel.com/a.svg", null]) expect(await logo(bad)).toBeNull();
+  });
 });

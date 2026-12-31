@@ -9,6 +9,7 @@ import { NotSent } from "./chat/not-sent";
 import { ShownList } from "./chat/shown-list";
 import { QuickActions } from "./chat/quick-actions";
 import type { DateActions } from "./date-options";
+import type { OnView } from "./list-controls";
 
 interface ChatProps {
   conversationId: string;
@@ -18,13 +19,14 @@ interface ChatProps {
   onChoose: (list: "flights" | "stays", id: string, searchId: string | null) => Promise<string | null>;
   onSearch: (part: keyof Searches) => Promise<string | null>;
   dates: DateActions;
+  onView: OnView;
   /** Opens a tab of the trip planner. */
   onPlanner: (tab: PlannerTab) => void;
   /** The call that runs, shown above the message box. */
   children?: ReactNode;
 }
 
-export function Chat({ conversationId, trip, onSend, onChoose, onSearch, onPlanner, dates, children }: ChatProps) {
+export function Chat({ conversationId, trip, onSend, onChoose, onSearch, onPlanner, onView, dates, children }: ChatProps) {
   const { messages, busy } = trip;
   const { draft, failed, inBox, change: changeUnsent, retry, discard, say } = useUnsent(conversationId, onSend, messages);
   const scroller = useRef<HTMLDivElement>(null);
@@ -59,7 +61,7 @@ export function Chat({ conversationId, trip, onSend, onChoose, onSearch, onPlann
           ))}
           {busy && <Working />}
         </ol>
-        <ShownList trip={trip} onChoose={onChoose} onPlanner={onPlanner} dates={dates} next={scroller} />
+        <ShownList trip={trip} onChoose={onChoose} onPlanner={onPlanner} onView={onView} dates={dates} next={scroller} />
         {failed.length > 0 && (
           <div className="mx-auto max-w-3xl px-4 pb-5 sm:px-6">
             <NotSent messages={failed} busy={busy} onRetry={retry} onDiscard={discard} next={scroller} />

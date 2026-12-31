@@ -107,6 +107,8 @@ A working token returns a `data` list. A wrong one returns `errors`.
 
 - Flights from "Duffel Airways" (code `ZZ`) are invented, including prices and times.
 - The app must refuse any token that does not start with `duffel_test_`.
+- Bags, refunds and changes are shown as Duffel states them. When it states nothing, or bags are not on every flight of the trip, the page says "not stated". Duffel doesn't document whether a fee is for one traveller or for everyone, so the page doesn't say either.
+- Airline logos load from `assets.duffel.com`, so Duffel sees the visitor's IP address. It doesn't see the page's address.
 - **To confirm with a real token:** Duffel documents that a search can be used for one order. The app searches again after a refused or cancelled order. Check this, and the error codes in `src/providers/duffel.ts`, with one test booking and cancellation.
 - **To confirm in PR 5:** the quick start pays for orders with the account balance. Check that the test account has a test balance.
 
@@ -135,6 +137,9 @@ A working key returns a list of places.
 
 - The sandbox allows 5 requests a second.
 - Sandbox payments use the test card `4242 4242 4242 4242`, any future date and any 3 digits.
+- The place search needs the country, which comes from Duffel's lookup of the destination. "Rome" alone finds the one in Georgia, USA. Hotels in another country are left out.
+- A stay can be cancelled for free until its first policy with a fee starts. LiteAPI gives that time in GMT.
+- Photos are LiteAPI's thumbnails and load from `static.cupid.travel`, which therefore sees the visitor's IP address, but not the page's address. That server dropped about half of the connections in a test on 31 December 2026, so the page tries each photo up to three times.
 - Do not add a payment card to the account. That is what unlocks a production key.
 - The app must refuse any key that does not start with `sand_` or `sandbox_`.
 - **To confirm with a real key:** which errors mean that the booking may still exist (`readBookingError` in `src/providers/liteapi.ts`), and the refund in the answer to a cancellation.

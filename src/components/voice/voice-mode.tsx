@@ -10,6 +10,7 @@ import { NotSent } from "../chat/not-sent";
 import { ShownList } from "../chat/shown-list";
 import { QuickActions } from "../chat/quick-actions";
 import type { DateActions } from "../date-options";
+import type { OnView } from "../list-controls";
 import { Hint } from "../section";
 import { Button } from "../ui/button";
 import { describeCall } from "./call-bar";
@@ -24,6 +25,7 @@ interface VoiceModeProps {
   onSearch: (part: keyof Searches) => Promise<string | null>;
   onPlanner: (tab: PlannerTab) => void;
   dates: DateActions;
+  onView: OnView;
 }
 
 /** How many of the last messages are shown. The chat has all of them. Cards need the room on a phone. */
@@ -31,7 +33,7 @@ const LINES = 4;
 const LINES_WITH_CARDS = 1;
 
 /** Talking to the planner. Opening it starts no call, because there are only a few a day. */
-export function VoiceMode({ conversationId, trip, onSend, onChoose, onSearch, onPlanner, dates }: VoiceModeProps) {
+export function VoiceMode({ conversationId, trip, onSend, onChoose, onSearch, onPlanner, onView, dates }: VoiceModeProps) {
   const call = useCall();
   const { failed, inBox, retry, discard, say } = useUnsent(conversationId, onSend, trip.messages);
   // There is no message box here, so a message that went back to it is shown with the others.
@@ -71,7 +73,7 @@ export function VoiceMode({ conversationId, trip, onSend, onChoose, onSearch, on
         </div>
         {list && (
           <div className="pt-4">
-            <ShownList trip={trip} onChoose={onChoose} onPlanner={onPlanner} dates={dates} next={view} />
+            <ShownList trip={trip} onChoose={onChoose} onPlanner={onPlanner} onView={onView} dates={dates} next={view} />
           </div>
         )}
       </div>
