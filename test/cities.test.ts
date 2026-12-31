@@ -89,6 +89,12 @@ it("is never guessed from a region that nothing confirms", () => {
   expect(codeOf("Portland, Maine", [airport("Portland", "US", "PDX"), airport("Portland", "US", "PWM")])).toBeNull();
 });
 
+it("does not offer an ambiguous city label when only one of its airport codes matches", () => {
+  const portland = [airport("Portland", "US", "PWM"), airport("Portland", "US", "PDX")];
+  expect(findCity("PDX, Oregon", portland)).toEqual({ status: "none" });
+  expect(codeOf("PDX", portland)).toBe("PDX");
+});
+
 it("knows the countries by the names that people and providers use", () => {
   expect(endsWithCountry("London, UK", "GB")).toBe(true);
   expect(endsWithCountry("Paris, Texas, USA", "US")).toBe(true);

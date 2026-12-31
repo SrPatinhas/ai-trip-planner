@@ -102,7 +102,7 @@ export function findCity(name: string, matches: CityMatch[]): FoundCity {
     // "New York City" is New York, but nothing says where the "London" in "London Ontario" is.
     const isPartial = index === tests.length - 1 && !fits.some(({ city }) => names.some((one) => simple(`${city} city`) === one));
     if (unverifiedQualifier || isPartial) {
-      const choices = choicesFrom(fits.filter((match) => isOnlyOne(match, fits)));
+      const choices = choicesFrom(fits.filter((match) => isOnlyOne(match, open)));
       return choices.length > 0 ? { status: "unsure", isShared: false, choices } : { status: "none" };
     }
     if (main || new Set(fits.map((match) => match.country)).size === 1) return { status: "found", match: main ?? fits[0]! };
