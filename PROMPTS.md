@@ -2806,7 +2806,7 @@ Step R2b: voice mode with an orb that follows both voices, the last lines of the
 
 **Outcome**
 
-In this pull request: `main` is merged in, and the four findings on the chat are fixed. The Enter that ends a word in Safari no longer sends the message, and the filter for private details keeps trip details on the lines after a birth place or a list of names. The findings on voice mode are fixed in its own pull request.
+In this pull request: `main` is merged in, and the four findings on the chat are fixed. The Enter that ends a word in Safari no longer sends the message, and the filter for private details keeps trip details on later lines when nothing private can follow them. The findings on voice mode are fixed in its own pull request.
 
 ## 028: Fix the reviews of the chat and of voice mode, second part
 
