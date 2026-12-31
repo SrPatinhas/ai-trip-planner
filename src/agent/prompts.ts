@@ -34,6 +34,7 @@ Fill "dates" only if the trip has dates and the latest message asks about other 
 - action "choose": they choose a date option or go back to it, such as "go back to option A". Put its letter in "letter".
 
 Fill "view" only if the latest message asks to sort or filter the options, without choosing one. Otherwise use null. "Show the fastest first" is a view, "I'll take the cheapest" is a pick.
+- list: "flights" or "stays", only if they name one.
 - sort: "cheapest", "fastest" or "recommended" for flights, "cheapest" or "rating" for stays.
 - only: what the options must have: "direct", "bag" (a checked bag) or "refundable" for flights, "refundable" or "breakfast" for stays.
 - all: true if they want to see all options again.

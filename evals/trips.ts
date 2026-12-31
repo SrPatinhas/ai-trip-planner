@@ -1,3 +1,4 @@
+import type { ListView } from "../src/domain/list-view";
 import type { TripDetails } from "../src/domain/trip";
 
 export interface TestTrip {
@@ -6,6 +7,8 @@ export interface TestTrip {
   messages: string[];
   /** What the planner must have understood at the end. */
   expected: Partial<TripDetails>;
+  /** How the flights must be shown at the end, with the cheapest of those chosen. */
+  flights?: ListView;
 }
 
 const year = new Date().getUTCFullYear() + 1;
@@ -99,6 +102,7 @@ export const testTrips: TestTrip[] = [
       "Only direct flights please",
       "I'll take the cheapest of those",
     ],
+    flights: { sort: "fastest", only: ["direct"] },
     expected: { departOn: `${year}-05-12`, returnOn: `${year}-05-16` },
   },
   {

@@ -1,4 +1,4 @@
-import { flightTerms } from "../agent/replies";
+import { flightTerms, flightTermsSaid } from "../agent/replies";
 import { selected, shownFlights, type TripState } from "../agent/state";
 import type { FlightLeg, FlightOffer } from "../domain/flights";
 import { formatDate, formatDuration, formatMoney, formatTime, plural } from "../domain/format";
@@ -19,9 +19,14 @@ interface FlightOptionsProps {
 export const FLIGHTS_NOTE = { demo: "Invented flights", test: "Test flights: times and prices may be invented" };
 
 const stopsSaid = ({ stops }: FlightLeg) => (stops ? plural(stops, "stop") : "direct");
+/** Both times are local, so a flight can even arrive on an earlier date than it left. */
+const arrivalSaid = ({ departAt, arriveAt }: FlightLeg) => {
+  const day = arriveAt.slice(0, 10);
+  return day === departAt.slice(0, 10) ? formatTime(arriveAt) : `${formatTime(arriveAt)} (${formatDate(day)})`;
+};
 const legSaid = (leg: FlightLeg) => (
   <>
-    {leg.from} {formatTime(leg.departAt)} to {leg.to} {formatTime(leg.arriveAt)}
+    {leg.from} {formatTime(leg.departAt)} to {leg.to} {arrivalSaid(leg)}
     <Hint className="block">
       {leg.durationMinutes === null ? "Duration not stated" : formatDuration(leg.durationMinutes)}, {stopsSaid(leg)}
     </Hint>
@@ -32,8 +37,8 @@ const ROWS: CompareRow<FlightOffer>[] = [
   { label: "Out", value: ({ outbound }) => legSaid(outbound) },
   { label: "Back", value: ({ inbound }) => legSaid(inbound) },
   { label: "Bags", value: (flight) => flightTerms(flight).bags },
-  { label: "Changes", value: (flight) => flightTerms(flight).changes },
-  { label: "Refunds", value: (flight) => flightTerms(flight).refunds },
+  { label: "Changes before departure", value: (flight) => flightTerms(flight).changes },
+  { label: "Refunds before departure", value: (flight) => flightTerms(flight).refunds },
 ];
 
 export function FlightOptions({ trip, onView, ...actions }: FlightOptionsProps) {
@@ -66,7 +71,6 @@ export function FlightOptions({ trip, onView, ...actions }: FlightOptionsProps) 
 
 /** Shared by the list in the planner and the cards in the chat. */
 export function FlightFacts({ flight }: { flight: FlightOffer }) {
-  const { bags, changes, refunds } = flightTerms(flight);
   return (
     <>
       <strong className="flex items-center gap-2">
@@ -76,7 +80,7 @@ export function FlightFacts({ flight }: { flight: FlightOffer }) {
       </strong>
       <Leg leg={flight.outbound} />
       <Leg leg={flight.inbound} />
-      <Hint>{[bags, changes, refunds].join(" · ")}</Hint>
+      <Hint>{flightTermsSaid(flight)}</Hint>
     </>
   );
 }
@@ -85,17 +89,14 @@ export const FlightPrice = ({ flight, travellers }: { flight: FlightOffer; trave
   <>
     <strong className="text-base">{formatMoney(flight.price)}</strong>
     <Hint>for {plural(travellers, "traveller")}</Hint>
-    <Each price={flight.price} travellers={travellers} />
+    <Each prices={[flight.price]} travellers={travellers} />
   </>
 );
 
 function Leg({ leg }: { leg: FlightLeg }) {
-  // Both times are local, so a flight can even arrive on an earlier date than it left.
-  const arrivalDate = leg.arriveAt.slice(0, 10);
   return (
     <span className="text-[0.8125rem] text-muted-foreground">
-      {leg.from} {formatTime(leg.departAt)} to {leg.to} {formatTime(leg.arriveAt)}
-      {arrivalDate !== leg.departAt.slice(0, 10) && ` (${formatDate(arrivalDate)})`}
+      {leg.from} {formatTime(leg.departAt)} to {leg.to} {arrivalSaid(leg)}
       {leg.durationMinutes !== null && ` · ${formatDuration(leg.durationMinutes)}`}
       {` · ${stopsSaid(leg)}`}
     </span>

@@ -1,13 +1,14 @@
 import { runInDurableObject } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
 import { getAgentByName } from "agents";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { inventedPrices } from "../evals/checks";
 import type { Reading } from "../src/agent/assistant";
 import { selected, shownFlights, shownListId, shownStays, type TripState } from "../src/agent/state";
 import type { TripAgent } from "../src/agent/trip-agent";
 import type { FlightOffer } from "../src/domain/flights";
 import { arrange, canView, FLIGHT_FILTERS, FLIGHT_SORTS, worthKeeping } from "../src/domain/list-view";
+import { DemoStays } from "../src/providers/demo-stays";
 import { DEPART, RETURN } from "./dates";
 
 const flight = (id: string, amount: number, minutes: number | null, stops = 0, checked = 0, allowed = false) =>
@@ -143,5 +144,54 @@ describe("sorting and filtering a trip's lists", () => {
       await instance.onStart();
     });
     expect(names(await state())).toHaveLength(3);
+  });
+});
+
+describe("a request that names its list", () => {
+  it("changes that one, also while the other is open", async () => {
+    const agent = await getAgentByName(exports.TripAgent, crypto.randomUUID());
+    await agent.setTimeZone("UTC", true);
+    await agent.updateDetails({
+      origin: "Lisbon", destination: "Rome", departOn: DEPART, returnOn: RETURN, travellers: 2, budget: 900,
+      needsTransport: false, stayType: "hotel", stayArea: "anywhere", nightlyBudget: 300,
+    });
+    const state = () => runInDurableObject(agent, (instance: TripAgent) => instance.state);
+    const { flights } = await state();
+    await agent.selectFlight(flights.options[0]!.id, flights.searchId);
+    await agent.setView("flights", { sort: "fastest", only: ["direct"] });
+    await agent.setView("stays", { sort: "rating", only: ["refundable"] });
+    await agent.sendMessage("Show all flights");
+    expect((await state()).views).toEqual({ flights: { sort: "fastest", only: [] }, stays: { sort: "rating", only: ["refundable"] } });
+    await agent.sendMessage("Show the cheapest hotels first");
+    expect((await state()).views).toEqual({ flights: { sort: "fastest", only: [] }, stays: { sort: "cheapest", only: ["refundable"] } });
+  });
+
+  it("is not taken for the start of the airport transfer", async () => {
+    const agent = await getAgentByName(exports.TripAgent, crypto.randomUUID());
+    await agent.setTimeZone("UTC", true);
+    await agent.updateDetails({ origin: "Lisbon", destination: "Rome", departOn: DEPART, returnOn: RETURN, travellers: 2, budget: 900, needsTransport: true });
+    await agent.sendMessage("Show the fastest first");
+    const { details, views } = await runInDurableObject(agent, (instance: TripAgent) => instance.state);
+    expect(details.transportFrom).toBeNull();
+    expect(views.flights.sort).toBe("fastest");
+  });
+});
+
+describe("the country of a stay search", () => {
+  it("is asked for when the lookup of the destination has not finished or failed", async () => {
+    const agent = await getAgentByName(exports.TripAgent, crypto.randomUUID());
+    await agent.setTimeZone("UTC", true);
+    const search = vi.spyOn(DemoStays.prototype, "search");
+    await agent.updateDetails({
+      origin: "Lisbon", destination: "Rome", departOn: DEPART, returnOn: RETURN, travellers: 2, budget: 900,
+      needsTransport: false, stayType: "hotel", stayArea: "anywhere", nightlyBudget: 300,
+    });
+    await runInDurableObject(agent, async (instance: TripAgent) => {
+      instance.setState({ ...instance.state, place: null });
+      const { flights } = instance.state;
+      await instance.selectFlight(flights.options[0]!.id, flights.searchId);
+    });
+    expect(search.mock.lastCall![0]).toMatchObject({ destination: "Rome", country: "IT" });
+    search.mockRestore();
   });
 });

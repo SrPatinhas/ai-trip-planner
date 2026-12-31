@@ -255,6 +255,12 @@ describe("requests about other dates", () => {
     ["Option B, please", { action: "choose", letter: "B" }],
   ])("%s", async (message, dates) => expect(await read(message)).toMatchObject({ dates, changes: {} }));
 
+  it("does not take a wish for a route", async () => {
+    expect((await read("I want to return two days later.")).changes).toEqual({});
+    expect((await read("I want to go to Rome")).changes).toEqual({ destination: "Rome" });
+    expect((await read("Move the trip one week later, from Porto to Athens")).changes).toMatchObject({ origin: "Porto", destination: "Athens" });
+  });
+
   it("keeps the other details of the message", async () => {
     expect(await read("Move the trip one week later, and we are 3 people")).toMatchObject({ dates: { action: "shift", days: 7 }, changes: { travellers: 3 } });
     expect(await read("Move the trip one week later, from Porto to Athens, with a hostel at €90 per night")).toMatchObject({

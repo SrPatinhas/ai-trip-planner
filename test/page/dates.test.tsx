@@ -9,18 +9,18 @@ import { AppShell } from "../../src/components/layout/app-shell";
 import { TripOverview } from "../../src/components/trip-overview";
 
 const money = (amount: number) => ({ amount, currency: "EUR" });
-const found = (flight: number, stay: number) => ({
+const found = (departOn: string, flight: number, stay: number) => ({
   transport: noChoice,
-  flights: { ...noChoice, status: "ready", searchId: "f", options: [{ id: "f", price: money(flight), expiresAt: "2099-01-01T00:00:00Z" }] },
+  flights: { ...noChoice, status: "ready", searchId: "f", options: [{ id: "f", price: money(flight), outbound: { arriveAt: `${departOn}T10:00:00` }, expiresAt: "2099-01-01T00:00:00Z" }] },
   stays: { ...noChoice, status: "ready", searchId: "s", options: [{ id: "s", price: money(stay), payAtStay: null }] },
 });
-const option = { id: "b", letter: "B", departOn: "2027-05-19", returnOn: "2027-05-23", ...found(90, 200) } as unknown as DateOption;
+const option = { id: "b", letter: "B", departOn: "2027-05-19", returnOn: "2027-05-23", ...found("2027-05-19", 90, 200) } as unknown as DateOption;
 const photo = { url: "https://thumb.wikimedia.org/rome.jpg", author: "Jo", license: "CC BY 4.0", page: "https://commons.wikimedia.org/x" };
 const trip = {
   ...initialTripState,
   details: { ...initialTripState.details, destination: "Rome", departOn: "2027-05-12", returnOn: "2027-05-16", travellers: 2 },
   place: { name: "Rome", country: "IT", photo },
-  ...found(100, 200),
+  ...found("2027-05-12", 100, 200),
   alternatives: [option],
 } as unknown as TripState;
 

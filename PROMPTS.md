@@ -2848,3 +2848,16 @@ Step R3: up to four date options in one trip, each with its own flights, stays a
 **Outcome**
 
 Step R4a: flights show their bags, change and refund terms and logo, and stays their photo, class, cancellation terms and the cost together with the flight. Both lists can be sorted, filtered and compared side by side, by button, in the chat and by voice, with the same numbers everywhere. A test with the real services showed that the stay search for "Rome" found hotels in Rome, Georgia, USA. It now searches in the country that the flights go to. The date options had been merged into the voice branch and not into `main`, so they got a pull request to `main` first.
+
+## 031: Fix what the review of the comparison found
+
+- **Date:** 2026-12-31
+- **Tool:** Claude Code (Claude Opus 5.6)
+
+**Prompt**
+
+> both PRs merged, move on to R4b
+
+**Outcome**
+
+The review of #20 and #21 posted its last findings just before the merge, so they are fixed first, in a pull request of their own. A stay search now always knows the country, a request to sort or filter keeps to the list it names, and nights are counted from the day the flight lands. The next entry has the step itself.

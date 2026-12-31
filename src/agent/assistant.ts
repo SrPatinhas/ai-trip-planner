@@ -2,7 +2,7 @@ import { createAI } from "agents/models/ai-sdk";
 import { generateText, type LanguageModel, Output } from "ai";
 import { z } from "zod";
 import { mayStatePrice } from "../domain/amounts";
-import { FLIGHT_FILTERS, FLIGHT_SORTS } from "../domain/list-view";
+import { FLIGHT_FILTERS, FLIGHT_SORTS, type ListName } from "../domain/list-view";
 import type { DetailChanges, DetailField, TripDetails } from "../domain/trip";
 import { questionFor, STAY_TYPES } from "../domain/trip";
 import { type WatchRequest, watchRequestSchema } from "../domain/watch";
@@ -27,6 +27,8 @@ export interface Reading {
 }
 
 export interface ViewRequest {
+  /** The list that the user names. Without it, the open one is meant. */
+  list?: ListName;
   sort?: string;
   /** Filters to add. */
   only?: string[];
@@ -82,6 +84,7 @@ const readingSchema = z.object({
     .nullish(),
   view: z
     .object({
+      list: z.enum(["flights", "stays"]).nullish(),
       sort: z.enum([...FLIGHT_SORTS, "rating"]).nullish(),
       only: z.array(z.enum([...FLIGHT_FILTERS, "breakfast"])).nullish(),
       all: z.boolean().nullish(),
@@ -103,9 +106,9 @@ function readDates(dates: z.infer<typeof readingSchema>["dates"]): DateRequest |
 }
 
 function readView(view: z.infer<typeof readingSchema>["view"]): ViewRequest | null {
-  const { sort, only, all } = view ?? {};
+  const { list, sort, only, all } = view ?? {};
   if (!sort && !only?.length && !all) return null;
-  return { ...(sort && { sort }), ...(only?.length && { only }), ...(all && { all }) };
+  return { ...(list && { list }), ...(sort && { sort }), ...(only?.length && { only }), ...(all && { all }) };
 }
 
 export class LlmAssistant implements Assistant {

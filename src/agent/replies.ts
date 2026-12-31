@@ -12,7 +12,7 @@ export function describeFlight(flight: FlightOffer): string {
     ({ from, to, departAt, durationMinutes, stops }) =>
       `${from}-${to} at ${formatTime(departAt)}${durationMinutes ? `, ${formatDuration(durationMinutes)}` : ""}, ${stops ? plural(stops, "stop") : "direct"}`,
   );
-  return `${airline}, ${formatMoney(price)}, ${legs.join("; ")}. ${Object.values(flightTerms(flight)).join(", ")}`;
+  return `${airline}, ${formatMoney(price)}, ${legs.join("; ")}. ${flightTermsSaid(flight)}`;
 }
 
 /** One price to compare. Fees in another currency stay apart, because exchange rates are never guessed. */
@@ -40,6 +40,13 @@ export function flightTerms({ terms }: FlightOffer): { bags: string; changes: st
     changes: conditionSaid(terms?.change, "Changes"),
     refunds: conditionSaid(terms?.refund, "Refunds"),
   };
+}
+
+/** The same in one line. The provider states changes and refunds before departure only. */
+export function flightTermsSaid(flight: FlightOffer): string {
+  const { bags, changes, refunds } = flightTerms(flight);
+  const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
+  return `${bags} · Before departure: ${lower(changes)}, ${lower(refunds)}`;
 }
 
 /** When a stay can be cancelled for free. The provider gives the moment in GMT. */
