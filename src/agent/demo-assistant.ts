@@ -46,7 +46,9 @@ export class DemoAssistant implements Assistant {
     const from = new RegExp(`\\bfrom ${PLACE}`, "iu").exec(route);
     // In "from Phoenix to Show Low", "to" links two places instead of introducing a verb.
     const explicitTo = from && new RegExp(`^\\s+to ${PLACE}`, "iu").exec(route.slice(from.index + from[0].length));
-    const to = explicitTo ?? new RegExp(`\\b(?:to|visit) ${NO_VERB}${PLACE}`, "iu").exec(route);
+    const guardedTo = new RegExp(`\\b(?:to|visit) ${NO_VERB}${PLACE}`, "iu").exec(route);
+    // A later purpose clause must not replace a destination already named before "from".
+    const to = from && guardedTo && guardedTo.index < from.index ? guardedTo : explicitTo ?? guardedTo;
     const pair = new RegExp(`^(\\p{L}(?:(?! to )[\\p{L}'. -])*?) to ${NO_VERB}${PLACE}`, "iu").exec(route);
     if (from ?? pair) changes.origin = (from ?? pair)![1];
     if (to) changes.destination = to[1];
@@ -155,15 +157,21 @@ const FILTERS: [RegExp, string][] = [
   [/\bbreakfast\b/i, "breakfast"],
 ];
 
+function namedViewList(text: string): ViewRequest["list"] {
+  const flight = /\bflights?\b/i.exec(text);
+  const stay = STAY.exec(text);
+  return flight && (!stay || flight.index < stay.index) ? "flights" : stay ? "stays" : undefined;
+}
+
 /** Understands "show the fastest first", "only direct flights with a bag" and "show all flights". */
 function readView(text: string): ViewRequest | null {
   const action = /\b(?:sort|order|show|list|clear|remove)\b/i.exec(text);
   // "Show the cheapest hotels after my flight" names hotels as the thing to show.
   const target = text.slice(action?.index ?? 0).split(/\b(?:after|before|once|when)\b/i, 1)[0]!;
-  const flight = /\bflights?\b/i.exec(target);
-  const stay = STAY.exec(target);
-  const list: Pick<ViewRequest, "list"> =
-    flight && (!stay || flight.index < stay.index) ? { list: "flights" } : stay ? { list: "stays" } : {};
+  // A bare heading like "Flights:" can name the list when the action omits it.
+  const heading = action && /^(?:the\s+)?(\p{L}+)\s*[:,–-]?\s*$/iu.exec(text.slice(0, action.index));
+  const named = namedViewList(target) ?? (heading ? namedViewList(heading[1]!) : undefined);
+  const list = named ? { list: named } : {};
   if (/\bshow (?:me )?(?:all|every)\b|\b(?:clear|remove) (?:the |all )?filters?\b/i.test(text)) return { ...list, all: true };
   const sort = /\b(?:sort|order|show|list)\b|\bfirst[.!?]?$/i.test(text) ? SORTS.find(([words]) => words.test(text))?.[1] : undefined;
   const only = /\b(?:only|just)\b/i.test(text) ? FILTERS.filter(([words]) => words.test(text)).map(([, filter]) => filter) : [];

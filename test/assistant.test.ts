@@ -147,6 +147,7 @@ describe("DemoAssistant", () => {
     ["from Lisbon to Be'er Sheva", "Lisbon", "Be'er Sheva"],
     ["From Phoenix to Show Low", "Phoenix", "Show Low"],
     ["from phoenix to show low", "phoenix", "show low"],
+    ["Fly to Rome from Lisbon to visit family", "Lisbon", "Rome"],
   ])("reads the route in %s", async (message, origin, destination) => {
     expect(await read(message)).toEqual({ origin, destination });
   });
@@ -338,6 +339,7 @@ describe("requests to sort or filter", () => {
     ["Show all flights", { all: true }],
     ["Show the fastest flights before the hotel", { list: "flights", sort: "fastest" }],
     ["After the flight, show the cheapest hotels", { list: "stays", sort: "cheapest" }],
+    ["Flights: show all", { list: "flights", all: true }],
   ])("%s", async (message, view) => expect(await read(message, { asked: "stayArea" })).toMatchObject({ view, changes: {}, pick: null }));
 
   it("does not take a choice or a wish for one", async () => {
