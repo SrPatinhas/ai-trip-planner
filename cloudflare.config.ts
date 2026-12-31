@@ -27,7 +27,8 @@ export default defineConfig((ctx) => ({
     // Without the log of each request, because its address has the browser ID that opens the trip.
     observability: { logs: { enabled: true, invocationLogs: false } },
     env: {
-      AI: !withoutAccounts(ctx.mode) && bindings.ai(),
+      // Workers AI has no local version, so development uses the real one.
+      AI: !withoutAccounts(ctx.mode) && bindings.ai({ dev: { remote: true } }),
       DEMO: bindings.text(usesFakes(ctx.mode) ? "true" : "false"),
       // Invented data, but the real LLM.
       EVAL: bindings.text(ctx.mode === "eval" ? "true" : "false"),
