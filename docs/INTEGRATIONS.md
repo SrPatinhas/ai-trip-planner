@@ -46,7 +46,7 @@ Each secret must also be declared in `cloudflare.config.ts`, or the app cannot r
 Runs the app, the agent, the LLM and voice. Workers AI is connected through a binding named `AI`, so it needs no API key.
 
 1. Create an account at [dash.cloudflare.com](https://dash.cloudflare.com/sign-up).
-2. Install Node.js 22.
+2. Install Node.js 22.19 or later.
 3. After PR 1 is merged, install the project and sign in:
 
    ```bash
