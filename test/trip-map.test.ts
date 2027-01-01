@@ -121,6 +121,16 @@ describe("finding a place on the map", () => {
     expect(spot.at.lng).toBeCloseTo(-0.1);
   });
 
+  it("never puts a named airport at the coordinates of another airport", async () => {
+    const heathrow = { ...airport("LHR", "London", "GB", 51.47, -0.45), name: "London Heathrow" };
+    const stansted = { ...airport("STN", "London", "GB", 51.89, 0.24), name: "London Stansted" };
+    const duffel = new DuffelFlights("duffel_test_x");
+    world([heathrow, stansted]);
+    expect(await duffel.spot(heathrow.name)).toEqual({ code: "LHR", at: { lat: 51.47, lng: -0.45 } });
+    world([{ ...heathrow, latitude: null }, stansted]);
+    expect(await duffel.spot(heathrow.name)).toBeNull();
+  });
+
   it("asks Wikipedia about a town without an airport", async () => {
     world([], [{ title: "Siena", coordinates: [{ lat: 43.32, lon: 11.33, country: "IT" }] }]);
     expect(await live().spot("Siena, Italy")).toEqual({ name: "Siena, Italy", code: null, at: { lat: 43.32, lng: 11.33 } });

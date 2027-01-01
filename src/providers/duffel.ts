@@ -211,8 +211,10 @@ export class DuffelFlights implements FlightProvider {
     const { found, matches } = await this.look(name, signal);
     if (found.status === "unsure") throw new UnclearPlaceError(name, found.choices, found.isShared);
     if (found.status !== "found") return null;
-    const { code, country, city, at } = found.match;
-    const airports = at ? [at] : matches.flatMap((match) => (match.at && match.city === city && match.country === country ? [match.at] : []));
+    const { code, country, city, at, isCity } = found.match;
+    if (at) return { code, at };
+    if (!isCity) return null;
+    const airports = matches.flatMap((match) => (!match.isCity && match.at && match.city === city && match.country === country ? [match.at] : []));
     return airports.length > 0 ? { code, at: around(airports).middle } : null;
   }
 
@@ -360,8 +362,12 @@ function toLeg({ segments, duration }: DuffelOffer["slices"][number]): FlightLeg
   const first = segments[0]!;
   const last = segments.at(-1)!;
   const stopsOnTheWay = segments.reduce((total, { stops }) => total + (stops?.length ?? 0), 0);
-  // A flight can also stop on the way without a change of plane.
-  const airports = [first.origin, ...segments.flatMap(({ stops, destination }) => [...(stops ?? []).map((stop) => stop.airport), destination])];
+  // Include both airports of a transfer when the next segment leaves from a different airport.
+  const airports = segments.flatMap(({ origin, stops, destination }, index) => [
+    ...(origin.iata_code !== segments[index - 1]?.destination.iata_code ? [origin] : []),
+    ...(stops ?? []).map(({ airport }) => airport),
+    destination,
+  ]);
   const path = airports.flatMap((known) =>
     known?.latitude != null && known.longitude != null ? [{ code: known.iata_code, at: { lat: known.latitude, lng: known.longitude } }] : [],
   );
