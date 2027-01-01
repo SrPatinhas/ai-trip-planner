@@ -9,13 +9,15 @@ interface DeleteTripProps {
   bookings: BookingItem[];
   /** Gets the approval IDs of the bookings that were on screen. */
   onDelete: (released: string[]) => void;
+  /** Asks in a popup over the page instead. Left out when this browser doesn't keep the trip. */
+  onAsk?: () => void;
 }
 
 /** Moves the focus, because the button that was pressed is gone. Defined once, or each render would move it again. */
 const focus = (node: HTMLElement | null) => node?.focus();
 
 /** Deletes the open trip. It asks first, and shows the bookings that the user would leave behind. */
-export function DeleteTrip({ bookings, onDelete }: DeleteTripProps) {
+export function DeleteTrip({ bookings, onDelete, onAsk }: DeleteTripProps) {
   const [asking, setAsking] = useState(false);
   const wasAsking = useRef(false);
 
@@ -26,6 +28,7 @@ export function DeleteTrip({ bookings, onDelete }: DeleteTripProps) {
         className="justify-self-start"
         variant="outline"
         onClick={() => {
+          if (onAsk) return onAsk();
           wasAsking.current = true;
           setAsking(true);
         }}

@@ -3072,3 +3072,62 @@ E6, this pull request: a line below the message box with the free Neurons used t
 **Outcome**
 
 E7, this pull request: a "Map" tab in the trip planner with the flight as a line, its stops once a flight is chosen, and a map of the places to stay.
+
+## 047: Sidebar, preferences, calmer start, language and currency
+
+- **Date:** 2027-01-01
+- **Tool:** Claude Code (Claude Opus 5.6)
+
+**Prompt**
+
+> #36 is merged, fix the two map points. 
+> Also, allow the user to select the language he wants to speak and write, and also the currency to display. These can be options in the preferences. 
+> Update the preferences to be a popup instead of a sidebar. 
+> When the sidebar is clopased, the existing chats are not showing correctly. When hovering a chat in a colapsed sidebar, the name and dates of the chat should show in a tooltip
+> The first message, when creating a new chat, it could be like a placeholder in the middle of the chat instead of a chat message, showing an icon and then the message below.
+> If there is no information in the chat, the "trip overview" should be closed. The "experiences" should only show after a destination is selected, having the tab disabled. Add an icon for each of the other tabs so the placeholder is not so empty. The overview fields should be read-only, and if the user asks to fulfill the fields manually, then it will show the form in the chat as a AI dynamic component to then send the information.
+> move the ai usage to the top right of the chat, below the buttons of the chat and voice, and in the same line as the dates and "test bookings only"
+> in the sidebar, add a right click menu, to pin or delete a chat, and also add visual items to show if the trip has flights or hotels or experiences selected and if the trip is booked.
+
+**Outcome**
+
+Three steps. E8, this pull request: the sidebar and the settings popup. The two map points were already fixed by the last commit of #36. E9 is the start of a chat and the planner, and E10 the language and the currency.
+
+## 048: Rename a chat
+
+- **Date:** 2027-01-01
+- **Tool:** Claude Code (Claude Opus 5.6)
+
+**Prompt**
+
+> also allow to rename the chat item, showing a popup with the current chat name
+
+**Outcome**
+
+Part of E8, this pull request: "Rename" in the menu of a chat opens a popup with its name. The name also shows at the top of the chat, and stays in the browser.
+
+## 049: Delete and start chats without a jump
+
+- **Date:** 2027-01-01
+- **Tool:** Claude Code (Claude Opus 5.6)
+
+**Prompt**
+
+> and when deleting a chat, the page does a weird refresh, it should just be an overlay, without any flash of the page refreshing. If its the selected chat, then it will select and show a new chat. When clicking on a new chat, it should not add a new item to the sidebar until a message is sent
+
+**Outcome**
+
+Part of E8, this pull request: deleting stays in its popup, and a new chat opens behind it when the open one goes. A new chat joins the sidebar with its first message.
+
+## 050: Work through the review comments
+
+- **Date:** 2027-01-01
+- **Tool:** Claude Code (Claude Opus 5.6)
+
+**Prompt**
+
+> check the comments of coderabbit on the PRs, fix what needs to be fixed and wait for everything to be fixed so I can then merge the PRs
+
+**Outcome**
+
+Fixes in #37 to #41, each in the pull request that it belongs to. In E8, this pull request: a deletion no longer waits without end for another tab, and a failed one never leaves more chats than the limit.

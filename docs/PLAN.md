@@ -48,7 +48,7 @@ flowchart LR
 
 If someone types such details in the chat, the agent removes contacts, document numbers, birth dates and names introduced as names ("my name is...") before it stores the message or sends it to the LLM. A place in the form that contains them is refused. Other names can't be told apart from places with certainty, so the page also asks people to leave them out.
 
-"Delete this trip" deletes one conversation, and "Delete all my data" in Settings deletes every one, the traveller details and the preferences. Each asks first. The page says that a trip is gone only after the server confirms that nothing of it is left, booking workflows included. The daily counts stay when one trip is deleted, because the others share them, and go when all are. If something cannot be deleted yet, the agent keeps trying. Clearing does not cancel test bookings, so the page first shows the ones that are left, with their codes. If nothing is deleted, the counts go when the app is first used on a later day.
+"Delete this trip", or "Delete" in the menu of a chat, deletes one conversation, and "Delete all my data" in Settings deletes every one, the traveller details and the preferences. Each asks first. The page says that a trip is gone only after the server confirms that nothing of it is left, booking workflows included. The daily counts stay when one trip is deleted, because the others share them, and go when all are. If something cannot be deleted yet, the agent keeps trying. Clearing does not cancel test bookings, so the page first shows the ones that are left, with their codes. If nothing is deleted, the counts go when the app is first used on a later day.
 
 ## Booking rules
 
@@ -129,6 +129,9 @@ A new interface in the Coastal Blue style, with several conversations, date alte
 | E5. Failed messages | A message without an answer looks like an error, says why and can be sent again. Every message can be copied | The used-up AI allowance of the day has its own text | None new |
 | E6. Usage | Below the message box: about how many free Neurons are used, and what is left of each daily limit | The numbers change after an answer, and say that they are an estimate | None new |
 | E7. Trip map | A tab with the line of the flight from the start to the destination, with its stops, and a map of the places to stay | It shows a preview before a flight is chosen, and the real airports after | None new |
+| E8. Sidebar and settings | Every chat in the collapsed sidebar with a tooltip, a menu to pin, rename or delete one in a popup, a new chat that only joins the list with its first message, marks for what a trip has, settings in a popup | A chat that is not open can be deleted, and its bookings are shown first | None new |
+| E9. Calmer start | A welcome in the middle of an empty chat, the planner closed until there is a trip, details to read in the planner and to fill in from the chat, usage in the header | The whole trip can still be filled in without the LLM | None new |
+| E10. Language and currency | A language for the chat, calls and page, and a currency to show prices in | Approvals always show the provider's own price | Exchange rates |
 
 ## Risks
 

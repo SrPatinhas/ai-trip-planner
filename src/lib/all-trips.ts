@@ -7,11 +7,11 @@ export interface ConnectedTrip {
   id: string;
   state: TripState;
   /** Resolves once the server has confirmed that nothing of the trip is left. */
-  delete: (released: string[]) => Promise<void>;
+  delete: (released: string[], everything?: boolean) => Promise<void>;
   close: () => void;
 }
 
-/** Connects to a trip that may not be on screen, so that it can be deleted with the others. */
+/** Connects to a trip that may not be on screen, so that it can be deleted. `everything` also forgets the browser's daily counts. */
 export async function connectTrip(id: string): Promise<ConnectedTrip> {
   const opened = Promise.withResolvers<TripState>();
   const deleted = Promise.withResolvers<void>();
@@ -32,9 +32,9 @@ export async function connectTrip(id: string): Promise<ConnectedTrip> {
     return {
       id,
       state,
-      delete: async (released) => {
+      delete: async (released, everything = false) => {
         // The confirmation can arrive before the answer to the request.
-        const request = client.call("clearData", [state.tripId, released, true]);
+        const request = client.call("clearData", [state.tripId, released, everything]);
         await inTime(Promise.race([deleted.promise, request.then(() => deleted.promise)]));
       },
       close: () => client.close(),

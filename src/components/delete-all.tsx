@@ -66,7 +66,7 @@ export function DeleteAll({ browser, onKeep }: { browser: Browser; onKeep: () =>
     setStep({ name: "deleting" });
     const results = await Promise.allSettled(
       trips.map(async ({ id, state, delete: remove }) => {
-        await remove(unresolved(state.booking).map(({ approvalId }) => approvalId!));
+        await remove(unresolved(state.booking).map(({ approvalId }) => approvalId!), true);
         gone.current.add(id);
         if (!browser.saved) return;
         await forgetTrip(id, state.tripId);

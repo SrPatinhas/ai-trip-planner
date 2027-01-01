@@ -1,6 +1,6 @@
 import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   claimPush,
   describeConversation,
@@ -9,8 +9,11 @@ import {
   keepTrip,
   MAX_CONVERSATIONS,
   openBrowser,
+  pinConversation,
   rememberOpen,
   startConversation,
+  startReplacement,
+  undoReplacement,
 } from "../../src/lib/browser-id";
 
 const PARTY = "trip-planner:party";
@@ -79,6 +82,27 @@ describe("the conversations of a browser", () => {
     expect(after.conversations).toHaveLength(2);
   });
 
+  it("makes room for a new one in place of one that is deleted, also at the limit", async () => {
+    let last = "";
+    for (let count = 0; count < MAX_CONVERSATIONS; count++) last = await use("Rome");
+    expect(await startConversation()).toBeUndefined();
+    const started = await startConversation(last);
+    expect(started).toBeTruthy();
+    expect(started).not.toBe(last);
+  });
+
+  it.each(["new chat", "page load"])("keeps an unused replacement adopted by another tab via %s", async (entry) => {
+    let kept = "";
+    for (let n = 0; n < MAX_CONVERSATIONS; n++) kept = await use(`Place ${n}`);
+    const { id: replacement } = await startReplacement(kept);
+    const adopted = entry === "new chat" ? await startConversation() : (await openBrowser({ adoptOpen: true })).openId;
+    expect(adopted).toBe(replacement);
+    expect(await undoReplacement(kept, replacement!)).toBeUndefined();
+    const after = await openBrowser();
+    expect(after.openId).toBe(replacement);
+    expect(after.conversations).toContainEqual(expect.objectContaining({ id: replacement, usedAt: null }));
+  });
+
   it("stops at the limit", async () => {
     for (let n = 0; n < MAX_CONVERSATIONS; n++) await use(`Place ${n}`);
     await startConversation();
@@ -108,6 +132,33 @@ describe("the conversations of a browser", () => {
     expect((await openBrowser()).conversations.map(({ id }) => id)).toEqual([rome, paris]);
   });
 
+  it("keeps pinned ones on top, also after the others are used", async () => {
+    let now = 1;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now++);
+    const rome = await use("Rome");
+    await use("Paris");
+    await pinConversation(rome, true);
+    const oslo = await use("Oslo");
+    const list = async () => (await openBrowser()).conversations.map(({ destination }) => destination);
+    expect(await list()).toEqual(["Rome", "Oslo", "Paris"]);
+    await pinConversation(rome, false);
+    expect((await list())[2]).toBe("Rome");
+    expect((await openBrowser()).openId).toBe(oslo);
+    clock.mockRestore();
+  });
+
+  it("does not count as use what an older list did not have", async () => {
+    let now = 1;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now++);
+    const rome = await use("Rome");
+    await use("Paris");
+    await describeConversation(rome, { ...summary("Rome"), hasFlight: true, isBooked: false }, true);
+    const { conversations } = await openBrowser();
+    expect(conversations.map(({ destination }) => destination)).toEqual(["Paris", "Rome"]);
+    expect(conversations[1]!.hasFlight).toBe(true);
+    clock.mockRestore();
+  });
+
   it("does not bring a deleted conversation back when it is opened or described late", async () => {
     const rome = await use("Rome");
     const paris = await use("Paris");
@@ -122,6 +173,20 @@ describe("the conversations of a browser", () => {
 });
 
 describe("deleting", () => {
+  it("keeps the saved open chat until that chat is deleted", async () => {
+    await use("Rome");
+    await use("Paris");
+    await use("Oslo");
+    const { conversations: [latest, open, other] } = await openBrowser();
+    await rememberOpen(open!.id);
+
+    await forgetTrip(other!.id, other!.tripId!);
+    expect((await openBrowser()).openId).toBe(open!.id);
+
+    await forgetTrip(open!.id, open!.tripId!);
+    expect((await openBrowser()).openId).toBe(latest!.id);
+  });
+
   it("keeps the traveller details and the limits' owner until the last trip goes", async () => {
     const rome = await use("Rome");
     const paris = await use("Paris");

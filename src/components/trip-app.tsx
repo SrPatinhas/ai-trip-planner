@@ -2,6 +2,7 @@ import { useAgent } from "agents/react";
 import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { initialTripState, placeOf, selected, stayOf, TRIP_DELETED, type TripState } from "../agent/state";
+import { isTripBooked, plannedExperiences } from "../agent/experiences";
 import { itineraryOf } from "../agent/itinerary";
 import { stayKeys } from "../domain/stops";
 import type { SavedDetails, TripAgent } from "../agent/trip-agent";
@@ -129,11 +130,17 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
   const departOn = trip?.details.departOn ?? null;
   const returnOn = trip?.details.returnOn ?? null;
   const lastMessageId = trip?.messages.at(-1)?.id ?? null;
+  const hasFlight = trip !== undefined && selected(trip.flights) !== null;
+  const hasStay = trip !== undefined && stayKeys(trip).some((key) => selected(stayOf(trip, key)) !== null);
+  const hasExperiences = trip !== undefined && plannedExperiences(trip).length > 0;
+  const isBooked = trip !== undefined && isTripBooked(trip);
   const used = destination !== null || (trip?.messages.length ?? 0) > 1;
   useEffect(() => {
-    if (openTrip && saved) onDescribe({ destination, country, departOn, returnOn, lastMessageId }, used);
+    if (openTrip && saved) {
+      onDescribe({ destination, country, departOn, returnOn, lastMessageId, hasFlight, hasStay, hasExperiences, isBooked }, used);
+    }
     // Only what the list shows counts, not a new function from the parent.
-  }, [openTrip, saved, destination, country, departOn, returnOn, lastMessageId, used]);
+  }, [openTrip, saved, destination, country, departOn, returnOn, lastMessageId, hasFlight, hasStay, hasExperiences, isBooked, used]);
 
   /** Tells the agent the time zone, and whether this browser can open this trip again. */
   async function reportBrowser(tripId: string) {
@@ -240,6 +247,7 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
           details: { ...emptyDetails, destination, departOn, returnOn },
           place: destination ? { name: destination, country, photo: null } : null,
         }}
+        name={summary?.name}
         sidebar={sidebar}
         moved={moved}
         onTab={() => {}}
@@ -255,7 +263,10 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
                 <Button onClick={() => location.reload()}>Load the page again</Button>
               </>
             ) : (
-              <p role="status">Connecting to your trip…</p>
+              // It waits a moment to appear, because it would only flash when the trip answers at once.
+              <p role="status" className="animate-in fade-in fill-mode-both delay-500">
+                Connecting to your trip…
+              </p>
             )}
           </div>
         )}
@@ -289,6 +300,7 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
     <CallProvider conversationId={id}>
       <AppShell
         trip={trip}
+        name={summary?.name}
         sidebar={sidebar}
         moved={moved}
         onTab={(tab) => setAsked({ tab })}
@@ -373,7 +385,7 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
                 />
                 <TransportLinks transport={trip.transport} />
                 <ActivityLog activity={trip.activity} />
-                <DeleteTrip bookings={unresolved(trip.booking)} onDelete={deleteTrip} />
+                <DeleteTrip bookings={unresolved(trip.booking)} onDelete={deleteTrip} onAsk={sidebar.onDelete && (() => sidebar.onDelete?.(id))} />
                 <Hint>Test bookings only. Nothing is reserved and no money moves.</Hint>
               </>
             }
