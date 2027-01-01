@@ -10,6 +10,7 @@ import {
   rememberOpen,
   renameConversation,
   startConversation,
+  undoReplacement,
 } from "../lib/browser-id";
 import { isCurrency } from "../domain/currency";
 import { useSavedText } from "../lib/preferences";
@@ -69,6 +70,17 @@ export function App() {
     flushSync(() => setBrowser({ ...next, openId: started }));
   }
 
+  /** Closes the popup of a trip that stays, also after a deletion that failed. */
+  async function keep(id: string) {
+    setDeleting(undefined);
+    try {
+      const reopened = await undoReplacement(id);
+      if (reopened) setBrowser({ ...(await openBrowser()), openId: reopened });
+    } catch (error) {
+      console.error("Could not go back to the trip", error);
+    }
+  }
+
   async function start() {
     try {
       const started = await startConversation();
@@ -116,7 +128,7 @@ export function App() {
       {deleting && (
         <DeleteConversation
           conversation={deleting}
-          onClose={() => setDeleting(undefined)}
+          onClose={() => void keep(deleting.id)}
           onDelete={async () => {
             if (deleting.id === openId) await replace(openId);
           }}

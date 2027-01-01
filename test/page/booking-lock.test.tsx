@@ -80,6 +80,17 @@ it("clears the traveller details from a replacement chat that connects before de
   expect(onApprove).not.toHaveBeenCalled();
 });
 
+it("empties traveller fields that are already on screen when the last trip is deleted", async () => {
+  const { openId } = await openBrowser();
+  await keepTrip(openId, "last-trip");
+  const waiting = { ...flightItem, status: "approval", reference: null };
+  render(<BookingPanel trip={{ ...withItems(waiting), booking: { id: "b", running: true, items: [waiting] as unknown as Items } }} {...panel} />);
+  const field = (label: string) => (screen.getByLabelText(label) as HTMLInputElement).value;
+  expect([field("First name"), field("Email")]).toEqual(["Test", "test@example.com"]);
+  await act(() => forgetTrip(openId, "last-trip"));
+  expect([field("First name"), field("Email")]).toEqual(["", ""]);
+});
+
 describe("the review before a booking", () => {
   it("shows each item with its dates, terms and price, and never calls it booked", () => {
     render(<BookingPanel trip={trip} {...panel} />);
