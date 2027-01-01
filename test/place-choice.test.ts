@@ -7,9 +7,10 @@ import type { TripAgent } from "../src/agent/trip-agent";
 import type { CityMatch } from "../src/domain/cities";
 import { around, fitMap, kmBetween } from "../src/domain/geo";
 import { askForPlace, chosenPlace, describeChoice, firstSentences, isArea, pageFor, placeLabel, type PlaceOption, placeOptions, sightScore, stayTown } from "../src/domain/place-choice";
+import { DemoFlights } from "../src/providers/demo-flights";
 import { DemoStays } from "../src/providers/demo-stays";
 import { DuffelFlights } from "../src/providers/duffel";
-import { LivePlaces, placeProvider } from "../src/providers/places";
+import { DemoPlaces, LivePlaces, placeProvider } from "../src/providers/places";
 
 const airport = (city: string, country: string, code: string, lat: number, lng: number, name = `${city} Airport`): CityMatch => ({ city, country, code, name, isCity: false, at: { lat, lng } });
 const CAPE_VERDE = [airport("Praia", "CV", "RAI", 14.94, -23.49), airport("Espargos", "CV", "SID", 16.74, -22.95, "Amílcar Cabral International Airport"), airport("São Filipe", "CV", "SFL", 14.89, -24.48)];
@@ -56,6 +57,11 @@ describe("the options", () => {
     const found = placeOptions([rome, airport("Rome", "IT", "FCO", 41.8, 12.24), airport("Rome", "IT", "CIA", 41.8, 12.59), airport("Milan", "IT", "MXP", 45.63, 8.73)]);
     expect(found).toMatchObject([{ name: "Rome, Italy", code: "ROM", airport: "2 airports", at: { lat: 41.8 }, km: null }, { name: "Milan, Italy" }]);
     expect(placeOptions(CAPE_VERDE, { lat: 16.7, lng: -22.9 }).map(({ city }) => city)).toEqual(["Espargos", "Praia", "São Filipe"]);
+  });
+
+  it("keep two cities of one name when only their regions differ", () => {
+    const found = placeOptions([airport("Springfield, Illinois", "US", "SPI", 39.8, -89.7), airport("Springfield, Missouri", "US", "SGF", 37.2, -93.4)]);
+    expect(found.map(({ name }) => name)).toEqual(["Springfield (SPI), United States", "Springfield (SGF), United States"]);
   });
 
   it("tell two airports of an island apart, and have no region in their name", () => {
@@ -162,6 +168,16 @@ describe("what a name can mean", () => {
     const found = await live().choices("Sintra");
     expect(found).toMatchObject({ problem: "near", at: { lat: 38.8, lng: -9.39 } });
     expect(found!.options).toMatchObject([{ city: "Lisbon", km: 22 }, { city: "Porto" }]);
+  });
+
+  it("is the same town with its country, but not one in another country", async () => {
+    world();
+    // The guide has no page with this exact title, so it is a search result.
+    const exact = () => vi.spyOn(LivePlaces.prototype as unknown as { ask: () => Promise<unknown> }, "ask").mockResolvedValueOnce({ query: { pages: [{ title: "Sintra, Portugal" }] } });
+    exact();
+    expect(await live().choices("Sintra, Portugal")).toMatchObject({ problem: "near", options: [{ city: "Lisbon" }, { city: "Porto" }] });
+    exact();
+    expect((await live().choices("Sintra, Japan"))!.problem).not.toBe("near");
   });
 
   it("has no distances in a region", async () => {
@@ -295,6 +311,63 @@ describe("a trip to a place that is not clear", () => {
     // Two cities of one name can be a continent apart.
     expect(stayTown({ problem: "name" }, tenerife!)).toBe("Tenerife (TFS), Spain");
     expect(stayTown({ problem: "country" }, options[0]!)).toBe("Praia, Cape Verde");
+  });
+
+  it("asks before it searches for other dates", async () => {
+    const search = vi.spyOn(DemoFlights.prototype, "search");
+    const { agent, say, state } = await start();
+    await say("I want to go to Cape Verde");
+    await agent.updateDetails({ origin: "Lisbon", ...LATER, travellers: 2, budget: 900, needsTransport: false });
+    expect(await agent.addDates({ action: "shift", days: 7 })).toMatch(/^Cape Verde is a country/);
+    expect((await state()).alternatives).toEqual([]);
+    // One from before the question, which has no prices yet.
+    await runInDurableObject(agent, (instance: TripAgent) => {
+      const { flights, transport, stays } = instance.state;
+      instance.setState({ ...instance.state, alternatives: [{ id: "b", letter: "B", ...LATER, flights, transport, stays }] });
+    });
+    expect(await agent.priceDates("b")).toMatch(/^Cape Verde is a country/);
+    expect(search).not.toHaveBeenCalled();
+  });
+
+  it("uses the name that travellers know when it comes after the choice", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { agent, say, state, inside } = await start();
+    await say("I want to go to Cape Verde");
+    const { placeQuestion } = await state();
+    const question = { ...placeQuestion!, options: placeQuestion!.options.map((option) => ({ ...option, known: null })) };
+    await inside((instance) => instance.setState({ ...instance.state, placeQuestion: question }));
+    await agent.updateDetails({ destination: "Espargos, Cape Verde" });
+    expect((await state()).stayTown).toEqual({ destination: "Espargos, Cape Verde", name: "Espargos, Cape Verde" });
+
+    let tell = (_options: PlaceOption[]) => {};
+    vi.spyOn(DemoPlaces.prototype, "describe").mockImplementation((async (_options: PlaceOption[], told: typeof tell) => void (tell = told)) as never);
+    await inside((instance) => (instance as unknown as { describePlaces: (asked: typeof question) => Promise<void> }).describePlaces(question));
+    await inside(() => tell(placeQuestion!.options));
+    expect((await state()).stayTown!.name).toBe("Sal, Cape Verde");
+  });
+
+  it("waits with the stay search for that name", async () => {
+    const asked: string[] = [];
+    const real = DemoStays.prototype.search;
+    vi.spyOn(DemoStays.prototype, "search").mockImplementation(function (this: DemoStays, query) {
+      asked.push(query.destination);
+      return real.call(this, query);
+    });
+    const { agent, say, inside } = await start();
+    await agent.updateDetails({ origin: "Lisbon", ...LATER, travellers: 2, budget: 900, needsTransport: false, stayType: "hotel", stayArea: "anywhere", nightlyBudget: 300 });
+    await say("I want to go to Cape Verde");
+    const { flights } = await say("Sal");
+    await inside((instance) => {
+      const { stayTown: named } = instance.state;
+      instance.setState({ ...instance.state, stayTown: { ...named!, name: "Espargos, Cape Verde" } });
+      const names = new Promise<void>((resolve) => setTimeout(() => {
+        instance.setState({ ...instance.state, stayTown: named });
+        resolve();
+      }, 50));
+      Object.assign(instance, { names });
+    });
+    await agent.selectFlight(flights.options[0]!.id, flights.searchId);
+    expect(asked).toEqual(["Sal, Cape Verde"]);
   });
 
   it("asks before it compares dates, and then goes on with that", async () => {

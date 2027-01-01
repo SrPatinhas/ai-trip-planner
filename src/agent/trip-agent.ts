@@ -45,7 +45,7 @@ import {
   WHICH_DATES,
 } from "../domain/date-research";
 import { MAX_EXPERIENCES } from "../domain/experiences";
-import { askForPlace, chosenPlace, describeChoice, placeNamed, type PlaceQuestion, stayTown } from "../domain/place-choice";
+import { askForPlace, chosenPlace, describeChoice, placeNamed, type PlaceOption, type PlaceQuestion, stayTown } from "../domain/place-choice";
 import { bestFlights, type FlightOffer } from "../domain/flights";
 import { choiceAirportCode, chosenCity, isChoiceCountry, isCountryReply, simple, withoutChoiceAirportCode } from "../domain/cities";
 import { countryName, formatDate, formatDateRange, formatEuros, formatMoney, forSpeech, plural } from "../domain/format";
@@ -230,6 +230,15 @@ const COMPARE_AGAIN = /^compare (?:the |these |those )?(?:dates|months|them) aga
 const CLOSED = "Your change needs other prices, so I closed the comparison.";
 /** How long a question about a place waits for better names. */
 const MAX_NAMES_WAIT_MS = 2_500;
+/** A stay search waits longer, because without the name it can look in the wrong town. */
+const MAX_STAY_NAMES_WAIT_MS = 10_000;
+
+/** Waits for something that isn't needed, so not for long. */
+async function atMost(promise: Promise<void>, ms: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([promise, new Promise<void>((resolve) => (timer = setTimeout(resolve, ms)))]);
+  clearTimeout(timer);
+}
 const FINISH_DETAILS = "I need the other details of your trip before I can look up prices.";
 
 /** What the form shows after saving. */
@@ -307,6 +316,8 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
   private lookedUp: string | null = null;
   /** Places that are clear, so that not every message checks them again. */
   private readonly clearPlaces = new Set<string>();
+  /** Done once the destinations to choose from have the names that travellers know. */
+  private names: Promise<void> = Promise.resolve();
 
   /** Every price of the stay searches, also of stays over the budget. Only the evals look here. */
   foundStayPrices: Money[] = [];
@@ -578,8 +589,11 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       if (dates) {
         const isChanged = hasChanged();
         if (isChanged) await this.continueTrip(lead);
+        // That has just asked which place is meant.
+        if (isChanged && openPlace(this.state)) return;
         const { done, text } = await this.addOption(dates);
-        const open = this.asked();
+        // An unclear place is the question already.
+        const open = openPlace(this.state) ? null : this.asked();
         const question = open && questionFor(open);
         this.say("assistant", [...(isChanged ? [] : lead), text, question].filter(Boolean).join(" "));
         return this.update({ comparing: done || before.comparing });
@@ -770,6 +784,8 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       if (!hasBasics(viewOf(this.state, id).details)) return this.refuse(FINISH_DETAILS);
       const crowded = tooManyNights({ ...option, destination: this.state.details.destination }, this.state.stops);
       if (crowded) return this.refuse(crowded);
+      const question = await this.findUnclearPlace();
+      if (question) return this.refuse(askForPlace(question));
       await this.priceOption(id);
       this.say("assistant", `Option ${option.letter}, ${optionDates(option)}: ${describeCosts(this.alternative(id))}`);
     });
@@ -1828,20 +1844,22 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
    * Adds texts and photos to the cards. It is done once the first texts are there, because they have the names that
    * travellers know, such as Sal for Espargos. The photos can take longer, and the user can choose meanwhile.
    */
-  private async describePlaces({ id, options }: PlaceQuestion): Promise<void> {
+  private async describePlaces(question: PlaceQuestion): Promise<void> {
+    const { id, options } = question;
     const change = (changes: Partial<PlaceQuestion>) => {
       const { placeQuestion } = this.state;
       if (placeQuestion?.id === id) this.update({ placeQuestion: { ...placeQuestion, ...changes } });
     };
-    const { promise: hasNames, resolve } = Promise.withResolvers<void>();
-    const timer = setTimeout(resolve, MAX_NAMES_WAIT_MS);
+    const { promise: names, resolve: named } = Promise.withResolvers<void>();
+    if (question.field === "destination") this.names = names;
     this.ctx.waitUntil(
       placeProvider(this.env)
         .describe(
           options,
           (described) => {
             change({ options: described });
-            resolve();
+            this.nameStayTown(question, described);
+            named();
           },
           this.searches.signal,
         )
@@ -1850,11 +1868,19 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
         })
         .finally(() => {
           change({ loading: false });
-          clearTimeout(timer);
-          resolve();
+          named();
         }),
     );
-    await hasNames;
+    await atMost(names, MAX_NAMES_WAIT_MS);
+  }
+
+  /** The user can choose a place before its name is there. Then the name still counts for the next stay search. */
+  private nameStayTown(question: PlaceQuestion, described: PlaceOption[]): void {
+    const destination = this.state.stayTown?.destination;
+    const option = question.field === "destination" && this.state.placeQuestion?.id !== question.id && described.find(({ name }) => name === destination);
+    if (!option) return;
+    const name = stayTown(question, option);
+    if (name !== this.state.stayTown!.name) this.update({ stayTown: { destination: option.name, name } });
   }
 
   /** What to say when the user has just answered this question, or null. */
@@ -2001,6 +2027,8 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     if (same) return refused(`Option ${same.letter} already has those dates.`);
     const crowded = tooManyNights({ ...dates, destination: this.state.details.destination }, this.state.stops);
     if (crowded) return refused(crowded);
+    const question = await this.findUnclearPlace();
+    if (question) return refused(askForPlace(question));
 
     const id = crypto.randomUUID();
     const option: DateOption = { id, letter, ...dates, flights: noChoice, transport: noChoice, stays: noChoice };
@@ -2135,6 +2163,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     if ("problem" in still) return end(still.problem);
     if (!research.isPaid && !(await this.mayUse("comparisons"))) return end(limitMessage("comparisons"));
 
+    await atMost(this.names, MAX_STAY_NAMES_WAIT_MS);
     const trip: ResearchTrip = {
       origin: details.origin!,
       destination: details.destination!,
@@ -2305,11 +2334,12 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     const dates = stayDates(trip, key);
     const stop = stops.find((candidate) => stayKey(candidate) === key);
     if (!hasBasics(details) || !hasStayWishes(details) || !dates) throw new Error("The trip is not ready for a stay search");
-    const wishes = { ...details, ...dates, destination: staysIn(this.state) ?? details.destination, ...(stop && { destination: stop.destination, stayArea: stop.area }) };
     return this.search("stays", optionId, "The stay search didn't answer.", async () => {
       // The lookup for the flag may still run, or have failed.
       const known = placeOf(this.state)?.country;
       const country = known ?? (await placeProvider(this.env).countryOf(details.destination, this.searches.signal));
+      if (!stop) await atMost(this.names, MAX_STAY_NAMES_WAIT_MS);
+      const wishes = { ...details, ...dates, destination: staysIn(this.state) ?? details.destination, ...(stop && { destination: stop.destination, stayArea: stop.area }) };
       const query: StayQuery = { ...wishes, ...(stop ? { near: country } : { country }) };
       const offers = await stayProvider(this.env).search(query, this.searches.signal);
       const prices = offers.flatMap((offer) =>

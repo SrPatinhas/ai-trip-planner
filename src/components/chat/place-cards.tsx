@@ -34,6 +34,10 @@ export function PlaceCards({ question, busy, demo, onPlace, next }: PlaceCardsPr
     <section aria-label="Places to choose from">
       <div className="mx-auto w-full max-w-3xl px-4 pt-1 pb-3 sm:px-6">
         <PlaceMap question={question} active={active} demo={demo} onPick={show} />
+        {/* One for all cards, so that a screen reader doesn't hear the same for each of them. */}
+        <p role="status" className="sr-only">
+          {question.loading ? "Looking for what to see…" : "The cards are ready."}
+        </p>
       </div>
       <ol className="mx-auto flex w-full max-w-3xl snap-x scroll-px-4 items-stretch gap-3 overflow-x-auto [scrollbar-width:thin] px-4 pt-1 pb-4 sm:scroll-px-6 sm:px-6">
         {question.options.map((option, index) => (

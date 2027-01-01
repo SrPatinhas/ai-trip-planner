@@ -65,6 +65,16 @@ describe("the places to choose from", () => {
     expect(card("Praia").getByText("Looking for what to see…")).toBeTruthy();
   });
 
+  it("tell a screen reader once when they are ready", () => {
+    const { rerender } = render(chat(trip(question({ loading: true }))));
+    const region = screen.getByRole("region", { name: "Places to choose from" });
+    const status = within(region).getByRole("status");
+    expect(status.textContent).toBe("Looking for what to see…");
+    rerender(chat(trip(question())));
+    expect(within(region).getByRole("status")).toBe(status);
+    expect(status.textContent).toBe("The cards are ready.");
+  });
+
   it("show how far they are from a town without an airport", () => {
     render(chat(trip(question({ problem: "near", at: { lat: 15, lng: -23 }, options: [option("Praia", "RAI", 14.9, { km: 22 })] }))));
     expect(card("Praia").getByText(/22 km from Cape Verde/)).toBeTruthy();

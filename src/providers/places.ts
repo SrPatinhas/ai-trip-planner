@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { type CityMatch, cityOf, simple } from "../domain/cities";
+import { type CityMatch, cityOf, countryCode, simple } from "../domain/cities";
 import { around, type Point } from "../domain/geo";
 import type { Photo, Place } from "../domain/place";
 import { firstSentences, type GuidePage, isArea, pageFor, type PlaceChoices, type PlaceOption, placeOptions, type Sight, sightScore, withoutNote } from "../domain/place-choice";
@@ -87,6 +87,9 @@ const images = z.object({
   }),
 });
 
+/** The code of the country in "Sintra, Portugal", or null. */
+const namedCountry = (name: string): string | null => (name.includes(",") ? countryCode(name.slice(name.lastIndexOf(",") + 1)) : null);
+
 /** The country from the flight provider, and a photo from Wikipedia's article about the place. */
 export class LivePlaces implements PlaceProvider {
   constructor(
@@ -100,7 +103,11 @@ export class LivePlaces implements PlaceProvider {
     if (unclear.problem !== "unknown") return { ...unclear, at: null };
     // Without an answer, a place with a similar name would be a wild guess. So this fails, and the next message tries again.
     const spot = await this.locate(name, signal);
-    const near = spot ? placeOptions(await this.airports!.near(spot.at, signal), spot.at) : [];
+    const nearby = spot ? await this.airports!.near(spot.at, signal) : [];
+    const country = namedCountry(name);
+    // "Springfield, Japan" is not the one in Ohio.
+    const isThere = !country || nearby.some((airport) => airport.country === country);
+    const near = spot && isThere ? placeOptions(nearby, spot.at) : [];
     if (spot && near.length > 0) {
       // The middle of a region is no place to measure from.
       return spot.isArea ? { problem: "area", at: null, options: near.map((option) => ({ ...option, km: null })) } : { problem: "near", at: spot.at, options: near };
@@ -111,7 +118,8 @@ export class LivePlaces implements PlaceProvider {
 
   /** Where a place without an airport is. */
   private async locate(name: string, signal?: AbortSignal): Promise<{ at: Point; isArea: boolean } | null> {
-    const wanted = simple(name).split(" ");
+    // A country in the name is checked with the airports there, because the page may only say "Portuguese".
+    const wanted = simple(namedCountry(name) ? cityOf(name) : name).split(" ");
     const pointOf = ({ query }: z.infer<typeof located>) => {
       const page = query?.pages[0];
       const [at] = page?.coordinates ?? [];
@@ -410,7 +418,7 @@ const DEMO_CHOICES: Record<string, PlaceChoices> = {
 };
 
 /** A few well-known cities, so that the demo asks no other service. */
-class DemoPlaces implements PlaceProvider {
+export class DemoPlaces implements PlaceProvider {
   async find(name: string): Promise<Place> {
     return { name, country: await this.countryOf(name), photo: null };
   }
