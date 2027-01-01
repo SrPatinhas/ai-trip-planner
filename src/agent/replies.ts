@@ -82,8 +82,8 @@ export function describeStay(stay: StayOffer): string {
 export const SEARCH_AGAIN = "Search for flights again to get a current one.";
 export const EXPIRED_FLIGHT_PRICE = `The flight's price has expired. ${SEARCH_AGAIN}`;
 
-export function describeSummary({ totals, left, expired }: TripSummary): string {
-  const total = totals.map(formatMoney).join(" plus ");
+export function describeSummary({ totals, left, expired, extras }: TripSummary): string {
+  const total = `${extras.length > 0 ? "about " : ""}${totals.map(formatMoney).join(" plus ")}`;
   if (expired) return `Your trip came to ${total}, but the flight's price has expired. ${SEARCH_AGAIN}`;
   if (left === null) return `Your trip comes to ${total}.`;
   if (left < 0) return `Your trip comes to ${total}, which is ${formatEuros(-left)} over your budget.`;

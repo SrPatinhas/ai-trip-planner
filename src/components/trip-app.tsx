@@ -17,6 +17,7 @@ import { type DateActions, DateOptions } from "./date-options";
 import { DeleteTrip } from "./delete-trip";
 import { DeletedTrip } from "./deleted-trip";
 import { DetailsForm } from "./details-form";
+import { Experiences } from "./experiences";
 import { FlightOptions } from "./flight-options";
 import { AppShell } from "./layout/app-shell";
 import type { SidebarContent } from "./layout/sidebar";
@@ -385,6 +386,14 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
                 ))}
                 <EmptyTab>Places to stay appear here after you choose a flight.</EmptyTab>
               </>
+            }
+            experiences={
+              <Experiences
+                trip={trip}
+                onFind={(stay, day) => attempt(() => agent.stub.findExperiences(stay, day))}
+                onAdd={(experience, searchId) => attempt(() => agent.stub.addExperience(experience, searchId))}
+                onRemove={(experience) => attempt(() => agent.stub.removeExperience(experience))}
+              />
             }
           />
         }

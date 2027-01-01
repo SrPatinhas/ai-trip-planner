@@ -13,6 +13,7 @@ What each service does, how to set it up and which variables it needs. Checked o
 | [SerpApi](#5-serpapi-live-flight-prices) | Live prices for price watches | `SERPAPI_API_KEY` | PR 7 | Free for 250 searches a month |
 | [Web Push](#6-browser-notifications) | Price drop notifications | `PUSH_NOTIFICATIONS`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | PR 7 | Free, no account |
 | [Wikipedia](#7-wikipedia-destination-photos) | Destination photos | None | R3 | Free, no account |
+| [Viator](#8-viator-experiences) | Things to do | `VIATOR_API_KEY`, `EXPERIENCES` | R6 | Free affiliate account |
 
 ## Without any account
 
@@ -213,6 +214,42 @@ Finds a photo of the destination. It needs no account and no variable.
 - Wikimedia refuses requests that come too quickly. The trip then goes on without a photo.
 - Demo mode knows the flags of a few cities, shows no photos and asks no service.
 
+## 8. Viator (experiences)
+
+Finds things to do once the flight and every stay are booked. The app only searches and links. It never books or pays anything there.
+
+1. Create an affiliate account at [partnerresources.viator.com](https://partnerresources.viator.com/travel-commerce/affiliate/).
+2. In the account, open **Tools**, then **Affiliate API**, then **Start your development**. Verify your email address to get the key.
+3. Copy it to `.env`:
+
+   ```bash
+   VIATOR_API_KEY="..."
+   ```
+
+4. To deploy with it, add the key as a secret on Cloudflare and set `EXPERIENCES` to `true` for the build, in `.env` or in the shell. It is a build setting, not a secret. The build declares the Viator secret if `EXPERIENCES` is `true` or if `.env` contains a nonempty `VIATOR_API_KEY`. To deploy without declaring the secret, leave `EXPERIENCES` unset or set it to `false` and remove `VIATOR_API_KEY` from `.env`. The Experiences tab then says that search is not set up.
+
+**Check it**
+
+```bash
+curl -s "https://api.viator.com/partner/destinations" \
+  -H "exp-api-key: $VIATOR_API_KEY" \
+  -H "Accept: application/json;version=2.0" -H "Accept-Language: en-US" | head -c 600
+```
+
+A working key returns a list of places.
+
+**Good to know**
+
+- **Booking on Viator is real and costs money**, unlike the test bookings in this app. The page says so next to the links.
+- The links carry the affiliate account that the key belongs to, so its owner may earn a commission. The page says that too. Viator asks not to change the links, so the app uses them exactly as they came, and drops any that don't lead to `viator.com`.
+- Basic access is enough. It can't book, so the key needs no test version.
+- Viator gets the place and the days, and nothing about the travellers or their number.
+- The price is the lowest one that Viator lists, taken as the price for one adult. The total multiplies it by the number of travellers and says "Estimated". A price for a whole group would make that too high.
+- Photos load from the servers that Viator names, so those see the visitor's IP address, but not the page's address.
+- Viator asks to cache its lists of places and labels and to refresh them weekly, so they are cached for a week. Search results are kept only in the trip.
+- Each browser can search 20 times a day, and everyone together 200 times (`src/domain/limits.ts`).
+- **To confirm with a real key:** the fields of `/destinations` and `/products/tags`, the duration of a product, whether some prices are for a group, the request limits, and that a week of caching works for the list of places. The code is in `src/providers/viator.ts`.
+
 ## Setup checklist
 
 - [ ] Cloudflare account created
@@ -220,5 +257,6 @@ Finds a photo of the destination. It needs no account and no variable.
 - [ ] `DUFFEL_ACCESS_TOKEN` set and checked
 - [ ] `LITEAPI_KEY` set and checked
 - [ ] `SERPAPI_API_KEY` set and checked
+- [ ] Optional: `VIATOR_API_KEY` set and checked, and `EXPERIENCES` set to `true` to deploy with it
 - [ ] Optional: `PUSH_NOTIFICATIONS` set to `true`, with the three `VAPID_` variables
 - [ ] The same variables added as secrets on Cloudflare

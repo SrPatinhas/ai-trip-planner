@@ -25,7 +25,7 @@ const ALIASES: Record<string, string[]> = {
 const LETTERS: Record<string, string> = { ł: "l", ø: "o", ı: "i", ß: "ss", đ: "d", æ: "ae" };
 
 /** Only lower-case letters and digits with single spaces, so that "Málaga" and "malaga" are the same. */
-const simple = (text: string): string =>
+export const simple = (text: string): string =>
   text
     .toLowerCase()
     .normalize("NFD")
@@ -35,6 +35,9 @@ const simple = (text: string): string =>
     .trim();
 
 const countryNames = (country: string): string[] => [countryName(country), ...(ALIASES[country] ?? [])].map(simple);
+
+/** Whether this is a name of the country. */
+export const isCountry = (name: string, country: string): boolean => countryNames(country).includes(simple(name));
 
 /** Whether an address or a place ends with this country: "Florence, Italy", or "London, UK". */
 export const endsWithCountry = (text: string, country: string): boolean =>

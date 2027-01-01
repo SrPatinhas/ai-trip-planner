@@ -113,7 +113,7 @@ A new interface in the Coastal Blue style, with several conversations, date alte
 | R4a. Comparison | Bags, conditions, photos, sorting, filters | Every shown term comes from the provider | None new |
 | R4b. Several destinations | A stay for each destination | Each stay is approved and booked once | None new |
 | R5. Booking screens | Review, status of each item, lock | Nothing is booked without its own approval | None new |
-| R6. Experiences | Viator search, with links to book there | Adding or removing one updates the total | Viator |
+| R6. Experiences | Viator search once everything is booked, with links to book there | Adding or removing one updates the total | Viator |
 | R7. Timeline and prices | Activity, price changes, context | "The second option" means the same in chat, voice and on the page | None new |
 | R8. Booked trip | Itinerary, summary, calendar, final check | The checklist in the brief is done | None new |
 

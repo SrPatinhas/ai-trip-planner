@@ -6,7 +6,7 @@ import { formatDateRange, plural } from "../domain/format";
 import { FIRST_STAY, MAX_STOP_NIGHTS, MAX_STOPS, stayKey, type Stop, type StopRequest, tooManyNights } from "../domain/stops";
 import { sharedCountry } from "../domain/stays";
 import { ANYWHERE, nights } from "../domain/trip";
-import { isHeld } from "../domain/booking";
+import { heldItems, itemKey, type ItemStatus } from "../domain/booking";
 import { ActionButton } from "./action-button";
 import { LockNote } from "./booking-lock";
 import { Flag } from "./flag";
@@ -80,6 +80,13 @@ function Nights({ trip, stay }: { trip: TripState; stay: string }) {
   return dates ? `${formatDateRange(dates.checkIn, dates.checkOut)}, ${plural(nights(dates), "night")}` : "No dates yet";
 }
 
+/** Why a stay can't change. Only the provider's confirmation makes it booked. */
+const HELD: Partial<Record<ItemStatus, string>> & { booked: string } = {
+  booking: "This stay is being booked, so its place, area and nights stay as they are for now.",
+  unknown: "This stay may be booked, so its place, area and nights stay as they are. Settle it under Booking first.",
+  booked: "This stay is booked, so its place, area and nights stay as they are. You can cancel it under Booking.",
+};
+
 interface StopItemProps {
   number: number;
   stop: Stop;
@@ -91,7 +98,7 @@ interface StopItemProps {
 
 function StopItem({ number, stop, trip, next, onStop }: StopItemProps) {
   const self = useRef<HTMLLIElement>(null);
-  const held = isHeld(trip.booking, stayKey(stop));
+  const held = heldItems(trip.booking).find((item) => itemKey(item) === stayKey(stop));
   /** What the user typed and has not saved. */
   const [edit, setEdit] = useState<{ nights: string; area: string } | null>(null);
   const { destination, area } = stop;
@@ -131,7 +138,7 @@ function StopItem({ number, stop, trip, next, onStop }: StopItemProps) {
           </Field>
         </div>
       )}
-      {held && <LockNote>This stay is booked, so its place, area and nights stay as they are. You can cancel it under Booking.</LockNote>}
+      {held && <LockNote>{HELD[held.status] ?? HELD.booked}</LockNote>}
       {!held && (<div className="flex flex-wrap gap-2">
         {edit ? (
           <ActionButton blocked={trip.busy || !typed.nights || (Number(typed.nights) === stop.nights && (typed.area.trim() || ANYWHERE) === area)} next={self} label={`Save ${destination}`} onAction={save}>

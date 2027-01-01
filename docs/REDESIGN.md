@@ -52,6 +52,7 @@ Stack: TanStack Start, React 19, Vite 8, Cloudflare Agents (one Durable Object p
 - **A trip has one first destination and up to three stops.** Flights go to the first destination and back from there. A stop has a number of nights, and the first destination keeps the rest, so that moving the dates or choosing a later flight changes only that stay. Flights home from another city and travel between the places are not part of it.
 - **The review and the booking share one list.** `itemsToBook` in `src/agent/booking-items.ts` makes the items that the page shows and that the workflow asks approval for. A chosen item says "Selected". Only the provider's confirmation makes it "Booked".
 - **A lock explains itself.** What is booked can still be compared. Trying to change it opens a dialog with the terms and what happens to the rest of the trip, and only a clear yes cancels it.
+- **Experiences wait for the bookings.** The search opens once the provider has confirmed the flight and every stay, and it uses their places and days. What the user adds stays in the plan when the trip changes, but it only counts while the trip still goes there on those days.
 - **New state fields have defaults** filled in by `onStart`, as today.
 
 ## Phases
@@ -101,7 +102,7 @@ Each row is one pull request. Each appends its prompts to `PROMPTS.md` and ends 
 | Risk | Response |
 |---|---|
 | Exact shadcn setup in an existing project | Check `shadcn init --help` first, and confirm no Radix package is installed |
-| Viator's docs refused automated reading, so Basic Access limits and duration data are unconfirmed | Check with a real key before building Phase 6 |
+| Viator's API docs refused automated reading. The request, prices and link rules come from its partner guide, but the duration, destination and label fields are unconfirmed | Phase 6 was built without a key. Check it with a real one before it is turned on. A missing duration or label is shown as unknown, never filled in |
 | LiteAPI's photo field name is unconfirmed | Check one sandbox response in 4a |
 | The current model may misread the new requests | Add eval trips, run `npm run eval`, and ask when unclear |
 | 4b touches the double-booking protection | Own pull request, with existing booking tests unchanged except for keys |

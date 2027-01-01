@@ -23,6 +23,7 @@ import {
   unconfirmed,
   unresolved,
 } from "../domain/booking";
+import { estimate, MAX_EXPERIENCES } from "../domain/experiences";
 import { bestFlights } from "../domain/flights";
 import { choiceAirportCode, chosenCity, isChoiceCountry, isCountryReply, withoutChoiceAirportCode } from "../domain/cities";
 import { countryName, formatDate, formatDateRange, formatEuros, formatMoney, forSpeech, plural } from "../domain/format";
@@ -67,6 +68,7 @@ import {
 } from "../domain/watch";
 import { bookingProvider } from "../providers/booking";
 import { messageFor, ProviderError, UnclearPlaceError } from "../providers/errors";
+import { experienceProvider } from "../providers/experiences";
 import { flightProvider } from "../providers/flights";
 import { placeProvider } from "../providers/places";
 import { priceProvider } from "../providers/prices";
@@ -131,6 +133,7 @@ import {
   withoutOutdated,
 } from "./state";
 import { itemsToBook } from "./booking-items";
+import { foundExperiences, isTripBooked, plannedExperiences, visitsOf } from "./experiences";
 
 const PRIVATE =
   "I removed personal details from your message. You don't need to share them in the chat.";
@@ -317,6 +320,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
         transport: resume(saved.transport),
         stays: resume(saved.stays),
         moreStays: resumeAll(saved.moreStays),
+        experiences: saved.experiences.status === "searching" ? this.initialState.experiences : saved.experiences,
       })),
     );
     const { booking, watch } = this.state;
@@ -670,6 +674,62 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       if (locked) return this.refuse(locked);
       this.update({ alternatives: this.state.alternatives.filter((option) => option.id !== id) });
       this.say("assistant", `I removed option ${letter}.`);
+    });
+  }
+
+  /**
+   * Looks for things to do at one place of the trip, on one day or on any. Only
+   * once the flight and every stay are booked, because until then both can move.
+   */
+  @callable()
+  async findExperiences(stay: string, day: string | null = null): Promise<string | null> {
+    const visit = visitsOf(this.state).find(({ key }) => key === stay);
+    if (!visit || (day !== null && (typeof day !== "string" || day < visit.from || day > visit.to))) throw new Error("Unknown place or day");
+    return this.work(async () => {
+      if (!isTripBooked(this.state)) return this.refuse("I look for things to do once your flight and every stay are booked.");
+      const today = this.tripToday();
+      const { place, country, to } = visit;
+      const asked = { place, country, from: day ?? (visit.from < today ? today : visit.from), to: day ?? to };
+      if (asked.from < today || asked.to < today) return this.refuse("That day has passed.");
+      const store = (found: Partial<TripState["experiences"]>) => this.update({ experiences: { ...noChoice, visit: asked, ...found } });
+      store({ status: "searching" });
+      try {
+        // Checked before it counts, so that a missing key costs nothing.
+        const provider = experienceProvider(this.env);
+        if (!(await this.mayUse("experiences"))) throw new ProviderError(limitMessage("experiences"));
+        const options = await provider.search(asked, this.searches.signal);
+        if (options.length === 0) throw new ProviderError(`I found nothing to do in ${place} ${day ? "on that day" : "on those days"}.`);
+        store({ status: "ready", options, searchId: crypto.randomUUID() });
+      } catch (error) {
+        if (this.state.cleared) throw error;
+        if (!(error instanceof ProviderError)) console.error("Search failed: experiences", error);
+        store({ status: "failed", problem: messageFor(error, "The experience search didn't answer.") });
+      }
+    });
+  }
+
+  /** Puts an experience in the plan and in the total. It is never booked here. */
+  @callable()
+  async addExperience(id: string, searchId: string | null): Promise<string | null> {
+    return this.work(async () => {
+      const { added } = this.state;
+      const found = foundExperiences(this.state);
+      const experience = found?.searchId === searchId ? found.options.find((option) => option.id === id) : undefined;
+      if (!found || !experience) return this.refuse("The list has changed since you chose, so I didn't add anything.");
+      if (added.some((one) => one.id === id)) return this.refuse("That is already in your trip.");
+      if (added.length >= MAX_EXPERIENCES) return this.refuse(`A trip can have ${MAX_EXPERIENCES} experiences. Remove one first.`);
+      this.update({ added: [...added, { ...experience, visit: found.visit }] });
+      this.say("assistant", `I added ${experience.title}, from ${formatMoney(experience.price)} for one adult. It isn't booked: you do that on Viator. ${this.totalSaid()}`);
+    });
+  }
+
+  @callable()
+  async removeExperience(id: string): Promise<string | null> {
+    return this.work(async () => {
+      const experience = this.state.added.find((one) => one.id === id);
+      if (!experience) return this.refuse("That isn't in your trip any more.");
+      this.update({ added: this.state.added.filter((one) => one !== experience) });
+      this.say("assistant", `I removed ${experience.title}. If you booked it on Viator, cancel it there. ${this.totalSaid()}`);
     });
   }
 
@@ -1457,11 +1517,26 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       );
     }
     const { booking } = this.state;
-    const settled = booking?.running || isHeld(booking, "flight");
-    const costs = summarise({ flight, stays: chosenStays(this.state), budget: details.budget, settled });
+    const costs = this.costs();
     const summary = describeSummary(costs);
     const open = !costs.expired && !booking?.running && !unconfirmed(booking) && !isAllHeld(this.state);
     return reply(open ? `${summary} To book it, tap Book this trip on the screen.` : summary);
+  }
+
+  private costs() {
+    const { flights, booking, details } = this.state;
+    return summarise({
+      flight: selected(flights),
+      stays: chosenStays(this.state),
+      extras: plannedExperiences(this.state).map((one) => ({ key: one.id, title: one.title, price: estimate(one, details.travellers ?? 1) })),
+      budget: details.budget,
+      settled: booking?.running || isHeld(booking, "flight"),
+    });
+  }
+
+  private totalSaid(): string {
+    const costs = this.costs();
+    return costs.totals.length > 0 ? describeSummary(costs) : "";
   }
 
   /** Finds the country and a photo of the destination. The trip never waits for them, or fails without them. */
