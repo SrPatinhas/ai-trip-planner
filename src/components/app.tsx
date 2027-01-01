@@ -74,7 +74,7 @@ export function App() {
     const next = await openBrowser();
     if (!started || !next.saved) throw new Error("Could not start a conversation");
     // At once, or the page would still show the old trip while it is being deleted.
-    flushSync(() => setBrowser({ ...next, openId: started }));
+    flushSync(() => setBrowser({ ...next, openId: started.id }));
   }
 
   /** Closes the popup of a trip that stays, also after a deletion that failed. */
