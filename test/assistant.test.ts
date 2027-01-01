@@ -136,11 +136,16 @@ describe("safeAnswer", () => {
     expect(safeAnswer(answer)).toMatch(/can't share links/),
   );
 
+  it.each(["例子。中国", "例子｡中国", "例え。みんな", "예시。한국"])("rejects a CJK domain with an ideographic separator: %s", (answer) =>
+    expect(safeAnswer(answer)).toMatch(/can't share links/),
+  );
+
   it("keeps other answers", () => {
     expect(safeAnswer("Leave early, e.g. in the a.m. hours. St. Peter's is busy.")).toBe("Leave early, e.g. in the a.m. hours. St. Peter's is busy.");
     expect(safeAnswer("Rome is warm in May.")).toBe("Rome is warm in May.");
     expect(safeAnswer("京都は静かです。春がおすすめです。")).toBe("京都は静かです。春がおすすめです。");
     expect(safeAnswer("京都很安静。推荐春天来。")).toBe("京都很安静。推荐春天来。");
+    expect(safeAnswer("天气很好。中国的春天很美。")).toBe("天气很好。中国的春天很美。");
     expect(safeAnswer("  ")).toBeNull();
   });
 });
