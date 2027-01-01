@@ -62,6 +62,14 @@ describe("the options", () => {
   it("keep two cities of one name when only their regions differ", () => {
     const found = placeOptions([airport("Springfield, Illinois", "US", "SPI", 39.8, -89.7), airport("Springfield, Missouri", "US", "SGF", 37.2, -93.4)]);
     expect(found.map(({ name }) => name)).toEqual(["Springfield (SPI), United States", "Springfield (SGF), United States"]);
+    const city = { ...airport("Springfield, Illinois", "US", "SPI", 39.8, -89.7), isCity: true };
+    const mixed = placeOptions([city, airport("Springfield, Missouri", "US", "SGF", 37.2, -93.4)]);
+    expect(mixed).toMatchObject([{ code: "SPI", at: { lat: 39.8 } }, { code: "SGF", name: "Springfield (SGF), United States", at: { lat: 37.2 } }]);
+  });
+
+  it("are not lost behind eight others", () => {
+    const others = Array.from({ length: 9 }, (_, index) => airport(`Other ${index}`, "US", `X${index}X`, 1, 1));
+    expect(placeOptions([...others, CAPE_VERDE[0]!], null, ["Praia, Cape Verde"])).toMatchObject([{ city: "Praia" }]);
   });
 
   it("tell two airports of an island apart, and have no region in their name", () => {
@@ -71,11 +79,19 @@ describe("the options", () => {
   });
 
   it.each([
-    ["Sal", "Espargos"], ["to Sal, please", "Espargos"], ["I'd like to go to the island of Sal", "Espargos"], ["SID", "Espargos"], ["Praia, Cape Verde", "Praia"],
+    ["Sal", "Espargos"], ["to Sal, please", "Espargos"], ["I'd like to go to the island of Sal", "Espargos"], ["SID", "Espargos"], ["Praia, Cape Verde", "Praia"], ["Sal, Cape Verde", "Espargos"], ["from Praia", null], ["I leave from Praia", null],
     ["the second one", "Espargos"], ["2", "Espargos"], ["number three", "São Filipe"], ["3rd", "São Filipe"], ["sao filipe", "São Filipe"],
     ["Is Sal nice?", null], ["Sal for 3 people", null], ["Lisbon", null], ["the ninth one", null], ["8", null], ["Cape Verde", null],
   ])("understand %j as %s", (answer, city) => {
-    expect(chosenPlace(answer, options)?.option.city ?? null).toBe(city);
+    expect(chosenPlace(answer, options, "destination")?.option.city ?? null).toBe(city);
+  });
+
+  it("are for the end of the trip that the question is about", () => {
+    const origin = (answer: string) => chosenPlace(answer, options, "origin")?.option.city ?? null;
+    expect(origin("I'd like to leave from Praia")).toBe("Praia");
+    expect(origin("Praia")).toBe("Praia");
+    expect(origin("to Praia")).toBeNull();
+    expect(origin("I want to go to Praia")).toBeNull();
   });
 
   it("are asked about in words that work in a call", () => {
@@ -360,6 +376,33 @@ describe("a trip to a place that is not clear", () => {
     expect((await state()).stayTown!.name).toBe("Sal, Cape Verde");
   });
 
+  it("looks for stays again when the name comes after the list", async () => {
+    const { agent, say, inside, state } = await start();
+    await agent.updateDetails({ origin: "Lisbon", ...LATER, travellers: 2, budget: 900, needsTransport: false, stayType: "hotel", stayArea: "anywhere", nightlyBudget: 300 });
+    const question = (await say("I want to go to Cape Verde")).placeQuestion!;
+    const { flights } = await say("Sal");
+    const nameIt = async () => {
+      await inside((instance) => {
+        Object.assign(instance, { searchedTown: "Espargos, Cape Verde" });
+        instance.setState({ ...instance.state, stayTown: { destination: "Espargos, Cape Verde", name: "Espargos, Cape Verde" } });
+        (instance as unknown as { nameStayTown: (...given: unknown[]) => void }).nameStayTown(question, question.options);
+      });
+      await vi.waitFor(async () => expect((await state()).busy).toBe(false));
+    };
+    await agent.selectFlight(flights.options[0]!.id, flights.searchId);
+    const before = (await state()).stays;
+    await nameIt();
+    await vi.waitFor(async () => expect((await state()).stays).toMatchObject({ status: "ready" }));
+    const after = await state();
+    expect(after.stays.searchId).not.toBe(before.searchId);
+    expect(last(after)).toMatch(/^Travellers know this place as Sal/);
+
+    // One that was chosen stays.
+    await agent.selectStay(after.stays.options[0]!.id, after.stays.searchId);
+    await nameIt();
+    expect((await state()).stays).toMatchObject({ searchId: after.stays.searchId, selectedId: after.stays.options[0]!.id });
+  });
+
   it("asks again after the trip went elsewhere and came back", async () => {
     const { agent, state, say } = await start();
     await say("I want to go to Cape Verde");
@@ -396,18 +439,19 @@ describe("a trip to a place that is not clear", () => {
     });
     const { agent, say, inside } = await start();
     await agent.updateDetails({ origin: "Lisbon", ...LATER, travellers: 2, budget: 900, needsTransport: false, stayType: "hotel", stayArea: "anywhere", nightlyBudget: 300 });
-    await say("I want to go to Cape Verde");
+    const question = (await say("I want to go to Cape Verde")).placeQuestion!;
     const { flights } = await say("Sal");
     await inside((instance) => {
-      const { stayTown: named } = instance.state;
-      instance.setState({ ...instance.state, stayTown: { ...named!, name: "Espargos, Cape Verde" } });
+      instance.setState({ ...instance.state, stayTown: { destination: "Espargos, Cape Verde", name: "Espargos, Cape Verde" } });
       const names = new Promise<void>((resolve) => setTimeout(() => {
-        instance.setState({ ...instance.state, stayTown: named });
+        (instance as unknown as { nameStayTown: (...given: unknown[]) => void }).nameStayTown(question, question.options);
         resolve();
       }, 50));
       Object.assign(instance, { names });
     });
     await agent.selectFlight(flights.options[0]!.id, flights.searchId);
+    // And it does not look twice, although the name came during the search.
+    await new Promise((resolve) => setTimeout(resolve, 100));
     expect(asked).toEqual(["Sal, Cape Verde"]);
   });
 

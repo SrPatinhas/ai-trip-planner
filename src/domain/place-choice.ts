@@ -63,12 +63,12 @@ export interface PlaceQuestion extends PlaceChoices {
 
 export const MAX_PLACES = 8;
 
-/** One option for each city, in the order of the provider. */
-export function placeOptions(matches: CityMatch[], from: Point | null = null): PlaceOption[] {
+/** One option for each city, in the order of the provider. `only` has the names that count. */
+export function placeOptions(matches: CityMatch[], from: Point | null = null, only: string[] | null = null): PlaceOption[] {
   const options = new Map<string, PlaceOption>();
   for (const match of matches) {
     const name = choiceName(match, matches);
-    if (!name || options.has(name)) continue;
+    if (!name || options.has(name) || (only && !only.includes(name))) continue;
     const same = matches.filter((other) => !other.isCity && choiceName(other, matches) === name);
     const at = match.at ?? same.find((other) => other.at)?.at ?? null;
     options.set(name, {
@@ -145,7 +145,7 @@ export function placeNamed(text: string, options: PlaceOption[]): PlaceOption | 
   return (
     options.find(({ name }) => simple(name) === said) ??
     isNamed(({ name, city, known, code, airport }) =>
-      [city, known, code, airport, known && `${city} ${known}`, withoutChoiceAirportCode(name), choiceAirportCode(name)].some((one) => one && simple(one) === said),
+      [city, known, code, airport, known && `${city} ${known}`, known && `${known}, ${countryIn(name)}`, withoutChoiceAirportCode(name), choiceAirportCode(name)].some((one) => one && simple(one) === said),
     )
   );
 }
@@ -154,9 +154,12 @@ const ORDINALS = ["first", "second", "third", "fourth", "fifth", "sixth", "seven
 const NUMBERS = ["one", "two", "three", "four", "five", "six", "seven", "eight"];
 const NUMBERED = new RegExp(`^(?:the )?(?:(?:(?:number|option) )?(\\d|${NUMBERS.join("|")})|(\\d)(?:st|nd|rd|th)(?: one)?|(${ORDINALS.join("|")})(?: one)?)$`);
 
+/** What says that the answer is about the other end of the trip: "from Porto" is no destination. */
+const OTHER_END = { destination: /\b(?:from|leave|leaving|depart|departing|start|starting)\b/, origin: /^to\b|\b(?:go|going|fly|flying|travel|travelling|heading) to\b/ };
+
 /** The option that a short answer chooses, by its name or its number. Anything more needs the LLM. */
-export function chosenPlace(answer: string, options: PlaceOption[]): { option: PlaceOption; isNumber: boolean } | null {
-  if (answer.includes("?")) return null;
+export function chosenPlace(answer: string, options: PlaceOption[], field: PlaceQuestion["field"]): { option: PlaceOption; isNumber: boolean } | null {
+  if (answer.includes("?") || OTHER_END[field].test(simple(answer))) return null;
   const named = (text: string) => {
     const option = placeNamed(text, options);
     return option && { option, isNumber: false };
