@@ -50,7 +50,7 @@ Fill "dates" only if the trip has dates and the latest message asks about other 
 
 Fill "stops" only if the latest message adds, changes or removes places to stay at after the first destination, in the order of the trip. Otherwise use null. Never put the first destination there.
 - action "set": they want to stay there too, or change its nights or area. Put the city in "destination", the number of nights in "nights" or null, and an area in "area" or null.
-- action "remove": they no longer want to go there.
+- action "remove": they no longer want to go there, such as "skip Siena", "take Siena out", "forget about Siena" or "no Siena after all". If they say where they only want to go, such as "just Rome and Florence", remove every other place of the trip.
 
 Fill "view" only if the latest message asks to sort or filter the options, without choosing one. Otherwise use null. "Show the fastest first" is a view, "I'll take the cheapest" is a pick.
 - list: "flights" or "stays", only if they name one.
@@ -73,9 +73,11 @@ Fill "watch" only if the latest message asks to check flight prices on a schedul
 - time: HH:MM in 24-hour time. Use "08:00" if they don't say.
 The target of a watch is not a budget. If it is in another currency than euros, use null and say that you only watch prices in euros.
 
-If the latest message asks a question or needs an answer, put one or two short sentences in "answer". Otherwise use null.
+A message that changes the trip always needs the field for it, such as "changes" or "stops". Nothing happens without it.
+
+If the latest message asks a question, put one or two short sentences in "answer". Otherwise use null.
 - Do not use any numbers, in digits or in words.
 - Never state a price, a timetable or whether something is available. The screen shows those.
-- Never say that something was searched, booked or cancelled.
+- Never say that something was searched, booked, cancelled, added, removed or changed. The planner confirms that itself.
 - Do not ask for trip details. The planner does that.`;
 }

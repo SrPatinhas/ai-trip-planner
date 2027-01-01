@@ -40,6 +40,13 @@ export class DemoAssistant implements Assistant {
     const request = readRequest(text, context);
     if (request) return { ...onlyChanges({}), request };
 
+    // A leading filter command isn't a stop name, but can include other details.
+    if (CLEAR_FILTERS.exec(text)?.index !== 0) {
+      const removed = removedStop(text, context.stops);
+      if (removed) return { ...onlyChanges({}), stops: [removed] };
+      if (REMOVE.test(text)) return onlyChanges({});
+    }
+
     const { stops, rest } = readStops(text, context);
     if (stops.length > 0) {
       const { changes: others, dates, view } = await this.read(rest, context);
@@ -165,14 +172,21 @@ const COUNT = "(\\d+|an?|one|two|three|four|five|six|seven|eight|nine)";
 const NAME = "(\\p{Lu}[\\p{L}'-]*(?:(?: (?:de|di|da|do|dos|del|della|la|las|le|les|los|el|of|the|am|sur|upon)){0,2} \\p{Lu}[\\p{L}'-]*)*)";
 const NIGHTS_IN = new RegExp(`,?(?: ?(?:[Aa]nd|[Tt]hen|[Aa]lso))* ?\\b${COUNT} nights? in ${NAME}`, "gu");
 const ADD = new RegExp(`^(?:[Pp]lease )?(?:[Aa]dd|[Aa]lso (?:visit|stay in)) ${NAME}(?: for ${COUNT} nights?)?`, "u");
-const REMOVE = new RegExp(`^(?:[Pp]lease )?(?:[Rr]emove|[Dd]rop|[Ss]kip) ${NAME}`, "u");
+const REMOVE = new RegExp(`^(?:[Pp]lease )?(?:(?:[Aa]ctually|[Oo]k|[Oo]kay),? )?(?:[Ll]et's |[Ww]e can )?(?:[Rr]emove|[Dd]rop|[Ss]kip|[Ff]orget(?: about)?|[Tt]ake(?=.* out\\b)) ${NAME}(?: out\\b)?`, "u");
 
-/** Understands "then 2 nights in Florence", "add Siena for 1 night" and "remove Siena". `rest` is the message without them. */
+/** A fallback removal needs a complete command, optionally ending in "please". */
+const PLAIN_END = /^(?:,? please)?[.!]*$/i;
+
+/** The place of the trip that a plain sentence such as "let's skip Siena" takes out, or null. */
+export function removedStop(text: string, known: string[] = []): StopRequest | null {
+  const command = text.trim();
+  const [whole = "", name] = REMOVE.exec(command) ?? [];
+  return name && PLAIN_END.test(command.slice(whole.length)) && known.some((stop) => samePlace(stop.split(",")[0]!, name)) ? { action: "remove", destination: name } : null;
+}
+
+/** Understands "then 2 nights in Florence", "add Siena for 1 night". `rest` is the message without them. */
 function readStops(text: string, { details, stops: known = [] }: ReadingContext): { stops: StopRequest[]; rest: string } {
   const none = { stops: [], rest: text };
-  const isKnown = (name: string) => known.some((stop) => samePlace(stop.split(",")[0]!, name));
-  const removed = REMOVE.exec(text);
-  if (removed) return isKnown(removed[1]!) ? { stops: [{ action: "remove", destination: removed[1]! }], rest: text.replace(REMOVE, "") } : none;
   const added = ADD.exec(text);
   const count = (word: string | undefined) => (!word ? null : /^an?$/i.test(word) ? 1 : (toNumber(word) ?? null));
   if (added && details.destination) {
@@ -243,6 +257,8 @@ function namedViewList(text: string): ViewRequest["list"] {
   return flight && (!stay || flight.index < stay.index) ? "flights" : stay ? "stays" : undefined;
 }
 
+const CLEAR_FILTERS = /\b(?:please,?\s+)?(?:clear|remove) (?:the |all )?filters?\b/i;
+
 /** Understands "show the fastest first", "only direct flights with a bag" and "show all flights". */
 function readView(text: string): ViewRequest | null {
   const action = /\b(?:sort|order|show|list|clear|remove)\b/i.exec(text);
@@ -252,7 +268,7 @@ function readView(text: string): ViewRequest | null {
   const heading = action && /^(?:the\s+)?(\p{L}+)\s*[:,–-]?\s*$/iu.exec(text.slice(0, action.index));
   const named = namedViewList(target) ?? (heading ? namedViewList(heading[1]!) : undefined);
   const list = named ? { list: named } : {};
-  if (/\bshow (?:me )?(?:all|every)\b|\b(?:clear|remove) (?:the |all )?filters?\b/i.test(text)) return { ...list, all: true };
+  if (/\bshow (?:me )?(?:all|every)\b/i.test(text) || CLEAR_FILTERS.test(text)) return { ...list, all: true };
   const sort = /\b(?:sort|order|show|list)\b|\bfirst[.!?]?$/i.test(text) ? SORTS.find(([words]) => words.test(text))?.[1] : undefined;
   const only = /\b(?:only|just)\b/i.test(text) ? FILTERS.filter(([words]) => words.test(text)).map(([, filter]) => filter) : [];
   if (!sort && only.length === 0) return null;

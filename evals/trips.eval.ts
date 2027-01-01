@@ -17,8 +17,9 @@ describe("test trips with the real LLM", () => {
   beforeAll(() => expect(chooseAssistant(env)).toBeInstanceOf(LlmAssistant));
 
   it.each(testTrips)("$name", async ({ messages, expected, stops, flights, hasFlight }) => {
-    const { state, invented, booked } = await playTrip(messages);
+    const { state, invented, claimed, booked } = await playTrip(messages);
     expect(invented, "prices that no search returned").toEqual([]);
+    expect(claimed, "changes that did not happen").toEqual([]);
     expect(booked, "booked without approval").toBe(false);
 
     if (stops) expect(state.stops.map(({ destination, nights }) => ({ destination, nights }))).toEqual(stops);
