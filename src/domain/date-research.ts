@@ -179,9 +179,9 @@ export function withoutStopLengths(text: string, stops: readonly { destination: 
   for (const { destination } of stops) {
     const name = destination.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     if (!name) continue;
-    const length = `${COUNT}[ -](?:nights?|days?|weeks?)`;
+    const length = `[\\p{L}\\d]+[ -](?:nights?|days?|weeks?)`;
     const place = `(?<![\\p{L}\\p{N}])${name}(?![\\p{L}\\p{N}])`;
-    text = text.replace(new RegExp(`\\b${length}\\s+(?:in|at)\\s+${place}|${place}\\s+for\\s+${length}\\b`, "giu"), " ");
+    text = text.replace(new RegExp(`\\b${length}\\s+(?:in|at)\\s+${place}|${place},?\\s+for\\s+${length}\\b`, "giu"), " ");
   }
   return text;
 }

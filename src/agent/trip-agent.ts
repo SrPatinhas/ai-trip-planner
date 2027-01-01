@@ -502,11 +502,13 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
         delete checked.changes.departOn;
         delete checked.changes.returnOn;
       }
+      const researched = this.researchedDates(checked.changes);
       let picked: string | null = null;
-      let taken = !compare && !dates ? this.researchedDates(checked.changes) : null;
-      // Resolve against the list the user saw, before edits can close it.
-      if (!taken && pick !== null && !dates && !request && !compare && before.research?.status === "ready") {
-        const { options, id: shown } = before.research;
+      let taken = researched && !compare && !dates ? researched : null;
+      const isNumbered = pick !== null && !taken && !dates && !request && !compare && shownList(before) === "research";
+      // Before anything changes, because the number is about the list as it is now.
+      if (isNumbered) {
+        const { options, id: shown } = before.research!;
         const option = options[pick - 1];
         if (pickKind) picked = "I'm comparing dates now, so I didn't select anything. First choose the dates.";
         else if (seen !== undefined && seen !== shown) picked = "The options have changed since you chose, so I didn't select one.";
@@ -528,6 +530,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
         problems.push(...(safe.destination ? [this.changeStop(request).text ?? ""] : invented));
       }
       if (taken) return this.useDates(taken, [removed ? PRIVATE : null, answer, ...problems]);
+      // A question about an option does not choose it.
       if (pick !== null && !dates && !request && !compare && shownList(before) !== "research") {
         if (shownList(before) === "dates") {
           const found = this.pickDates(pick, pickKind, seen, before);

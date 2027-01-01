@@ -224,6 +224,44 @@ describe("a comparison", () => {
     expect((await say("leave on that one for 3 people")).details).toMatchObject({ departOn, returnOn, travellers: 3 });
   });
 
+  it("keeps it too when the choice is a number", async () => {
+    const { say, inside } = await start();
+    await say(QUESTION);
+    const reading: Reading = { changes: { travellers: 3 }, pick: 2, watch: null, answer: null };
+    await inside((instance) => void Object.assign(instance, { assistant: { read: async () => reading } }));
+    // A number from an older list chooses nothing.
+    expect((await say("the second one for 3 people", "older")).details.departOn).toBeNull();
+    await inside((instance) => void Object.assign(instance, { assistant: new DemoAssistant() }));
+    const { research } = await say(QUESTION.replace("2 people", "4 people"));
+    await inside((instance) => void Object.assign(instance, { assistant: { read: async () => reading } }));
+    const { details } = await say("the second one for 3 people", research!.id);
+    expect(details.departOn).toMatch(new RegExp(`^${year}-06-`));
+    expect(details.travellers).toBe(3);
+  });
+
+  it("doesn't take the nights at another place for the whole trip", async () => {
+    const { say } = await start();
+    const asked = await say(`May ${year} or June ${year} from Lisbon to Rome for 2 people and 2 nights in Siena?`);
+    expect(asked.stops).toMatchObject([{ destination: "Siena", nights: 2 }]);
+    expect(last(asked)).toMatch(/How many nights would you like to stay\?$/);
+    const followUp = await say("3 nights in Siena");
+    expect(followUp.stops).toMatchObject([{ destination: "Siena", nights: 3 }]);
+    expect(followUp.research).toMatchObject({ status: "waiting", nights: null });
+    expect((await say("6")).research).toMatchObject({ status: "ready", nights: 6, onlyFirst: true });
+  });
+
+  it("searches again for a date option whose flight search had failed", async () => {
+    const { agent, say, inside } = await start();
+    await agent.updateDetails({ origin: "Lisbon", destination: "Rome", departOn: `${year}-03-02`, returnOn: `${year}-03-06`, travellers: 2, budget: 900, needsTransport: false });
+    await agent.addDates({ action: "add", departOn: `${year}-05-12`, returnOn: `${year}-05-16` });
+    await say(`Should we go on 12 May ${year} or 9 June ${year}?`);
+    await inside((instance) => {
+      const [option] = instance.state.alternatives;
+      instance.setState({ ...instance.state, alternatives: [{ ...option!, flights: { ...option!.flights, status: "failed", options: [], problem: "It didn't answer." } }] });
+    });
+    expect((await say("the first one")).flights.status).toBe("ready");
+  });
+
   it.each([false, true])("validates a numeric pick before applying other edits (stale list: %s)", async (stale) => {
     const { say, inside } = await start();
     const { research } = await say(QUESTION);
