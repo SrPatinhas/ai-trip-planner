@@ -50,6 +50,7 @@ describe("LlmAssistant", () => {
     const missed = await silent().read("Actually, let's skip Siena", { ...context, stops: ["Siena, 1 night"] });
     expect(missed).toMatchObject({ stops: [{ action: "remove", destination: "Siena" }], answer: null });
     expect((await silent().read("skip Pisa", { ...context, stops: ["Siena, 1 night"] })).stops).toBeNull();
+    expect((await silent().read("Skip Siena, provided the hotel is refundable", { ...context, stops: ["Siena, 1 night"] })).stops).toBeNull();
     expect(JSON.stringify(model.doGenerateCalls[0]!.prompt)).toContain("Siena, 1 night");
   });
 

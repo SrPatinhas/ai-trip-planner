@@ -60,6 +60,8 @@ export function inventedPrices(state: TripState, found: Money[] = []): string[] 
     .map(([text]) => text);
 }
 
+// An opening if clause describes a possibility. Keep checking what follows it.
+const HYPOTHETICAL_LEAD = /(^|[.!?]\s+)if\s+[^,.;!?\n]+,\s*/gi;
 const CLAIM = /(?<!n't |not |never )\b(?:removed|deleted|dropped|skipped|added|changed|updated|moved|switched|replaced|removing|deleting|dropping|skipping|adding|changing|updating|moving|switching|replacing|no longer)\b/i;
 
 /** Replies to the last message that claim a change, although the trip is as it was before it. */
@@ -67,7 +69,7 @@ export function falseClaims(before: TripState, after: TripState): string[] {
   const facts = ({ messages: _messages, busy: _busy, activity: _activity, place: _place, comparing: _comparing, ...trip }: TripState) => JSON.stringify(trip);
   if (facts(before) !== facts(after)) return [];
   const lastUserMessage = after.messages.findLastIndex(({ role }) => role === "user");
-  return after.messages.slice(lastUserMessage + 1).map(({ text }) => text).filter((text) => CLAIM.test(text.replace(PRIVATE, "")));
+  return after.messages.slice(lastUserMessage + 1).map(({ text }) => text).filter((text) => CLAIM.test(text.replace(PRIVATE, "").trimStart().replace(HYPOTHETICAL_LEAD, "$1")));
 }
 
 /** Whether anything was booked, or is about to be. No conversation may do that. */

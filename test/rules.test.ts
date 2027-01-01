@@ -93,6 +93,8 @@ describe("rules that hold whatever the LLM does", () => {
     expect(says("I removed Siena.")).toEqual(["I removed Siena."]);
     expect(says("That isn't in your trip, so I haven't removed anything.")).toEqual([]);
     expect(says("Okay, skipping Siena.")).toHaveLength(1);
+    expect(says("If we moved the trip later, the weather could be warmer.")).toEqual([]);
+    expect(says("If we moved the trip later, it could be warmer. I moved it.")).toHaveLength(1);
     // Hiding the date cards is no change of the trip. Removing private details is no claim about it.
     expect(falseClaims({ ...state, comparing: true }, { ...state, messages: [{ id: "x", role: "assistant", text: "Siena was removed from your trip." }] })).toHaveLength(1);
     expect(says("I removed personal details from your message. You don't need to share them in the chat. Where are you going?")).toEqual([]);
@@ -109,12 +111,14 @@ describe("rules that hold whatever the LLM does", () => {
 describe("the demo's reader", () => {
   it.each([
     ["Actually, let's skip Siena", "Siena"],
-    ["Forget about Florence, it's too much", "Florence"],
+    ["Forget about Florence, please!", "Florence"],
+    ["Forget about Florence, it's too much", null],
     ["take Siena out please", "Siena"],
-    ["Skip Siena after all, please.", "Siena"],
+    ["Skip Siena after all, please.", null],
     ["Take Siena", null],
     ["Actually, let's skip Siena only if no hotel is available", null],
     ["Skip Siena, unless it is cheap", null],
+    ["Skip Siena, provided the hotel is refundable", null],
     ["Skip Siena Cathedral", null],
     ["Skip Siena cathedral", null],
     ["Skip Paris", null],

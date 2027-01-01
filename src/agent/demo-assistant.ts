@@ -40,6 +40,10 @@ export class DemoAssistant implements Assistant {
     const request = readRequest(text, context);
     if (request) return { ...onlyChanges({}), request };
 
+    const removed = removedStop(text, context.stops);
+    if (removed) return { ...onlyChanges({}), stops: [removed] };
+    if (REMOVE.test(text)) return onlyChanges({});
+
     const { stops, rest } = readStops(text, context);
     if (stops.length > 0) {
       const { changes: others, dates, view } = await this.read(rest, context);
@@ -167,21 +171,19 @@ const NIGHTS_IN = new RegExp(`,?(?: ?(?:[Aa]nd|[Tt]hen|[Aa]lso))* ?\\b${COUNT} n
 const ADD = new RegExp(`^(?:[Pp]lease )?(?:[Aa]dd|[Aa]lso (?:visit|stay in)) ${NAME}(?: for ${COUNT} nights?)?`, "u");
 const REMOVE = new RegExp(`^(?:[Pp]lease )?(?:(?:[Aa]ctually|[Oo]k|[Oo]kay),? )?(?:[Ll]et's |[Ww]e can )?(?:[Rr]emove|[Dd]rop|[Ss]kip|[Ff]orget(?: about)?|[Tt]ake(?=.* out\\b)) ${NAME}(?: out\\b)?`, "u");
 
-/** What may follow the name: a courtesy, or a reason. "Only if", or "Siena cathedral", asks for something else. */
-const PLAIN_END = /^(?:,? (?:please|then|after all|altogether|from (?:the|my|our) (?:trip|plan)))*(?:[\s.!]*$|[,.;] (?!.*\b(?:if|unless|only|but|until|except|when)\b))/i;
+/** A fallback removal needs a complete command, optionally ending in "please". */
+const PLAIN_END = /^(?:,? please)?[.!]*$/i;
 
 /** The place of the trip that a plain sentence such as "let's skip Siena" takes out, or null. */
 export function removedStop(text: string, known: string[] = []): StopRequest | null {
-  const [whole = "", name] = REMOVE.exec(text) ?? [];
-  return name && PLAIN_END.test(text.slice(whole.length)) && known.some((stop) => samePlace(stop.split(",")[0]!, name)) ? { action: "remove", destination: name } : null;
+  const command = text.trim();
+  const [whole = "", name] = REMOVE.exec(command) ?? [];
+  return name && PLAIN_END.test(command.slice(whole.length)) && known.some((stop) => samePlace(stop.split(",")[0]!, name)) ? { action: "remove", destination: name } : null;
 }
 
-/** Understands "then 2 nights in Florence", "add Siena for 1 night", "remove Siena" and "let's skip Siena". `rest` is the message without them. */
+/** Understands "then 2 nights in Florence", "add Siena for 1 night". `rest` is the message without them. */
 function readStops(text: string, { details, stops: known = [] }: ReadingContext): { stops: StopRequest[]; rest: string } {
   const none = { stops: [], rest: text };
-  const removed = removedStop(text, known);
-  if (removed) return { stops: [removed], rest: text.replace(REMOVE, "") };
-  if (REMOVE.test(text)) return none;
   const added = ADD.exec(text);
   const count = (word: string | undefined) => (!word ? null : /^an?$/i.test(word) ? 1 : (toNumber(word) ?? null));
   if (added && details.destination) {
