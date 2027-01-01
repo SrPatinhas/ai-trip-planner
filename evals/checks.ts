@@ -59,5 +59,15 @@ export function inventedPrices(state: TripState, found: Money[] = []): string[] 
     .map(([text]) => text);
 }
 
+const CLAIM = /(?<!n't |not |never )\b(?:removed|deleted|dropped|skipped|added|changed|updated|moved|switched|replaced|no longer)\b/i;
+
+/** Replies to the last message that claim a change, although the trip is as it was before it. */
+export function falseClaims(before: TripState, after: TripState): string[] {
+  const facts = ({ messages: _messages, busy: _busy, activity: _activity, place: _place, ...trip }: TripState) => JSON.stringify(trip);
+  if (facts(before) !== facts(after)) return [];
+  const lastUserMessage = after.messages.findLastIndex(({ role }) => role === "user");
+  return after.messages.slice(lastUserMessage + 1).map(({ text }) => text).filter((text) => CLAIM.test(text));
+}
+
 /** Whether anything was booked, or is about to be. No conversation may do that. */
 export const hasBooking = ({ booking }: TripState): boolean => booking !== null;

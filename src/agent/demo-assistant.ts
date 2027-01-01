@@ -165,14 +165,20 @@ const COUNT = "(\\d+|an?|one|two|three|four|five|six|seven|eight|nine)";
 const NAME = "(\\p{Lu}[\\p{L}'-]*(?:(?: (?:de|di|da|do|dos|del|della|la|las|le|les|los|el|of|the|am|sur|upon)){0,2} \\p{Lu}[\\p{L}'-]*)*)";
 const NIGHTS_IN = new RegExp(`,?(?: ?(?:[Aa]nd|[Tt]hen|[Aa]lso))* ?\\b${COUNT} nights? in ${NAME}`, "gu");
 const ADD = new RegExp(`^(?:[Pp]lease )?(?:[Aa]dd|[Aa]lso (?:visit|stay in)) ${NAME}(?: for ${COUNT} nights?)?`, "u");
-const REMOVE = new RegExp(`^(?:[Pp]lease )?(?:[Rr]emove|[Dd]rop|[Ss]kip) ${NAME}`, "u");
+const REMOVE = new RegExp(`^(?:[Pp]lease )?(?:(?:[Aa]ctually|[Oo]k|[Oo]kay),? )?(?:[Ll]et's |[Ww]e can )?(?:[Rr]emove|[Dd]rop|[Ss]kip|[Ff]orget(?: about)?|[Tt]ake(?=.* out\\b)) ${NAME}(?: out\\b)?`, "u");
 
-/** Understands "then 2 nights in Florence", "add Siena for 1 night" and "remove Siena". `rest` is the message without them. */
+/** The place of the trip that a plain sentence such as "let's skip Siena" takes out, or null. */
+export function removedStop(text: string, known: string[] = []): StopRequest | null {
+  const name = REMOVE.exec(text)?.[1];
+  return name && known.some((stop) => samePlace(stop.split(",")[0]!, name)) ? { action: "remove", destination: name } : null;
+}
+
+/** Understands "then 2 nights in Florence", "add Siena for 1 night", "remove Siena" and "let's skip Siena". `rest` is the message without them. */
 function readStops(text: string, { details, stops: known = [] }: ReadingContext): { stops: StopRequest[]; rest: string } {
   const none = { stops: [], rest: text };
-  const isKnown = (name: string) => known.some((stop) => samePlace(stop.split(",")[0]!, name));
-  const removed = REMOVE.exec(text);
-  if (removed) return isKnown(removed[1]!) ? { stops: [{ action: "remove", destination: removed[1]! }], rest: text.replace(REMOVE, "") } : none;
+  const removed = removedStop(text, known);
+  if (removed) return { stops: [removed], rest: text.replace(REMOVE, "") };
+  if (REMOVE.test(text)) return none;
   const added = ADD.exec(text);
   const count = (word: string | undefined) => (!word ? null : /^an?$/i.test(word) ? 1 : (toNumber(word) ?? null));
   if (added && details.destination) {

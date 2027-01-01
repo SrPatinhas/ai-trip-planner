@@ -45,6 +45,11 @@ describe("LlmAssistant", () => {
     const model = modelReturning(JSON.stringify({ changes: nothing, stops, pick: null, watch: null, answer: null }));
     const reading = await new LlmAssistant(model).read("then two nights in Florence", { ...context, stops: ["Siena, 1 night"] });
     expect(reading.stops).toEqual(stops);
+    // A plain removal that the LLM misses still counts, but only for a place of the trip.
+    const silent = () => new LlmAssistant(modelReturning(JSON.stringify({ changes: nothing, stops: null, pick: null, watch: null, answer: "I removed it." })));
+    const missed = await silent().read("Actually, let's skip Siena", { ...context, stops: ["Siena, 1 night"] });
+    expect(missed).toMatchObject({ stops: [{ action: "remove", destination: "Siena" }], answer: null });
+    expect((await silent().read("skip Pisa", { ...context, stops: ["Siena, 1 night"] })).stops).toBeNull();
     expect(JSON.stringify(model.doGenerateCalls[0]!.prompt)).toContain("Siena, 1 night");
   });
 

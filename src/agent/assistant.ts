@@ -1,13 +1,14 @@
 import { createAI } from "agents/models/ai-sdk";
 import { generateText, type LanguageModel, Output } from "ai";
 import { z } from "zod";
-import { mayStatePrice } from "../domain/amounts";
+import { mayStatePrice, namesOtherCurrency } from "../domain/amounts";
 import { FLIGHT_FILTERS, FLIGHT_SORTS, type ListName } from "../domain/list-view";
 import { MAX_STOPS, type StopRequest } from "../domain/stops";
 import type { DetailChanges, DetailField, TripDetails } from "../domain/trip";
 import { questionFor, STAY_TYPES } from "../domain/trip";
 import { type WatchRequest, watchRequestSchema } from "../domain/watch";
 import type { DateRequest } from "./date-options";
+import { removedStop } from "./demo-assistant";
 import { oneLine, readMessagePrompt } from "./prompts";
 import type { ChatMessage } from "./state";
 
@@ -193,7 +194,10 @@ export class LlmAssistant implements Assistant {
       maxRetries: 1,
       timeout: 30_000,
     });
-    return { ...output, dates: readDates(output.dates), view: readView(output.view), request: readRequest(output.request), stops: output.stops?.slice(0, MAX_STOPS * 2) ?? null, answer: safeAnswer(output.answer) };
+    // The LLM sometimes misses a plain "skip Siena".
+    const missed = removedStop(message, context.stops);
+    const stops = output.stops?.length ? output.stops.slice(0, MAX_STOPS * 2) : missed ? [missed] : null;
+    return { ...output, dates: readDates(output.dates), view: readView(output.view), request: readRequest(output.request), stops, answer: checkedAnswer(output.answer, message) };
   }
 }
 
@@ -201,6 +205,41 @@ export class LlmAssistant implements Assistant {
 const APPROVAL_RULE =
   "I can't book or cancel anything from the chat. You approve each item and its price on the screen first.";
 const BOOKING_CLAIM = /\b(booked|reserved|purchased|paid|cancell?ed)\b/i;
+
+const CHANGED = "removed|deleted|dropped|skipped|added|included|changed|updated|adjusted|moved|switched|swapped|replaced|set|selected|chosen|chose|picked|saved|noted";
+const CHANGES = "remove|delete|drop|skip|add|include|change|update|adjust|move|switch|swap|replace|set|select|choose|pick|save|note";
+/** Says that the trip changed or is about to. Only the code that changes it can know that. */
+const CHANGE_CLAIM = new RegExp(
+  [
+    `\\b(?:I|we)(?:['’]ve| have)?(?: (?:just|now|already|also))* (?:${CHANGED})\\b`,
+    `\\b(?:I|we)(?:['’]ll| will|['’]m going to| am going to) (?:${CHANGES})\\b`,
+    `\\b(?:has|have) (?:now |just )?been (?:${CHANGED})\\b`,
+    `\\b(?:is|are) now (?:${CHANGED})\\b`,
+    "\\byou(?:['’]re| are)? now\\b",
+    "\\byour (?:trip|plan|itinerary|stay)s? (?:is |are )?now\\b",
+    "\\bno longer (?:go|going|visit|visiting|stay|staying|in your|part of|to)\\b",
+    "^(?:done|all set)\\b",
+  ].join("|"),
+  "i",
+);
+
+/** Calls have no punctuation, so a question can also start like one. */
+const QUESTION = /[?？]|^(?:(?:and|so|but|ok|okay|well|please|hey|hi|hello)[, ]+)*(?:what|when|where|which|who|whose|why|how|is|are|was|were|do|does|did|can|could|should|would|will|has|have|tell me|explain|describe|any (?:tips|ideas|advice))\b/i;
+/** Needs no reply of its own. */
+export const SMALL_TALK = /^(?:hi|hello|hey|thanks|thank you|thx|ok|okay|great|perfect|cool|nice|good)\b[^?]{0,20}$/i;
+
+/**
+ * Passes on an answer only when the user asked something, and never one that
+ * claims a change: the LLM writes "I removed it" without asking for the removal.
+ */
+export function checkedAnswer(answer: string | null, message: string): string | null {
+  const safe = safeAnswer(answer);
+  // What the code says instead of the answer is always true.
+  if (!safe || safe !== answer?.trim()) return safe;
+  // A watch in another currency gets an explanation.
+  const isAsked = QUESTION.test(message.trim()) || namesOtherCurrency(message);
+  return isAsked && !CHANGE_CLAIM.test(safe) ? safe : null;
+}
 
 /** The planner never needs a link in an answer. One could come from a provider's text. */
 const LINK = /[a-z][a-z\d+.-]*:\/\/|\b(?:mailto|tel|javascript|data):|@|[\p{L}\p{N}-]+\.\p{L}[\p{L}\p{N}-]+/iu;

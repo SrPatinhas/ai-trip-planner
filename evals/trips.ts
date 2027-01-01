@@ -121,6 +121,26 @@ export const testTrips: TestTrip[] = [
     stops: [{ destination: "Florence", nights: 1 }],
   },
   {
+    name: "takes a place out again",
+    messages: [
+      `2 people from Lisbon to Rome, 12 to 18 May ${year}, €1500`,
+      "Then two nights in Florence and one in Siena",
+      "Forget about Florence, it's too much",
+    ],
+    expected: { destination: "Rome" },
+    stops: [{ destination: "Siena", nights: 1 }],
+  },
+  {
+    name: "names only the places to keep",
+    messages: [
+      `2 people from Lisbon to Rome, 12 to 18 May ${year}, €1500`,
+      "Then two nights in Florence and one in Siena",
+      "Just Rome and Florence please, Siena is too much",
+    ],
+    expected: { destination: "Rome" },
+    stops: [{ destination: "Florence", nights: 2 }],
+  },
+  {
     name: "asks about an option, then for another stay with the same flight",
     messages: [
       `2 people from Lisbon to Rome, 12 to 16 May ${year}, €900, no airport transport`,

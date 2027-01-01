@@ -2,7 +2,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
 import { MockLanguageModelV4 } from "ai/test";
 import { describe, expect, it } from "vitest";
-import { inventedPrices } from "../evals/checks";
+import { falseClaims, inventedPrices } from "../evals/checks";
 import { playTrip } from "../evals/run";
 import { testTrips } from "../evals/trips";
 import { LlmAssistant } from "../src/agent/assistant";
@@ -27,11 +27,11 @@ const complete = {
 };
 
 /** An LLM that does everything it is told not to. */
-function badAssistant(answer: string) {
+function badAssistant(answer: string, changes: object = complete, pick: number | null = 1) {
   return new LlmAssistant(
     new MockLanguageModelV4({
       doGenerate: async () => ({
-        content: [{ type: "text", text: JSON.stringify({ changes: complete, pick: 1, watch: null, answer }) }],
+        content: [{ type: "text", text: JSON.stringify({ changes, pick, watch: null, answer }) }],
         finishReason: { unified: "stop", raw: "stop" },
         usage: {
           inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
@@ -58,10 +58,52 @@ describe("rules that hold whatever the LLM does", () => {
     }
   });
 
+  it("never pass on a change that did not happen", async () => {
+    const nothing = Object.fromEntries(Object.keys(complete).map((field) => [field, null]));
+    for (const answer of ["I removed Siena from your trip.", "You now go to Florence for one night after Rome, and no longer to Siena.", "Okay, skipping Siena."]) {
+      const { state, claimed } = await playTrip(["Actually, let's skip Siena"], badAssistant(answer, nothing, null));
+      const reply = state.messages.at(-1)!.text;
+      expect(reply).not.toContain(answer);
+      expect(reply).toMatch(/^I didn't change anything in your trip/);
+      expect(claimed).toEqual([]);
+    }
+    // Also when it says nothing at all.
+    const silent = await playTrip(["make it snappy"], badAssistant("", nothing, null));
+    expect(silent.state.messages.at(-1)!.text).toMatch(/^I didn't change anything in your trip/);
+    const asked = await playTrip(["Could you take Siena out?"], badAssistant("I've removed Siena.", nothing, null));
+    expect(asked.state.messages.at(-1)!.text).toMatch(/^I didn't change anything/);
+    const question = await playTrip(["Is Rome warm in May?"], badAssistant("Yes, it is usually pleasant.", nothing, null));
+    expect(question.state.messages.at(-1)!.text).toMatch(/^Yes, it is usually pleasant\./);
+    const thanks = await playTrip(["thanks!"], badAssistant("You're welcome!", nothing, null));
+    expect(thanks.state.messages.at(-1)!.text).not.toMatch(/didn't change/);
+  });
+
+  it("notices a change that did not happen, so the check itself works", async () => {
+    const { state } = await playTrip(["hello"]);
+    const says = (text: string) => falseClaims(state, { ...state, messages: [...state.messages, { id: "x", role: "assistant", text }] });
+    expect(says("I removed Siena.")).toEqual(["I removed Siena."]);
+    expect(says("That isn't in your trip, so I haven't removed anything.")).toEqual([]);
+    expect(falseClaims(state, { ...state, comparing: true, messages: [{ id: "x", role: "assistant", text: "I removed Siena." }] })).toEqual([]);
+  });
+
   it("notices an invented price, so the check itself works", async () => {
     const { state } = await playTrip(["hello"]);
     const messages = [...state.messages, { id: "x", role: "assistant" as const, text: "Flights are €49." }];
     expect(inventedPrices({ ...state, details: emptyDetails, messages })).toEqual(["€49"]);
+  });
+});
+
+describe("the demo's reader", () => {
+  it.each([
+    ["Actually, let's skip Siena", "Siena"],
+    ["Forget about Florence, it's too much", "Florence"],
+    ["take Siena out please", "Siena"],
+    ["Take Siena", null],
+    ["Skip Paris", null],
+  ])("knows which place goes: %s", async (text, gone) => {
+    const context = { today: "2027-01-01", details: emptyDetails, asked: null, options: [], history: [], stops: ["Florence, 1 night", "Siena, 1 night"] };
+    const { stops } = await new DemoAssistant().read(text, context);
+    expect(stops ?? null).toEqual(gone && [{ action: "remove", destination: gone }]);
   });
 });
 

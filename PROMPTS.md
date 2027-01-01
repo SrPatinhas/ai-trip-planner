@@ -2973,3 +2973,32 @@ The tests also found an older error in demo mode: in "12 to 16 May 2028" the fir
 Step R8, the last one: a booked trip shows its confirmation, a day-by-day itinerary, a printable summary and a calendar file. Loading, an unknown page and a crash have their own screens. The browser checks of every earlier step ran again on the final code. `docs/QA.md` has the results, what is still to test with real accounts, and the known limits.
 
 One commit missed the merge of #28 and is in this pull request: the filter for links in answers now knows every kind of dot and invisible character.
+
+## 040: The first eval with the real LLM
+
+- **Date:** 2027-01-01
+- **Tool:** Claude Code (Claude Opus 5.6)
+
+**Prompt**
+
+> #29 is merged, run npm run eval
+
+**Outcome**
+
+13 of 14 trips were understood. For "let's skip Siena", the planner said that it removed Siena, and it had not. The result is in `docs/EVALS.md`, and the fix came with the next prompt.
+
+## 041: True answers, a working status and comparing dates
+
+- **Date:** 2027-01-01
+- **Tool:** Claude Code (Claude Opus 5.6)
+
+**Prompt**
+
+> fix these items, and also add another usecase: if the user asks to search for what date would it be better to go to a place and it gives 2 dates, being them a specific month or a specific date, it should spawn agents to search each option the user gave, and search for the lowest, average and highest prices for the flighst and hotels in that dates so the user can decide witch of the dates it will choose to go further in the search and booking.
+> Also, when the AI responds that is "thinking", instead of being a normal message, show like a middle backdrop message without a bubble to show that is searching without being a message itself and then being replaced. And when agents are spwaned, show a dropdown of the searchs/taks they are doing
+
+**Outcome**
+
+A plan with three pull requests, E1 to E3 in `docs/PLAN.md`. Two questions were asked first: a month is searched with two departure dates a week, and the status is a centred line in the chat.
+
+E1, this pull request: an answer of the LLM is only shown when the user asked something and when it claims no change. The evals check that, and have two more trips.

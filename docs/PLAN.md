@@ -118,6 +118,14 @@ A new interface in the Coastal Blue style, with several conversations, date alte
 | R7. Timeline and prices | Activity, price changes, context | "The second option" means the same in chat, voice and on the page | None new |
 | R8. Booked trip | Itinerary, summary, calendar, final check | The checklist in the brief is done | None new |
 
+### After the first evals
+
+| PR | Content | Done when | Accounts needed |
+|---|---|---|---|
+| E1. True answers | No reply claims a change that did not happen, more ways to remove a place | The evals check it with the real LLM | None new |
+| E2. Working status | A line in the middle of the chat that says what the planner is doing | It is no message, and goes when the answer comes | None new |
+| E3. Compare dates | An agent for each month or date, with the lowest, average and highest prices | Any of the searched dates can be chosen and booked from there | None new |
+
 ## Risks
 
 | Risk | Response |

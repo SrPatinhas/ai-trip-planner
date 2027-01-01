@@ -77,7 +77,7 @@ import { stayProvider } from "../providers/stays";
 import { transportProvider } from "../providers/transport";
 import type { BookingParams } from "../workflows/booking";
 import { isRandomId } from "./access";
-import { type Assistant, LlmAssistant, type Reading, type TripRequest, type ViewRequest } from "./assistant";
+import { type Assistant, LlmAssistant, type Reading, SMALL_TALK, type TripRequest, type ViewRequest } from "./assistant";
 import {
   dateOptions,
   type DateRequest,
@@ -192,6 +192,8 @@ const UNKNOWN_RESULT =
 const SETTLE_FIRST = `If it is there, cancel it there first. Then tap "It was not booked" on the screen.`;
 
 const BOOK_FIRST = "I look for things to do once your flight and every stay are booked.";
+
+const UNCHANGED = "I didn't change anything in your trip, because I'm not sure what you meant.";
 
 const FINISH_DETAILS = "I need the other details of your trip before I can look up prices.";
 
@@ -473,7 +475,9 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
         } else picked = this.pickOption(pick, pickKind, seen, before);
       }
       const viewed = view ? this.changeView(view) : null;
-      const lead = [removed ? PRIVATE : null, ...problems, picked, viewed];
+      const isUnderstood =
+        answer || pick !== null || view || asksForDates || request || watch || stops?.length || problems.some(Boolean) || Object.values(changes).some((value) => value != null) || hasChanged() || SMALL_TALK.test(message);
+      const lead = [removed ? PRIVATE : null, ...problems, picked, viewed, !isUnderstood ? UNCHANGED : null];
       if (dates?.action === "choose") {
         const { letter } = dates;
         const option = dateOptions(this.state).find((candidate) => candidate.letter === letter);
