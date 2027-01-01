@@ -6,6 +6,7 @@ import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { initialTripState, type TripState } from "../../src/agent/state";
 import { Chat } from "../../src/components/chat";
+import { workingOn } from "../../src/lib/working";
 import { CallBar } from "../../src/components/voice/call-bar";
 import { CallProvider } from "../../src/components/voice/call-provider";
 import { type Mode, ModeSwitch } from "../../src/components/voice/mode-switch";
@@ -30,7 +31,7 @@ function Page({ trip = initialTripState, onSend = say.onSend }: { trip?: TripSta
   return (
     <CallProvider conversationId="voice">
       <ModeSwitch mode={mode} onMode={setMode} />
-      {mode === "voice" ? <VoiceMode {...talk} /> : <Chat {...talk}><CallBar /></Chat>}
+      {mode === "voice" ? <VoiceMode {...talk} /> : <Chat {...talk}><CallBar working={workingOn(trip)} /></Chat>}
     </CallProvider>
   );
 }
@@ -78,7 +79,7 @@ describe("voice mode", () => {
     inCall("listening");
     expect(state()).toBe("Listening");
     inCall("thinking");
-    expect(state()).toBe("Working on it…");
+    expect(state()).toBe("Thinking…");
     inCall("speaking");
     expect(state()).toBe("Speaking. Talk to interrupt.");
     // The server has sent everything, but the user still hears it.

@@ -6,6 +6,7 @@ import { DAILY_LIMITS, MAX_CALL_MINUTES } from "../../domain/limits";
 import { quickActions } from "../../lib/quick-actions";
 import type { PlannerTab } from "../../lib/stage";
 import { type Send, useUnsent } from "../../lib/unsent";
+import { workingOn } from "../../lib/working";
 import { NotSent } from "../chat/not-sent";
 import { ShownList } from "../chat/shown-list";
 import { QuickActions } from "../chat/quick-actions";
@@ -41,6 +42,7 @@ export function VoiceMode({ conversationId, trip, onSend, onChoose, onSearch, on
   const notSent = inBox ? [...failed, inBox] : failed;
   const view = useRef<HTMLDivElement>(null);
   const list = shownList(trip);
+  const working = workingOn(trip);
   const lines = trip.messages.slice(-(list ? LINES_WITH_CARDS : LINES));
 
   return (
@@ -56,7 +58,7 @@ export function VoiceMode({ conversationId, trip, onSend, onChoose, onSearch, on
         <div className="mx-auto my-auto flex w-full max-w-2xl flex-col items-center gap-4 px-4 sm:px-6">
           <Orb state={call.state} level={call.level} small={list !== null} />
           <p role="status" className="text-lg font-semibold">
-            {trip.demo ? "Calls are off in demo mode" : describeCall(call)}
+            {working && !call.inCall ? working : trip.demo ? "Calls are off in demo mode" : describeCall(call, working)}
           </p>
           <ol className="grid w-full gap-2 text-center" aria-live="polite" aria-label="Last messages">
             {lines.map(({ id, role, text }, index) => (
