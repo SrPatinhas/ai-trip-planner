@@ -39,6 +39,16 @@ describe("the cards of a comparison", () => {
     expect(screen.getAllByText("Test prices")).toHaveLength(2);
   });
 
+  it("say how long each option is, and when a fee is missing", () => {
+    const options = planResearch([{ departOn: "2027-05-01", returnOn: "2027-05-08" }, { departOn: "2027-06-01", returnOn: "2027-06-06" }], 4, "2027-01-01");
+    const withFee = options.map((option, index) => ({ ...option, dates: option.dates.map((one) => ({ ...one, flights: found(100), stays: { ...found(200), fees: index } })) }));
+    render(chat(trip(research({ options: withFee }))));
+    expect(card("1 – 8 May 2027").getByText(/7 nights, 2 travellers/)).toBeTruthy();
+    expect(card("1 – 6 Jun 2027").getByText(/5 nights, 2 travellers/)).toBeTruthy();
+    expect(card("1 – 8 May 2027").queryByText(/another currency/)).toBeNull();
+    expect(card("1 – 6 Jun 2027").getByText(/also charge a fee there in another currency/)).toBeTruthy();
+  });
+
   it("choose the best dates, or another one of the month", async () => {
     const onTake = vi.fn(async () => null);
     render(chat(trip(research()), onTake));
@@ -64,6 +74,8 @@ describe("the agents at work", () => {
     const status = screen.getByText("Comparing dates…");
     const agents = screen.getByRole("button", { name: "2 agents searching" });
     expect(status.closest("[aria-live]")!.contains(agents)).toBe(false);
+    // Only how many still search is read out, not every task.
+    expect(screen.getByText("2 agents searching").getAttribute("aria-live")).toBe("polite");
     expect(agents.getAttribute("aria-expanded")).toBe("false");
     await userEvent.click(agents);
     await userEvent.click(screen.getByRole("button", { name: /^May 2027/ }));

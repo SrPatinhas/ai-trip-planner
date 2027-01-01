@@ -1,5 +1,5 @@
 import type { RefObject } from "react";
-import { answered, bestDates, type DateResearch, datesToTake, describeStay, lowestOf, lowestOption, type PriceRange, rangesOf, type ResearchOption } from "../../domain/date-research";
+import { answered, bestDates, type DateResearch, datesToTake, describeStay, FEES_LEFT_OUT, hasFees, lowestOf, lowestOption, type PriceRange, rangesOf, type ResearchOption } from "../../domain/date-research";
 import { formatDateRange, formatMoney, plural } from "../../domain/format";
 import { ActionButton } from "../action-button";
 import { Hint, SourceNote } from "../section";
@@ -47,7 +47,7 @@ function Prices({ research, option }: { research: DateResearch; option: Research
   return (
     <div className="grid gap-2 text-sm">
       <table className="w-full text-right tabular-nums [&_td]:py-0.5 [&_th]:font-normal">
-        <caption className="pb-1 text-left text-muted-foreground">For everyone and the whole trip{describeStay(research) && `: ${describeStay(research)}`}</caption>
+        <caption className="pb-1 text-left text-muted-foreground">For everyone and the whole trip: {describeStay(research, option)}</caption>
         <thead className="text-[0.8125rem] text-muted-foreground">
           <tr>
             <td />
@@ -65,6 +65,7 @@ function Prices({ research, option }: { research: DateResearch; option: Research
         {counts ? `From ${counts}` : "No prices"}
         {option.isMonth && `, for ${answered(option)} of ${plural(option.dates.length, "date")}`}.{left > 0 && ` ${plural(left, "price")} in another currency left out.`}
       </Hint>
+      {hasFees(option) && <Hint>{FEES_LEFT_OUT}</Hint>}
       {answered(option) < option.dates.length && problem && <Hint>{problem}</Hint>}
       <div>
         <SourceNote>Test prices</SourceNote>

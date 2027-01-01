@@ -2,7 +2,7 @@ import type { FlightOffer } from "./flights";
 import { formatDate, formatDateRange, formatMoney, plural } from "./format";
 import { addUp, cheapest, type Money } from "./money";
 import { fullPrice, type StayOffer } from "./stays";
-import { addDays, type StayType } from "./trip";
+import { addDays, nights, type StayType } from "./trip";
 
 export const MAX_COMPARED = 4;
 /** Two months with two departures a week. Each one takes a search for flights and one for stays. */
@@ -44,6 +44,8 @@ export interface SearchTask {
   status: TaskStatus;
   prices: Tally[];
   problem: string | null;
+  /** How many of the stays also charge a fee in another currency, which their price leaves out. */
+  fees?: number;
 }
 
 export interface SearchedDates {
@@ -197,6 +199,8 @@ export const flightPrices = (offers: FlightOffer[], departOn: string, returnOn: 
   offers
     .filter(({ outbound, inbound }) => outbound.departAt.startsWith(departOn) && inbound.departAt.startsWith(returnOn) && outbound.from !== outbound.to)
     .map(({ price }) => price);
+export const FEES_LEFT_OUT = "Some stays also charge a fee there in another currency, which is not in these prices.";
+export const hasFees = ({ dates }: Pick<ResearchOption, "dates">): boolean => dates.some(({ stays }) => Boolean(stays.fees));
 export const stayPrices = (offers: StayOffer[]): Money[] => offers.map(fullPrice);
 
 export interface PriceRange {
@@ -255,6 +259,8 @@ export function datesToTake(option: ResearchOption): SearchedDates | null {
 
 /** The option with the lowest total, when all have one and one is really lower. */
 export function lowestOption(options: ResearchOption[]): string | null {
+  // Without the fees, no total is certain.
+  if (options.some(hasFees)) return null;
   const known = options.flatMap((option) => {
     const best = bestDates(option);
     return best ? [{ id: option.id, ...best.total }] : [];
@@ -291,8 +297,11 @@ export function describeTask({ flights, stays }: SearchedDates): string {
   return stays.status === "waiting" ? first : stays.status === "searching" ? `${first}, searching stays` : `${first}, stays ${TASKS[stays.status]}`;
 }
 
-export const describeStay = ({ trip, nights }: DateResearch): string =>
-  [nights && plural(nights, "night"), trip && plural(trip.travellers, "traveller")].filter(Boolean).join(", ");
+/** How long an option is, and for how many. */
+export function describeStay({ trip }: Pick<DateResearch, "trip">, { dates }: Pick<ResearchOption, "dates">): string {
+  const [{ departOn, returnOn }] = dates as [SearchedDates];
+  return [plural(nights({ checkIn: departOn, checkOut: returnOn }), "night"), ...(trip ? [plural(trip.travellers, "traveller")] : [])].join(", ");
+}
 
 const LEAD = /^(?:(?:ok|okay|yes|great|then|please)[,.!]? )*(?:(?:i'll|i will|we'll|we will|let's|i'd like to|i want to|we want to) )?(?:(?:take|have|choose|pick|select|book|leave|go(?: (?:with|for|in|on))?|i'd like|i want|i prefer|we prefer) )?(?:(?:in|on|the one (?:in|on)) )?(?:the )?/i;
 const TAIL = /(?:,? (?:please|thanks|thank you|then|it is))*[.!]*$/i;
@@ -314,7 +323,7 @@ export function namedDates(text: string, options: ResearchOption[]): { option: s
       const day = String(Number(departOn.slice(8)));
       const [weekday] = formatDate(departOn).toLowerCase().split(",") as [string];
       const ways = [month, month.slice(0, 3)].flatMap((name) => [`${day} ${name}`, `${name} ${day}`, `${day} ${name} ${year}`, `${name} ${day} ${year}`]);
-      if ([...ways, ...ways.map((way) => `${weekday} ${way}`), departOn].includes(said)) matches.set(departOn, { option: option.id, departOn });
+      if ([...ways, ...ways.map((way) => `${weekday} ${way}`), departOn].includes(said)) matches.set(`${option.id} ${departOn}`, { option: option.id, departOn });
     }
   }
   // "May" when two of the options are in May says too little.

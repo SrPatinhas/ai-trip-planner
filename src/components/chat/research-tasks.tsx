@@ -9,7 +9,9 @@ export function ResearchTasks({ research: { options } }: { research: DateResearc
   const active = options.filter(({ dates }) => !isReady(dates)).length;
   return (
     <Collapsible className="mb-5 w-full max-w-md rounded-xl border bg-card p-1.5 text-sm text-foreground shadow-soft">
-      <CollapsibleTrigger className="font-semibold">{active > 0 ? `${plural(active, "agent")} searching` : "The agents are done"}</CollapsibleTrigger>
+      <CollapsibleTrigger className="font-semibold">
+        <span aria-live="polite">{active > 0 ? `${plural(active, "agent")} searching` : "The agents are done"}</span>
+      </CollapsibleTrigger>
       <CollapsibleContent>
         <ul className="grid gap-1 pt-1" aria-label="Agents">
           {options.map(({ id, label, dates }) => (

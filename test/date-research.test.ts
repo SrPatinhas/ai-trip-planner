@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { inventedPrices } from "../evals/checks";
 import { DateResearcher } from "../src/agent/date-researcher";
 import { dateOptions } from "../src/agent/date-options";
+import type { Reading } from "../src/agent/assistant";
 import { DemoAssistant } from "../src/agent/demo-assistant";
 import { shownList, type TripState } from "../src/agent/state";
 import type { TripAgent } from "../src/agent/trip-agent";
@@ -106,6 +107,9 @@ describe("naming one of them", () => {
     const exact = planResearch([{ departOn: "2027-05-12", returnOn: null }, { departOn: "2027-05-18", returnOn: null }], 4, TODAY);
     expect(namedDates("May", exact)).toBeNull();
     expect(namedDates("12 May", exact)).toEqual({ option: "1", departOn: "2027-05-12" });
+    // The departure alone doesn't say which return is meant.
+    const returns = planResearch([{ departOn: "2027-05-12", returnOn: "2027-05-16" }, { departOn: "2027-05-12", returnOn: "2027-05-20" }], null, TODAY);
+    expect(namedDates("12 May", returns)).toBeNull();
   });
 });
 
@@ -121,6 +125,11 @@ describe("the demo's reader", () => {
 
   it("reads the rest of the sentence too", async () => {
     expect(await read("Is May or June better for Rome from Lisbon for 2 people?")).toMatchObject({ changes: { origin: "Lisbon", destination: "Rome", travellers: 2 } });
+  });
+  it("keeps the destination and the other places", async () => {
+    const reading = await read("May or June from Lisbon to Rome and 2 nights in Siena");
+    expect(reading).toMatchObject({ changes: { origin: "Lisbon", destination: "Rome" }, stops: [{ action: "set", destination: "Siena", nights: 2 }] });
+    expect(reading.compare?.options).toHaveLength(2);
   });
   it.each(["Lisbon to Rome, 12 to 16 May", "Lisbon to Rome in May", "the best hotel from 12 May to 16 May", "Lisbon to Rome on 12 May, returning on 16 May, the cheapest", "leave 12 May and come back 16 May or so", "hotel or apartment in May"])("does not compare in %s", async (text) =>
     expect((await read(text)).compare).toBeUndefined(),
@@ -204,6 +213,42 @@ describe("a comparison", () => {
     expect(after.option.letter).toBe("B");
     expect(after.flights).toMatchObject({ status: "ready" });
     expect(after.flights.options[0]!.outbound.departAt).toContain(after.details.departOn);
+  });
+
+  it("keeps what else a message says when it chooses a date", async () => {
+    const { say, inside } = await start();
+    const { research } = await say(QUESTION);
+    const { departOn, returnOn } = research!.options[0]!.dates[2]!;
+    const reading: Reading = { changes: { departOn, travellers: 3 }, pick: null, watch: null, answer: null };
+    await inside((instance) => void Object.assign(instance, { assistant: { read: async () => reading } }));
+    expect((await say("leave on that one for 3 people")).details).toMatchObject({ departOn, returnOn, travellers: 3 });
+  });
+
+  it("looks up new prices when it chooses a date option whose prices have expired", async () => {
+    const { agent, say, inside } = await start();
+    await agent.updateDetails({ origin: "Lisbon", destination: "Rome", departOn: `${year}-03-02`, returnOn: `${year}-03-06`, travellers: 2, budget: 900, needsTransport: false });
+    await agent.addDates({ action: "add", departOn: `${year}-05-12`, returnOn: `${year}-05-16` });
+    await say(`Should we go on 12 May ${year} or 9 June ${year}?`);
+    await inside((instance) => {
+      const [option] = instance.state.alternatives;
+      const options = option!.flights.options.map((flight) => ({ ...flight, expiresAt: "2020-01-01T00:00:00Z" }));
+      instance.setState({ ...instance.state, alternatives: [{ ...option!, flights: { ...option!.flights, options } }] });
+    });
+    const after = await say("the first one");
+    expect(after.details.departOn).toBe(`${year}-05-12`);
+    expect(Date.parse(after.flights.options[0]!.expiresAt)).toBeGreaterThan(Date.now());
+  });
+
+  it("says when a stay also charges a fee in another currency, and calls no total the lowest then", async () => {
+    const real = DemoStays.prototype.search;
+    vi.spyOn(DemoStays.prototype, "search").mockImplementation(async function (this: DemoStays, query) {
+      return (await real.call(this, query)).map((stay) => ({ ...stay, price: { ...stay.price, amount: query.checkIn.includes("-05-") ? 100 : 200 }, payAtStay: { amount: 20, currency: "USD" } }));
+    });
+    const { say } = await start();
+    const after = await say(QUESTION);
+    expect(after.research!.options[0]!.dates[0]!.stays.fees).toBe(3);
+    expect(lowestOption(after.research!.options)).toBeNull();
+    expect(last(after)).toContain("Some stays also charge a fee there in another currency, which is not in these prices.");
   });
 
   it("goes on without a date that can't be searched, and says so", async () => {

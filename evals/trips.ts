@@ -158,7 +158,7 @@ export const testTrips: TestTrip[] = [
   },
   {
     name: "can't decide between two months",
-    messages: ["Is May or June better for Rome?", "From Lisbon, two of us", "4 nights", "Let's take June"],
+    messages: [`Is May or June ${year} better for Rome?`, "From Lisbon, two of us", "4 nights", "Let's take June"],
     expected: { origin: "Lisbon", destination: "Rome", travellers: 2, budget: null },
     month: `${year}-06`,
   },

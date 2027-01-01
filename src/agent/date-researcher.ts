@@ -109,13 +109,13 @@ export class DateResearcher extends Agent<Env> {
       try {
         // The prices are for a comparison, so no limit per night applies.
         const query = { ...trip, checkIn: arriveOn, checkOut: returnOn, nightlyBudget: 0, country: await countryOnce() };
-        const prices = stayPrices(
-          await patiently(async () => {
-            await turn();
-            return (stays ??= stayProvider(this.env)).search(query);
-          }),
-        );
-        await report({ departOn, changes: { stays: prices.length > 0 ? { status: "done", prices: tally(prices), problem: null } : failed("No stays on these days.") } });
+        const offers = await patiently(async () => {
+          await turn();
+          return (stays ??= stayProvider(this.env)).search(query);
+        });
+        const prices = stayPrices(offers);
+        const fees = offers.filter(({ price, payAtStay }) => payAtStay && payAtStay.currency !== price.currency).length;
+        await report({ departOn, changes: { stays: prices.length > 0 ? { status: "done", prices: tally(prices), problem: null, ...(fees > 0 && { fees }) } : failed("No stays on these days.") } });
       } catch (error) {
         console.error("A stay search for a comparison failed", error);
         await report({ departOn, changes: { stays: failed(messageFor(error, "The stay search didn't answer.")) } });

@@ -60,6 +60,7 @@ describe("LlmAssistant", () => {
     expect(await read({ month: "2027-05" }, { month: "2027-06" })).toEqual({ options: [{ month: "2027-05" }, { month: "2027-06" }], nights: 4 });
     const silent = new LlmAssistant(modelReturning(JSON.stringify({ changes: nothing, pick: null, watch: null, answer: null })));
     expect((await silent.read("Is May nice?", context)).compare).toBeNull();
+    expect((await silent.read("12 to 16 May or June 2028?", context)).compare?.options).toEqual([{ departOn: "2027-05-12", returnOn: "2027-05-16" }, { month: "2028-06" }]);
     // Seen with the real LLM: it filled in other fields for the same question.
     const confused = new LlmAssistant(modelReturning(JSON.stringify({ changes: nothing, dates: { action: "add" }, request: { action: "about" }, pick: null, watch: null, answer: "Both are nice." })));
     expect((await confused.read("Is May or June better for Rome?", context)).compare?.options).toHaveLength(2);

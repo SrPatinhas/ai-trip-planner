@@ -30,21 +30,15 @@ export class DemoAssistant implements Assistant {
     if (watch) return { changes: {}, pick: null, ...watch };
 
     const changes: DetailChanges = {};
-    // "12 to 16 May" becomes "12 May to 16 May".
-    let text = message
-      .trim()
-      .replace(
-        new RegExp(`\\b(\\d{1,2})(?= ?(?:to|-|–) ?\\d{1,2} ${MONTH})`, "gi"),
-        (_match, day, month) => `${day} ${month}`,
-      );
+    let text = withFullRanges(message.trim());
 
     const request = readRequest(text, context);
     if (request) return { ...onlyChanges({}), request };
 
     const comparison = readCompare(text, context.today);
     if (comparison) {
-      const { changes: others } = await this.read(comparison.rest, { ...context, asked: null });
-      return { ...onlyChanges({ ...others, ...comparison.route }), compare: { options: comparison.options } };
+      const { changes: others, stops } = await this.read(comparison.rest, { ...context, asked: null });
+      return { ...onlyChanges({ ...comparison.route, ...others }), ...(stops && { stops }), compare: { options: comparison.options } };
     }
 
     // A leading filter command isn't a stop name, but can include other details.
@@ -140,6 +134,10 @@ export class DemoAssistant implements Assistant {
   }
 }
 
+/** "12 to 16 May" becomes "12 May to 16 May". */
+const withFullRanges = (text: string): string =>
+  text.replace(new RegExp(`\\b(\\d{1,2})(?= ?(?:to|-|–) ?\\d{1,2} ${MONTH})`, "gi"), (_match, day, month) => `${day} ${month}`);
+
 /** What links two options. "12 May, returning 16 May" has two dates and no choice. */
 const JOIN = /^(?:\s|,|;|\b(?:or|vs|versus|and|maybe|rather|in|on|the)\b\.?)+$/i;
 const CHOICE = /\b(?:or|vs|versus)\b/i;
@@ -148,7 +146,8 @@ const COMPARES = /\b(?:better|compare)\b/i;
 const WHOLE_MONTH = new RegExp(`(?<!\\d(?:st|nd|rd|th)?(?: of)? )\\b${MONTH}(?:,? (20\\d{2}))?(?! \\d)`, "gi");
 
 /** Understands "is May or June better for Rome?" and "12 May or 9 June?". `rest` is the message without the dates. */
-export function readCompare(text: string, today: string): { options: AskedDates[]; rest: string; route: DetailChanges } | null {
+export function readCompare(message: string, today: string): { options: AskedDates[]; rest: string; route: DetailChanges } | null {
+  const text = withFullRanges(message);
   const found: { at: number; end: number; option: AskedDates }[] = [];
   const days = [...text.matchAll(DATE)];
   const dates = readAllDates(text, today);
