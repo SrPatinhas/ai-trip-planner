@@ -140,41 +140,43 @@ export function findCity(name: string, matches: CityMatch[]): FoundCity {
   for (const [index, test] of tests.entries()) {
     const fits = open.filter(test);
     if (fits.length === 0) continue;
-    const main = fits.find(({ isCity }) => isCity);
+    const main = fits.find((match) => match.isCity && !differentRegions(sameName(match, fits)));
     // "New York City" is New York, but nothing says where the "London" in "London Ontario" is.
     const isPartial = index === tests.length - 1 && !fits.some(({ city }) => names.some((one) => simple(`${city} city`) === one));
     if (unverifiedQualifier || isPartial) {
-      return clarify(fits.filter((match) => isOnlyOne(match, open)), false);
+      return clarify(fits.filter((match) => isOnlyOne(match, open)), false, matches);
     }
     // Lisboa is Lisbon when nothing else was found. But Grenada and Granada are two places.
     if (index === 1 && (new Set(open.map(({ country }) => country)).size > 1 || names.some(isCountryName))) {
-      return clarify(fits, false);
+      return clarify(fits, false, matches);
     }
     if (main || (new Set(fits.map(({ country }) => country)).size === 1 && fits.every((match) => isOnlyOne(match, fits)))) {
       return { status: "found", match: main ?? fits[0]! };
     }
-    return clarify(fits, true);
+    return clarify(fits, true, matches);
   }
   // Duffel answers "Crete" with Kalamazoo. Only names that start alike are worth a question.
-  return clarify(open.filter(({ city }) => simple(city).slice(0, 3) === wanted.slice(0, 3)), false);
+  return clarify(open.filter(({ city }) => simple(city).slice(0, 3) === wanted.slice(0, 3)), false, matches);
 }
 
 /** Oregon and Maine both have a Portland, and "Portland, United States" would not tell them apart. A region in the name doesn't help, because `choiceName` leaves it out. */
-const isOnlyOne = ({ city, country }: CityMatch, all: CityMatch[]): boolean => {
-  const same = all.filter((other) => simple(cityOf(other.city)) === simple(cityOf(city)) && other.country === country);
-  return new Set(same.map(({ code }) => code)).size === 1 || same.some(({ isCity }) => isCity);
+const sameName = ({ city, country }: CityMatch, all: CityMatch[]): CityMatch[] =>
+  all.filter((other) => simple(cityOf(other.city)) === simple(cityOf(city)) && other.country === country);
+
+const differentRegions = (same: CityMatch[]): boolean => new Set(same.map(({ city }) => simple(city))).size > 1;
+
+const isOnlyOne = (match: CityMatch, all: CityMatch[]): boolean => {
+  const same = sameName(match, all);
+  return new Set(same.map(({ code }) => code)).size === 1 || (!differentRegions(same) && same.some(({ isCity }) => isCity));
 };
 
 /** What to call a place among others, as "City, Country". "Alajero, La Gomera Island" is only Alajero, because a part between the two reads as a region. Null when nobody says in which country it is. */
 export const choiceName = (match: CityMatch, all: CityMatch[]): string | null =>
   match.country && withCountry(isOnlyOne(match, all) ? cityOf(match.city) : `${cityOf(match.city)} (${match.code})`, match.country);
 
-const choicesFrom = (matches: CityMatch[]): string[] =>
-  [...new Set(matches.flatMap((match) => choiceName(match, matches) ?? []))].slice(0, MAX_CHOICES);
-
 /** A question with these choices, or nothing found when there is none to offer. */
-function clarify(matches: CityMatch[], isShared: boolean): FoundCity {
-  const choices = choicesFrom(matches);
+function clarify(matches: CityMatch[], isShared: boolean, all: CityMatch[]): FoundCity {
+  const choices = [...new Set(matches.flatMap((match) => choiceName(match, all) ?? []))].slice(0, MAX_CHOICES);
   return choices.length > 0 ? { status: "unsure", isShared, choices } : { status: "none" };
 }
 

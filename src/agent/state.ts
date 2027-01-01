@@ -272,8 +272,10 @@ export function searchedStayDates({ stays }: Pick<TripState, "stays">): StayDate
 }
 
 /** Everything that a search depends on, as text to compare. `key` names the stay. */
-export function searchInputs(part: keyof Searches, { details, flights, stops }: Pick<TripState, "details" | "flights" | "stops">, key = FIRST_STAY): string {
+export function searchInputs(part: keyof Searches, trip: Pick<TripState, "details" | "flights" | "stops" | "stayTown">, key = FIRST_STAY): string {
+  const { details, flights, stops } = trip;
   const { origin, destination, departOn, returnOn, travellers } = details;
+  const town = staysIn(trip);
   const dates = stayDates({ details, flights, stops }, key);
   const stop = stops.find((candidate) => stayKey(candidate) === key);
   const wishes = [travellers, details.stayType, stop ? stop.area : details.stayArea, details.nightlyBudget];
@@ -283,7 +285,7 @@ export function searchInputs(part: keyof Searches, { details, flights, stops }: 
     stays: stop
       ? // The first destination says in which country to look first.
         [stop.destination, dates?.checkIn, dates?.checkOut, ...wishes, destination]
-      : [destination, dates?.checkIn ?? departOn, dates?.checkOut ?? returnOn, ...wishes],
+      : [destination, dates?.checkIn ?? departOn, dates?.checkOut ?? returnOn, ...wishes, ...(town !== destination ? [town] : [])],
   };
   return JSON.stringify(inputs[part]);
 }

@@ -11,6 +11,8 @@ export interface UnsentMessage {
 export interface FailedMessage extends UnsentMessage {
   /** Why it was not sent, for the user. */
   problem: string;
+  /** Which planner error the send followed, if any. */
+  afterErrorId: string | null;
 }
 
 export interface Unsent {
@@ -37,8 +39,8 @@ const listen = (listener: () => void) => {
  * Takes out what the agent has after all. A request can fail after the agent
  * stored its message, for example when the user opens another conversation.
  */
-export function withoutReceived(now: Unsent, received: ReadonlySet<string>): Unsent {
-  const failed = now.failed.filter(({ id }) => !received.has(id));
+export function withoutReceived(now: Unsent, received: ReadonlySet<string>, errors: ReadonlyMap<string, string> = new Map()): Unsent {
+  const failed = now.failed.filter(({ id, afterErrorId }) => !received.has(id) && (!errors.has(id) || errors.get(id) === afterErrorId));
   return failed.length < now.failed.length ? { ...now, failed } : now;
 }
 
@@ -57,7 +59,8 @@ export function useUnsent(id: string, onSend: Send, messages: ChatMessage[]) {
   useEffect(() => {
     // The agent can have a message that ended in an error, and then another try fails on the way.
     const received = messages.filter((message) => !errorOf(messages, message.id)).map((message) => message.id);
-    if (failed.length) change((now) => withoutReceived(now, new Set(received)));
+    const errors = new Map(messages.flatMap(({ id, error }) => error?.messageId ? [[error.messageId, id] as const] : []));
+    if (failed.length) change((now) => withoutReceived(now, new Set(received), errors));
   }, [messages, failed, change]);
 
   const discard = ({ id }: Pick<UnsentMessage, "id">) => change((now) => ({ ...now, failed: now.failed.filter((message) => message.id !== id) }));
@@ -65,8 +68,9 @@ export function useUnsent(id: string, onSend: Send, messages: ChatMessage[]) {
   const send = async (message: UnsentMessage): Promise<void> => {
     discard(message);
     const { id, text, listId } = message;
+    const afterErrorId = errorOf(messages, id)?.id ?? null;
     const problem = await onSend(text, listId, id);
-    if (problem !== null) change((now) => ({ ...now, failed: [...now.failed.filter((other) => other.id !== id), { id, text, listId, problem }] }));
+    if (problem !== null) change((now) => ({ ...now, failed: [...now.failed.filter((other) => other.id !== id), { id, text, listId, problem, afterErrorId }] }));
   };
   /** Sends a text. The same one that failed before keeps its ID, because the agent may have it after all. */
   const say = (text: string, listId: string | null) =>

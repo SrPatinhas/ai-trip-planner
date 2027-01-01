@@ -82,10 +82,10 @@ export function Messages({ messages, failed, ...actions }: MessagesProps) {
 type Actions = Pick<MessagesProps, "busy" | "onRetry" | "onDiscard" | "next">;
 
 /** What an error in the conversation says and can do. */
-export function errorActions({ text, error }: ChatMessage, messages: ChatMessage[], failed: FailedMessage[], { busy, onRetry, next }: Actions): ErrorLineProps {
+export function errorActions({ id: errorId, text, error }: ChatMessage, messages: ChatMessage[], failed: FailedMessage[], { busy, onRetry, next }: Actions): ErrorLineProps {
   const about = messages.find(({ id }) => id === error?.messageId);
   // Another try can fail on the way, and then that is the latest reason.
-  const latest = failed.find(({ id }) => id === about?.id);
+  const latest = failed.find(({ id, afterErrorId }) => id === about?.id && afterErrorId === errorId);
   return { text: latest?.problem ?? text, busy, next, onRetry: about && (() => onRetry({ id: about.id, text: about.text, listId: error!.seen })) };
 }
 

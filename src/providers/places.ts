@@ -57,7 +57,7 @@ const articlePage = z.object({
 });
 const articles = z.object({ query: z.object({ pages: z.array(articlePage) }).optional() });
 const text = z.object({ value: z.coerce.string() }).optional();
-const spot = z.object({ lat: z.number(), lon: z.number() });
+const spot = z.object({ lat: z.number(), lon: z.number(), country: z.string().optional() });
 const located = z.object({ query: z.object({ pages: z.array(z.object({ title: z.string(), description: z.string().optional(), coordinates: z.array(spot).optional() })) }).optional() });
 const guides = z.object({
   query: z.object({
@@ -104,10 +104,7 @@ export class LivePlaces implements PlaceProvider {
     // Without an answer, a place with a similar name would be a wild guess. So this fails, and the next message tries again.
     const spot = await this.locate(name, signal);
     const nearby = spot ? await this.airports!.near(spot.at, signal) : [];
-    const country = namedCountry(name);
-    // "Springfield, Japan" is not the one in Ohio.
-    const isThere = !country || nearby.some((airport) => airport.country === country);
-    const near = spot && isThere ? placeOptions(nearby, spot.at) : [];
+    const near = spot ? placeOptions(nearby, spot.at) : [];
     if (spot && near.length > 0) {
       // The middle of a region is no place to measure from.
       return spot.isArea ? { problem: "area", at: null, options: near.map((option) => ({ ...option, km: null })) } : { problem: "near", at: spot.at, options: near };
@@ -118,14 +115,14 @@ export class LivePlaces implements PlaceProvider {
 
   /** Where a place without an airport is. */
   private async locate(name: string, signal?: AbortSignal): Promise<{ at: Point; isArea: boolean } | null> {
-    // A country in the name is checked with the airports there, because the page may only say "Portuguese".
-    const wanted = simple(namedCountry(name) ? cityOf(name) : name).split(" ");
+    const country = namedCountry(name);
+    const wanted = simple(country ? cityOf(name) : name).split(" ");
     const pointOf = ({ query }: z.infer<typeof located>) => {
       const page = query?.pages[0];
       const [at] = page?.coordinates ?? [];
-      return page && at ? { title: page.title, at: { lat: at.lat, lng: at.lon }, isArea: isArea(page.description ?? "") } : null;
+      return page && at && (!country || at.country === country) ? { title: page.title, at: { lat: at.lat, lng: at.lon }, isArea: isArea(page.description ?? "") } : null;
     };
-    const ask = (params: Record<string, string>) => patiently(() => this.ask(located, signal, { ...params, prop: "coordinates|description" }), SHORT_WAITS_MS, signal);
+    const ask = (params: Record<string, string>) => patiently(() => this.ask(located, signal, { ...params, prop: "coordinates|description", coprop: "country" }), SHORT_WAITS_MS, signal);
     const exact = pointOf(await ask({ titles: name, redirects: "1" }));
     if (exact) return exact;
     const found = pointOf(await ask({ generator: "search", gsrsearch: name, gsrlimit: "1" }));

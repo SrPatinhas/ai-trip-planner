@@ -245,7 +245,7 @@ export class DuffelFlights implements FlightProvider {
       if (options.length > 0) return { problem: "country", options };
     }
     if (found.status === "found") return null;
-    const options = found.status === "unsure" ? placeOptions(matches).filter((option) => found.choices.includes(option.name)) : [];
+    const options = found.status === "unsure" ? placeOptions(matches, null, found.choices) : [];
     return { problem: found.status === "unsure" && found.isShared ? "name" : "unknown", options };
   }
 

@@ -64,11 +64,11 @@ export interface PlaceQuestion extends PlaceChoices {
 export const MAX_PLACES = 8;
 
 /** One option for each city, in the order of the provider. */
-export function placeOptions(matches: CityMatch[], from: Point | null = null): PlaceOption[] {
+export function placeOptions(matches: CityMatch[], from: Point | null = null, choices?: readonly string[]): PlaceOption[] {
   const options = new Map<string, PlaceOption>();
   for (const match of matches) {
     const name = choiceName(match, matches);
-    if (!name || options.has(name)) continue;
+    if (!name || (choices && !choices.includes(name)) || options.has(name)) continue;
     const same = matches.filter((other) => !other.isCity && choiceName(other, matches) === name);
     const at = match.at ?? same.find((other) => other.at)?.at ?? null;
     options.set(name, {
@@ -145,7 +145,7 @@ export function placeNamed(text: string, options: PlaceOption[]): PlaceOption | 
   return (
     options.find(({ name }) => simple(name) === said) ??
     isNamed(({ name, city, known, code, airport }) =>
-      [city, known, code, airport, known && `${city} ${known}`, withoutChoiceAirportCode(name), choiceAirportCode(name)].some((one) => one && simple(one) === said),
+      [city, known, code, airport, known && `${city} ${known}`, known && `${known}, ${countryIn(name)}`, withoutChoiceAirportCode(name), choiceAirportCode(name)].some((one) => one && simple(one) === said),
     )
   );
 }
@@ -155,13 +155,14 @@ const NUMBERS = ["one", "two", "three", "four", "five", "six", "seven", "eight"]
 const NUMBERED = new RegExp(`^(?:the )?(?:(?:(?:number|option) )?(\\d|${NUMBERS.join("|")})|(\\d)(?:st|nd|rd|th)(?: one)?|(${ORDINALS.join("|")})(?: one)?)$`);
 
 /** The option that a short answer chooses, by its name or its number. Anything more needs the LLM. */
-export function chosenPlace(answer: string, options: PlaceOption[]): { option: PlaceOption; isNumber: boolean } | null {
+export function chosenPlace(answer: string, options: PlaceOption[], field: PlaceQuestion["field"]): { option: PlaceOption; isNumber: boolean } | null {
   if (answer.includes("?")) return null;
   const named = (text: string) => {
     const option = placeNamed(text, options);
     return option && { option, isNumber: false };
   };
   const words = simple(answer).split(" ");
+  const wrongDirection = field === "destination" ? "from" : "to";
   const bare = simple(answer).replace(/^(?:ok |okay |yes )?/, "").replace(/ please$/, "");
   const match = NUMBERED.exec(bare);
   if (match) {
@@ -174,6 +175,7 @@ export function chosenPlace(answer: string, options: PlaceOption[]): { option: P
   if (direct) return direct;
   // "I'd like to go to Sal, please", but not the start of "La Palma".
   while (words.length > 1 && (FILLERS.has(words[0]!) || ["d", "ll", "fly", "take", "choose", "island", "leave", "from"].includes(words[0]!))) {
+    if (words[0] === wrongDirection && !(wrongDirection === "to" && /^(fly|go|leave|take|choose)$/.test(words[1]!))) return null;
     words.shift();
     const found = named(words.join(" "));
     if (found) return found;

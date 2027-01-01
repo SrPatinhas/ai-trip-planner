@@ -460,6 +460,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       return null;
     }
 
+    let refund = false;
     await this.work(async () => {
       // From here on, only the cleaned message is stored and sent to the LLM.
       const { text: message, removed } = removePrivateDetails(typed, this.tripToday());
@@ -613,9 +614,9 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       if (changed || picked) await this.continueTrip(lead);
       const { text: reply } = await this.setWatch(watch);
       this.say("assistant", changed || picked ? reply : [...lead, reply].filter(Boolean).join(" "));
-    });
+    }, (error) => { refund = isAiUsedUp(error); });
     // It cost nothing, so the user doesn't lose one of the messages of the day.
-    if (isAiUsedUp(this.lastFailure) && !this.state.cleared) await this.refund("messages", day);
+    if (refund && !this.state.cleared) await this.refund("messages", day);
     return null;
   }
 
@@ -1650,13 +1651,13 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
    * Runs one action at a time, so two of them can never change the trip at once.
    * Returns why it did not do what was asked, or null.
    */
-  private async work(action: () => Promise<void>): Promise<string | null> {
+  private async work(action: () => Promise<void>, onFailure?: (error: unknown) => void): Promise<string | null> {
     this.assertReady();
     this.update({ busy: true });
     this.lastFailure = null;
     this.refusal = null;
     let refusal: string | null = null;
-    this.current = this.finish(action).then(() => {
+    this.current = this.finish(action, onFailure).then(() => {
       refusal = this.refusal;
     });
     await this.current;
@@ -1669,11 +1670,12 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     this.say("assistant", text);
   }
 
-  private async finish(action: () => Promise<void>): Promise<void> {
+  private async finish(action: () => Promise<void>, onFailure?: (error: unknown) => void): Promise<void> {
     try {
       await action();
     } catch (error) {
       this.lastFailure = error;
+      onFailure?.(error);
       if (this.state.cleared) return;
       console.error("An action failed", error);
       const text = explainFailure(error);
@@ -1892,7 +1894,16 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     const option = question.field === "destination" && this.state.placeQuestion?.id !== question.id && described.find(({ name }) => name === destination);
     if (!option) return;
     const name = stayTown(question, option);
-    if (name !== this.state.stayTown!.name) this.update({ stayTown: { destination: option.name, name } });
+    if (this.state.cleared || destination !== this.state.details.destination || name === this.state.stayTown!.name) return;
+    const { stays, alternatives, research, booking } = this.state;
+    this.update({
+      stayTown: { destination: option.name, name },
+      stays: booking?.running || isHeld(booking, FIRST_STAY) ? stays : noChoice,
+      alternatives: alternatives.map((dates) => ({ ...dates, stays: noChoice })),
+      ...(research?.trip && (research.trip.staysIn ?? research.trip.destination) !== name && {
+        research: { ...research, status: "stopped", trip: null, options: [], isPaid: research.status === "searching" || research.status === "ready" || research.isPaid },
+      }),
+    });
   }
 
   /** What to say when the user has just answered this question, or null. */
@@ -1907,7 +1918,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
   /** What a message that only chooses a place needs no LLM for. Returns whether that was all. */
   private async talkAboutPlace(message: string, lead: string | null, seen: string | null | undefined): Promise<boolean> {
     const question = openPlace(this.state);
-    const chosen = question && chosenPlace(message, question.options);
+    const chosen = question && chosenPlace(message, question.options, question.field);
     if (!chosen) return false;
     if (chosen.isNumber && seen !== undefined && seen !== question.id) {
       this.refuse([lead, "The options have changed since you chose, so I didn't select one."].filter(Boolean).join(" "));
@@ -2188,7 +2199,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     this.update({ research: { ...research, status: "searching", trip, onlyFirst: stops.length > 0, options, unclear: null, isPaid: false } });
     await this.runResearchers(research.id, trip);
     const done = this.state.research;
-    if (this.state.cleared || !done) return;
+    if (this.state.cleared || done?.id !== research.id || done.status !== "searching") return;
 
     if (done.unclear) {
       // Looking up the places costs something too, so only the next try is free.
@@ -2228,7 +2239,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       if (this.state.cleared) return;
       for (const run of runs) if (run.status === "rejected") console.error("An agent that compares dates stopped", run.reason);
       const { research } = this.state;
-      if (!research || research.unclear) return;
+      if (research?.id !== researchId || research.status !== "searching" || research.unclear) return;
       // What an agent did not finish has no answer.
       const settle = (task: DateResearch["options"][number]["dates"][number]["flights"]) =>
         task.status === "done" || task.status === "failed" ? task : { ...task, status: "failed" as const, problem: "The search stopped." };
@@ -2340,7 +2351,8 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
   }
 
   /** Looks for a stay at one place of the trip. */
-  private findStays(key: string, optionId = this.state.option.id): Promise<void> {
+  private async findStays(key: string, optionId = this.state.option.id): Promise<void> {
+    if (key === FIRST_STAY) await atMost(this.names, MAX_STAY_NAMES_WAIT_MS);
     const trip = viewOf(this.state, optionId);
     const { details, stops } = trip;
     const dates = stayDates(trip, key);
@@ -2350,8 +2362,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       // The lookup for the flag may still run, or have failed.
       const known = placeOf(this.state)?.country;
       const country = known ?? (await placeProvider(this.env).countryOf(details.destination, this.searches.signal));
-      if (!stop) await atMost(this.names, MAX_STAY_NAMES_WAIT_MS);
-      const wishes = { ...details, ...dates, destination: staysIn(this.state) ?? details.destination, ...(stop && { destination: stop.destination, stayArea: stop.area }) };
+      const wishes = { ...details, ...dates, destination: staysIn(trip) ?? details.destination, ...(stop && { destination: stop.destination, stayArea: stop.area }) };
       const query: StayQuery = { ...wishes, ...(stop ? { near: country } : { country }) };
       const offers = await stayProvider(this.env).search(query, this.searches.signal);
       const prices = offers.flatMap((offer) =>
@@ -2407,6 +2418,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     const inputs = searchInputs(part, viewOf(this.state, optionId), key);
     const store = (choice: Choice<unknown>) => {
       const { option, alternatives, moreStays } = this.state;
+      if (part === "stays" && key === FIRST_STAY && inputs !== searchInputs(part, viewOf(this.state, optionId), key)) return;
       const changes = (before: TripState["moreStays"] = {}) =>
         part === "stays" && key !== FIRST_STAY ? { moreStays: { ...before, [key]: choice as Choice<StayOffer> } } : { [part]: choice };
       if (optionId === option.id) return this.update(changes(moreStays));

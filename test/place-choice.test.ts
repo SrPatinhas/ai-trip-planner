@@ -2,7 +2,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Reading } from "../src/agent/assistant";
-import { openPlace, shownList, shownListId } from "../src/agent/state";
+import { noChoice, openPlace, searchInputs, shownList, shownListId } from "../src/agent/state";
 import type { TripAgent } from "../src/agent/trip-agent";
 import type { CityMatch } from "../src/domain/cities";
 import { around, fitMap, kmBetween } from "../src/domain/geo";
@@ -64,6 +64,21 @@ describe("the options", () => {
     expect(found.map(({ name }) => name)).toEqual(["Springfield (SPI), United States", "Springfield (SGF), United States"]);
   });
 
+  it("keeps a city's airports separate from an airport in another region", () => {
+    const illinois = airport("Springfield, Illinois", "US", "SPI", 39.8, -89.7);
+    const missouri = airport("Springfield, Missouri", "US", "SGF", 37.2, -93.4);
+    const found = placeOptions([{ ...illinois, at: null, isCity: true }, illinois, missouri]);
+    expect(found).toMatchObject([
+      { name: "Springfield (SPI), United States", airport: illinois.name, at: illinois.at },
+      { name: "Springfield (SGF), United States", airport: missouri.name, at: missouri.at },
+    ]);
+  });
+
+  it("leaves destination replies to the planner when asked for an origin", () => {
+    expect(chosenPlace("fly to Sal", options, "origin")).toBeNull();
+    expect(chosenPlace("fly from Sal", options, "origin")?.option.code).toBe("SID");
+  });
+
   it("tell two airports of an island apart, and have no region in their name", () => {
     const found = placeOptions([airport("Tenerife", "ES", "TFS", 28, -16.6), airport("Tenerife", "ES", "TFN", 28.5, -16.3), airport("Alajero, La Gomera Island", "ES", "GMZ", 28, -17.2)]);
     expect(found.map(({ name }) => name)).toEqual(["Tenerife (TFS), Spain", "Tenerife (TFN), Spain", "Alajero, Spain"]);
@@ -71,11 +86,11 @@ describe("the options", () => {
   });
 
   it.each([
-    ["Sal", "Espargos"], ["to Sal, please", "Espargos"], ["I'd like to go to the island of Sal", "Espargos"], ["SID", "Espargos"], ["Praia, Cape Verde", "Praia"],
+    ["Sal", "Espargos"], ["Sal, Cape Verde", "Espargos"], ["from Sal", null], ["to Sal, please", "Espargos"], ["I'd like to go to the island of Sal", "Espargos"], ["SID", "Espargos"], ["Praia, Cape Verde", "Praia"],
     ["the second one", "Espargos"], ["2", "Espargos"], ["number three", "São Filipe"], ["3rd", "São Filipe"], ["sao filipe", "São Filipe"],
     ["Is Sal nice?", null], ["Sal for 3 people", null], ["Lisbon", null], ["the ninth one", null], ["8", null], ["Cape Verde", null],
   ])("understand %j as %s", (answer, city) => {
-    expect(chosenPlace(answer, options)?.option.city ?? null).toBe(city);
+    expect(chosenPlace(answer, options, "destination")?.option.city ?? null).toBe(city);
   });
 
   it("are asked about in words that work in a call", () => {
@@ -121,7 +136,7 @@ describe("texts from Wikimedia", () => {
 });
 
 /** Answers as Duffel and Wikimedia do. `busy` makes Wikimedia refuse that many questions first. */
-function world({ busy = 0, pages = [{ title: "Sintra", description: "Municipality in the Lisbon Region, Portugal", coordinates: [{ lat: 38.8, lon: -9.39 }] }] as object[] } = {}) {
+function world({ busy = 0, pages = [{ title: "Sintra", description: "Municipality in the Lisbon Region, Portugal", coordinates: [{ lat: 38.8, lon: -9.39, country: "PT" }] }] as object[], extraNearby = [] as CityMatch[] } = {}) {
   const asked: URL[] = [];
   const known: Record<string, CityMatch[]> = { "Cape Verde": CAPE_VERDE, Praia: [CAPE_VERDE[0]!], "Praia, Cape Verde": [CAPE_VERDE[0]!], Lisbon: [airport("Lisbon", "PT", "LIS", 38.78, -9.14)], Sintra: [airport("Sintang-Borneo Island", "ID", "SQG", 0, 111)], Mexico: [airport("Mexico City", "MX", "MEX", 19.4, -99), airport("Cancún", "MX", "CUN", 21, -86.9)] };
   vi.stubGlobal("fetch", async (input: URL | string) => {
@@ -129,7 +144,7 @@ function world({ busy = 0, pages = [{ title: "Sintra", description: "Municipalit
     asked.push(url);
     const ask = url.searchParams;
     if (url.hostname === "api.duffel.com") {
-      const found = ask.has("lat") ? [airport("Porto", "PT", "OPO", 41.25, -8.68), airport("Lisbon", "PT", "LIS", 38.78, -9.14)] : (known[ask.get("query")!] ?? []);
+      const found = ask.has("lat") ? [airport("Porto", "PT", "OPO", 41.25, -8.68), airport("Lisbon", "PT", "LIS", 38.78, -9.14), ...extraNearby] : (known[ask.get("query")!] ?? []);
       return Response.json({ data: found.map(({ code, country, name, city, at }) => ({ iata_code: code, iata_country_code: country, name, city_name: city, type: "airport", latitude: at!.lat, longitude: at!.lng })) });
     }
     if (busy-- > 0) return new Response("You are making too many requests", { status: 429 });
@@ -157,6 +172,22 @@ describe("what a name can mean", () => {
     expect(cities(await live().choices("Mexico"))).toEqual(["Mexico City", "Cancún"]);
   });
 
+  it("offers named choices beyond the first eight distinct Duffel suggestions", async () => {
+    const unrelated = Array.from({ length: 8 }, (_, index) => airport(`Unrelated ${index}`, "US", `AA${index}`, 0, 0));
+    const springfields = [
+      airport("Springfield, Illinois", "US", "SPI", 39.8, -89.7),
+      airport("Springfield, Missouri", "US", "SGF", 37.2, -93.4),
+    ];
+    vi.stubGlobal("fetch", async () => Response.json({ data: [...unrelated, ...springfields].map(({ code, country, name, city, at }) => ({
+      iata_code: code, iata_country_code: country, name, city_name: city, type: "airport", latitude: at!.lat, longitude: at!.lng,
+    })) }));
+    const unclear = await new DuffelFlights("duffel_test_example").unclear("Springfield");
+    expect(unclear).toMatchObject({ problem: "name", options: [
+      { name: "Springfield (SPI), United States" },
+      { name: "Springfield (SGF), United States" },
+    ] });
+  });
+
   it("is nothing else when it is clear", async () => {
     const asked = world();
     expect(await live().choices("Lisbon")).toBeNull();
@@ -171,13 +202,13 @@ describe("what a name can mean", () => {
   });
 
   it("is the same town with its country, but not one in another country", async () => {
-    world();
+    world({ extraNearby: [airport("Badajoz", "ES", "BJZ", 38.89, -6.82)] });
     // The guide has no page with this exact title, so it is a search result.
     const exact = () => vi.spyOn(LivePlaces.prototype as unknown as { ask: () => Promise<unknown> }, "ask").mockResolvedValueOnce({ query: { pages: [{ title: "Sintra, Portugal" }] } });
     exact();
-    expect(await live().choices("Sintra, Portugal")).toMatchObject({ problem: "near", options: [{ city: "Lisbon" }, { city: "Porto" }] });
+    expect(await live().choices("Sintra, Portugal")).toMatchObject({ problem: "near", options: [{ city: "Lisbon" }, { city: "Badajoz" }, { city: "Porto" }] });
     exact();
-    expect((await live().choices("Sintra, Japan"))!.problem).not.toBe("near");
+    expect((await live().choices("Sintra, Spain"))!.problem).not.toBe("near");
   });
 
   it("has no distances in a region", async () => {
@@ -253,7 +284,7 @@ describe("a trip to a place that is not clear", () => {
     expect(shownList(asked)).toBe("places");
     await agent.updateDetails({ origin: "Lisbon", ...LATER, travellers: 2, budget: 900, needsTransport: false });
     expect((await state()).flights.status).toBe("idle");
-    const chosen = await say("Sal");
+    const chosen = await say("Sal, Cape Verde");
     expect(chosen.details.destination).toBe("Espargos, Cape Verde");
     expect(last(chosen)).toMatch(/^Your trip now goes to Espargos, Cape Verde\. I found/);
     expect(chosen).toMatchObject({ placeQuestion: null, flights: { status: "ready" } });
@@ -342,8 +373,27 @@ describe("a trip to a place that is not clear", () => {
     let tell = (_options: PlaceOption[]) => {};
     vi.spyOn(DemoPlaces.prototype, "describe").mockImplementation((async (_options: PlaceOption[], told: typeof tell) => void (tell = told)) as never);
     await inside((instance) => (instance as unknown as { describePlaces: (asked: typeof question) => Promise<void> }).describePlaces(question));
+    const before = await inside((instance) => {
+      const trip = instance.state;
+      const stays = { ...noChoice, status: "ready" as const, inputs: searchInputs("stays", trip) };
+      instance.setState({
+        ...trip,
+        stays,
+        alternatives: [{ id: "b", letter: "B", ...LATER, flights: trip.flights, transport: trip.transport, stays }],
+        research: {
+          id: "old", status: "ready", nights: 4, wishes: [], options: [], onlyFirst: false,
+          trip: { origin: "Lisbon", destination: "Espargos, Cape Verde", staysIn: "Espargos, Cape Verde", travellers: 2, stayType: "hotel", stayArea: "anywhere" },
+        },
+      });
+      return stays.inputs;
+    });
     await inside(() => tell(placeQuestion!.options));
-    expect((await state()).stayTown!.name).toBe("Sal, Cape Verde");
+    const updated = await state();
+    expect(updated.stayTown!.name).toBe("Sal, Cape Verde");
+    expect(searchInputs("stays", updated)).not.toBe(before);
+    expect(updated.stays.status).toBe("idle");
+    expect(updated.alternatives[0]!.stays.status).toBe("idle");
+    expect(updated.research).toMatchObject({ status: "stopped", trip: null, options: [] });
   });
 
   it("waits with the stay search for that name", async () => {

@@ -101,6 +101,39 @@ describe("a message that fails", () => {
     expect(refund).toHaveBeenCalledExactlyOnceWith("messages", expect.any(String));
   });
 
+  it("refunds an exhausted reply even when the next message is queued", async () => {
+    const { agent, refunds } = await start();
+    const refund = await refunds();
+    await runInDurableObject(agent, async (instance: TripAgent) => {
+      const first = Promise.withResolvers<Reading>();
+      const reading = Promise.withResolvers<void>();
+      const read = vi.fn(async () => NOTHING_READ).mockImplementationOnce(() => {
+        reading.resolve();
+        return first.promise;
+      });
+      Object.assign(instance, { assistant: { read } });
+      const requested = Promise.withResolvers<void>();
+      const firstAllowed = Promise.withResolvers<boolean>();
+      const secondAllowed = Promise.withResolvers<boolean>();
+      const budget = instance as unknown as { mayUse: (what: string) => Promise<boolean> };
+      vi.spyOn(budget, "mayUse").mockImplementationOnce(() => firstAllowed.promise).mockImplementationOnce(() => {
+        requested.resolve();
+        return secondAllowed.promise;
+      });
+      const exhausted = instance.sendMessage("to Rome");
+      const queued = instance.sendMessage("for two travellers");
+      await requested.promise;
+      firstAllowed.resolve(true);
+      await reading.promise;
+      secondAllowed.resolve(true);
+      await secondAllowed.promise;
+      first.reject(USED_UP);
+      await Promise.all([exhausted, queued]);
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(refund).toHaveBeenCalledExactlyOnceWith("messages", expect.any(String));
+    });
+  });
+
   it("is said in a call too", async () => {
     const { agent, answer } = await start();
     await answer(USED_UP);

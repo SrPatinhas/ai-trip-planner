@@ -159,7 +159,7 @@ it("takes away a failed message that the agent has after all, and keeps what was
 });
 
 it("knows which failed messages the agent has", () => {
-  const failed = ["a", "b"].map((id) => ({ id, text: id, listId: null, problem: "No." }));
+  const failed = ["a", "b"].map((id) => ({ id, text: id, listId: null, problem: "No.", afterErrorId: null }));
   const now = { draft: "for three", failed };
   expect(withoutReceived(now, new Set(["a"]))).toEqual({ draft: "for three", failed: [failed[1]] });
   expect(withoutReceived(now, new Set())).toBe(now);
@@ -194,6 +194,18 @@ describe("a message that got no answer", () => {
     expect(await screen.findByText("Not connected.")).toBeTruthy();
     expect(screen.queryByText("The allowance is used up.")).toBeNull();
     expect(screen.getAllByText("to Rome")).toHaveLength(1);
+  });
+
+  it("replaces a local retry failure with a newer planner error for the same message", async () => {
+    const onSend = async () => "Not connected.";
+    const { rerender } = show(onSend, {}, "reconnected");
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Not connected.")).toBeTruthy();
+
+    const newer = [messages[0]!, { ...messages[1]!, id: "e2", text: "The planner timed out." }];
+    rerender(<Chat conversationId="reconnected" {...idle} trip={{ ...empty, messages: newer }} onSend={onSend} />);
+    expect(screen.getByText("The planner timed out.")).toBeTruthy();
+    expect(screen.queryByText("Not connected.")).toBeNull();
   });
 
   it("can't be sent again while the agent works, or when it was a button", async () => {
