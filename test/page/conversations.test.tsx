@@ -150,6 +150,20 @@ describe("the conversations of a browser", () => {
 });
 
 describe("deleting", () => {
+  it("keeps the saved open chat until that chat is deleted", async () => {
+    await use("Rome");
+    await use("Paris");
+    await use("Oslo");
+    const { conversations: [latest, open, other] } = await openBrowser();
+    await rememberOpen(open!.id);
+
+    await forgetTrip(other!.id, other!.tripId!);
+    expect((await openBrowser()).openId).toBe(open!.id);
+
+    await forgetTrip(open!.id, open!.tripId!);
+    expect((await openBrowser()).openId).toBe(latest!.id);
+  });
+
   it("keeps the traveller details and the limits' owner until the last trip goes", async () => {
     const rome = await use("Rome");
     const paris = await use("Paris");

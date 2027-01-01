@@ -75,11 +75,10 @@ const pinnedFirst = (list: Conversation[]) =>
 export async function openBrowser(): Promise<Browser> {
   try {
     const browser = await withStore(async (store) => {
-      const list = await readList(store);
+      const { list, openId } = await readConversations(store);
       const savedOwner: unknown = await settled(store.get(OWNER));
       const owner = typeof savedOwner === "string" ? savedOwner : crypto.randomUUID();
-      const last: unknown = await settled(store.get(OPEN));
-      const open = list.find(({ id }) => id === last) ?? list[0] ?? newConversation();
+      const open = list.find(({ id }) => id === openId) ?? list[0] ?? newConversation();
       if (list.length === 0) list.push(open);
       store.put(owner, OWNER);
       store.put(list, CONVERSATIONS);
@@ -134,7 +133,7 @@ export async function describeConversation(id: string, summary: ConversationSumm
  */
 export const keepTrip = (id: string, tripId: string): Promise<boolean> =>
   withStore(async (store) => {
-    const list = await readList(store);
+    const { list } = await readConversations(store);
     if (!list.some((conversation) => conversation.id === id)) return false;
     store.put(
       list.map((conversation) => (conversation.id === id ? { ...conversation, tripId } : conversation)),
@@ -152,13 +151,14 @@ export const keepTrip = (id: string, tripId: string): Promise<boolean> =>
 export async function forgetTrip(id: string, tripId: string): Promise<void> {
   let last = true;
   try {
-    await change((list) => {
+    await change((list, openId) => {
       const rest = list.filter((conversation) => {
         const isOther = conversation.tripId !== undefined && conversation.tripId !== tripId;
         return conversation.id !== id || isOther;
       });
       last = rest.length === 0;
-      return { list: rest, openId: latestFirst(rest)[0]?.id };
+      const removedOpen = openId === id && rest.length < list.length;
+      return { list: rest, openId: removedOpen ? latestFirst(rest)[0]?.id : undefined };
     });
   } finally {
     // Also when the list can't be read, because the details are the most private part.
@@ -176,7 +176,8 @@ export async function forgetTrip(id: string, tripId: string): Promise<void> {
 export async function forgetEverything(): Promise<boolean> {
   try {
     const cleared = await withStore(async (store) => {
-      if ((await readList(store)).some(({ tripId }) => tripId !== undefined)) return false;
+      const { list } = await readConversations(store);
+      if (list.some(({ tripId }) => tripId !== undefined)) return false;
       store.clear();
       return true;
     });
@@ -216,11 +217,11 @@ function tellOtherTabs(): void {
 
 /** Changes the list in one transaction and returns `openId`. Without it, the open conversation stays the same. */
 async function change(
-  action: (list: Conversation[]) => { list: Conversation[]; openId?: string },
+  action: (list: Conversation[], savedOpenId: string | undefined) => { list: Conversation[]; openId?: string },
 ): Promise<string | undefined> {
   const chosen = await withStore(async (store) => {
-    const before = await readList(store);
-    const { list, openId } = action(before);
+    const before = await readConversations(store);
+    const { list, openId } = action(before.list, before.openId);
     store.put(list, CONVERSATIONS);
     if (openId) store.put(openId, OPEN);
     else if (list.length === 0) store.delete(OPEN);
@@ -230,12 +231,14 @@ async function change(
   return chosen;
 }
 
-/** The saved list. A trip from a version without a list is its first entry, so that no trip is lost. */
-async function readList(store: IDBObjectStore): Promise<Conversation[]> {
+/** The saved list and open ID. A trip from a version without a list becomes its first entry. */
+async function readConversations(store: IDBObjectStore): Promise<{ list: Conversation[]; openId: string | undefined }> {
   const saved: unknown = await settled(store.get(CONVERSATIONS));
   const list = Array.isArray(saved) ? (saved as Conversation[]) : [];
   const last: unknown = await settled(store.get(OPEN));
-  return typeof last === "string" && !list.some(({ id }) => id === last) ? [...list, newConversation(last)] : list;
+  const openId = typeof last === "string" ? last : undefined;
+  if (openId !== undefined && !list.some(({ id }) => id === openId)) list.push(newConversation(openId));
+  return { list, openId };
 }
 
 /**
@@ -245,7 +248,8 @@ async function readList(store: IDBObjectStore): Promise<Conversation[]> {
  */
 export const claimPush = (tripId: string): Promise<boolean> =>
   withStore(async (store) => {
-    if (!(await readList(store)).some((conversation) => conversation.tripId === tripId)) return false;
+    const { list } = await readConversations(store);
+    if (!list.some((conversation) => conversation.tripId === tripId)) return false;
     store.put(tripId, PUSH_OWNER);
     return true;
   });
