@@ -232,19 +232,25 @@ describe("a comparison", () => {
     expect(refused).toBe(4);
   });
 
-  it("asks which place is meant, and that costs no comparison", async () => {
+  it("asks which place is meant, and only the next try is free", async () => {
     const real = DemoFlights.prototype.search;
     vi.spyOn(DemoFlights.prototype, "search").mockImplementation(function (this: DemoFlights, query) {
-      return query.destination === "Rome" ? Promise.reject(new UnclearPlaceError("Rome", ["Rome, Italy", "Rome, United States"], true)) : real.call(this, query);
+      return !query.destination.includes("Italy") ? Promise.reject(new UnclearPlaceError("Rome", ["Rome, Italy", "Rome, United States"], true)) : real.call(this, query);
     });
     const { agent, say, state } = await start();
     const unclear = await say(QUESTION);
     expect(last(unclear)).toBe("There is more than one Rome. Do you mean “Rome, Italy” or “Rome, United States”?");
     expect(unclear.research).toMatchObject({ status: "waiting", options: [] });
+    const used = () =>
+      runInDurableObject(exports.UsageLimits.getByName("all-visitors"), (_instance, { storage }) => storage.sql.exec("SELECT count FROM totals WHERE what = 'comparisons'").one().count);
+    // Trying one unclear name after the other uses up the limit.
+    await agent.updateDetails({ destination: "Springfield" });
+    expect(await used()).toBe(1);
+    await agent.updateDetails({ destination: "Birmingham" });
+    expect(await used()).toBe(2);
     await agent.updateDetails({ destination: "Rome, Italy" });
     expect((await state()).research).toMatchObject({ status: "ready", trip: { destination: "Rome, Italy" } });
-    const counts = await runInDurableObject(exports.UsageLimits.getByName("all-visitors"), (_instance, { storage }) => storage.sql.exec("SELECT count FROM totals WHERE what = 'comparisons'").toArray());
-    expect(counts).toEqual([{ count: 1 }]);
+    expect(await used()).toBe(2);
   });
 
   it("stops at its daily limit, and the trip goes on", async () => {

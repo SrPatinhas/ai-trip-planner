@@ -2005,8 +2005,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     // Days can pass until the trip has everything.
     const still = readWishes(research.wishes, today);
     if ("problem" in still) return end(still.problem);
-    const day = this.today();
-    if (!(await this.mayUse("comparisons"))) return end(limitMessage("comparisons"));
+    if (!research.isPaid && !(await this.mayUse("comparisons"))) return end(limitMessage("comparisons"));
 
     const trip: ResearchTrip = {
       origin: details.origin!,
@@ -2016,15 +2015,14 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       stayArea: details.stayArea ?? ANYWHERE,
     };
     const options = planResearch(still.wishes, research.nights, today);
-    this.update({ research: { ...research, status: "searching", trip, onlyFirst: stops.length > 0, options, unclear: null } });
+    this.update({ research: { ...research, status: "searching", trip, onlyFirst: stops.length > 0, options, unclear: null, isPaid: false } });
     await this.runResearchers(research.id, trip);
     const done = this.state.research;
     if (this.state.cleared || !done) return;
 
     if (done.unclear) {
-      // Nothing was searched, so it was no comparison yet.
-      await this.refund("comparisons", day);
-      this.update({ research: { ...done, status: "waiting", options: [] } });
+      // Looking up the places costs something too, so only the next try is free.
+      this.update({ research: { ...done, status: "waiting", options: [], isPaid: !research.isPaid } });
       return reply(done.unclear.problem);
     }
     if (foundNothing(done)) {

@@ -82,6 +82,8 @@ export interface DateResearch {
   /** True when the trip has more places, which the comparison leaves out. */
   onlyFirst: boolean;
   options: ResearchOption[];
+  /** True when it was counted, but a place was not clear. Then it can start once more without counting again. */
+  isPaid?: boolean;
   /** When a place was not clear: what the user called it, and what it can be. */
   unclear?: { place: string; choices: string[]; problem: string } | null;
 }
