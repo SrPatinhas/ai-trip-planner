@@ -423,6 +423,46 @@ describe("a trip to a place that is not clear", () => {
     expect(again.id).not.toBe(first.id);
   });
 
+  it("looks up names again after leaving and returning to a pending destination question", async () => {
+    const { agent, inside, state } = await start();
+    world();
+    await inside((instance) => {
+      Object.assign(instance, { env: { ...(instance as unknown as { env: Env }).env, DEMO: "false" } });
+      instance.setState({ ...instance.state, demo: false });
+    });
+    vi.spyOn(LivePlaces.prototype, "choices").mockImplementation(async (name) =>
+      name === "Cape Verde" ? { problem: "country", at: null, options: placeOptions(CAPE_VERDE) } : null);
+    const complete: ((described: PlaceOption[]) => void)[] = [];
+    vi.spyOn(LivePlaces.prototype, "describe").mockImplementation((_options, tell) =>
+      new Promise<void>((resolve) => {
+        complete.push((described) => {
+          tell(described);
+          resolve();
+        });
+      }));
+
+    try {
+      await agent.updateDetails({ destination: "Cape Verde" });
+      const first = openPlace(await state());
+      expect(first?.loading).toBe(true);
+      await agent.updateDetails({ destination: "Rome" });
+      await agent.updateDetails({ destination: "Cape Verde" });
+      const returned = openPlace(await state());
+      expect(returned?.loading).toBe(true);
+      expect(returned?.id).not.toBe(first?.id);
+
+      await agent.updateDetails({ destination: "Espargos, Cape Verde" });
+      await inside(() => complete[0]!(options.map((option) => ({ ...option, known: "Old name" }))));
+      expect((await state()).stayTown?.name).toBe("Espargos, Cape Verde");
+      await inside(() => complete[1]!(options));
+      expect((await state()).stayTown?.name).toBe("Sal, Cape Verde");
+    } finally {
+      await inside(() => {
+        for (const finish of complete) finish(options);
+      });
+    }
+  });
+
   it("does not wait for a name for long", async () => {
     const { agent, say, inside } = await start();
     await agent.updateDetails({ origin: "Lisbon", ...LATER, travellers: 2, budget: 900, needsTransport: false, stayType: "hotel", stayArea: "anywhere", nightlyBudget: 300 });
