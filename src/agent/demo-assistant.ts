@@ -30,7 +30,7 @@ export class DemoAssistant implements Assistant {
     const typed = message.trim();
     const withoutForm = typed.replace(FORM_CLAUSE, "").trim();
     if (withoutForm !== typed) {
-      const reading = await this.read(withoutForm, context);
+      const reading = asksForForm(withoutForm) ? onlyChanges({}) : await this.read(withoutForm, context);
       return { ...reading, request: { action: "form" } };
     }
 
@@ -335,7 +335,7 @@ const FORM_REQUEST =
   "(?:(?:fill(?: in| out)?|enter|type|put(?: in)?) (?:the |my |our |a )?(?:trip details|details|fields|form|it(?: in)?)(?: (?:manually|by hand|myself|ourselves|in (?:a|the) form))?|" +
   "(?:show(?: me)?|open|give me|use|want|need|see) (?:a|the) (?:trip )?form|do it (?:manually|by hand|myself|ourselves))(?:,? please)?";
 const FORM_ONLY = new RegExp(`^${FORM_REQUEST}[.?!]*$`, "i");
-const FORM_JOIN = "(?:[.?!,;]\\s+|\\s+(?:and|but)\\s+)";
+const FORM_JOIN = "(?:[.?!,;]\\s+(?:(?:and|but)\\s+)?|\\s+(?:and|but)\\s+)";
 const FORM_CLAUSE = new RegExp(`^${FORM_REQUEST}${FORM_JOIN}|${FORM_JOIN}${FORM_REQUEST}[.?!]*$`, "i");
 
 /** The shortcut is only for messages that ask for the form and give no trip details. */
