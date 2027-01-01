@@ -100,7 +100,7 @@ const GOES_ON = {
   pt: "(?:eu |nós )?(?:quero|queremos|gostaria|gostaríamos|preciso|precisamos|procuro|procuramos|vou|vamos|parto|partimos|saio|saímos|viajo|viajamos|volto|voltamos|sou|somos|estou|estamos|tenho|temos)",
   es: "(?:yo |nosotros )?(?:quiero|queremos|quisiera|quisiéramos|necesito|necesitamos|busco|buscamos|voy|vamos|salgo|salimos|viajo|viajamos|regreso|regresamos|soy|somos|estoy|estamos|tengo|tenemos)",
   fr: "(?:je|nous|on|j['’]\\p{L}+|voudrais|voudrions|cherche|cherchons|veux|voulons|pars|partons|voyage|voyageons|reviens|revenons)",
-  de: "(?:ich|wir|möchte|möchten|will|wollen|suche|suchen|brauche|brauchen|fahre|fahren|reise|reisen|fliege|fliegen|bin|sind|habe|haben)",
+  de: "(?:ich|wir|möchte|möchten|will +(?:nach|zu|reisen|fliegen|fahren|buchen)|wollen|suche|suchen|brauche|brauchen|fahre|fahren|reise|reisen|fliege|fliegen|bin|sind|habe|haben)",
   it: "(?:io |noi )?(?:voglio|vogliamo|vorrei|vorremmo|devo|dobbiamo|cerco|cerchiamo|vado|andiamo|parto|partiamo|viaggio|viaggiamo|torno|torniamo|sono|siamo|abbiamo)",
 } as const;
 /** These follow a name, but can also stand before a birth date. */
@@ -124,8 +124,15 @@ export function withoutForeignDetails(text: string, language: Language): string 
   const word = "\\p{L}[\\p{L}\\p{M}'’-]*";
   const space = "[^\\S\\r\\n]";
   // "And" can join names or start the next part. Small letters don't tell, because many people type without capitals.
-  const names = (label: string, joint: string) =>
-    new RegExp(`(?<!\\p{L})(${label})(?:(?<=:)|(?!\\p{L}))\\s*${word}(?:${joint}(?!(?:${AND[language]})\\s+${next})(?!${next})${word})*`, "giu");
+  const part = `(?!(?:${AND[language]})\\s+${next})(?!${next})${word}`;
+  const names = (label: string, joint: string) => {
+    // A Portuguese line can wrap a name, but only follow it if the entire
+    // next line looks like names and does not start a trip detail.
+    const tripLine = "(?:origem|destino|voos?|ida|regresso|volta|datas?|orçamento|hot[eé]is|hotel)(?!\\p{L})";
+    const wrapped = `${space}*\\r?\\n${space}*(?!${tripLine})(?=${part}(?:${joint}${part})*${space}*(?=\\r?\\n|$))`;
+    const separator = language === "pt" ? `(?:${wrapped}|${joint})` : joint;
+    return new RegExp(`(?<!\\p{L})(${label})(?:(?<=:)|(?!\\p{L}))\\s*${word}(?:${separator}${part})*`, "giu");
+  };
   const birth = `(?<!\\p{L})(${BORN[language]})(?!\\p{L})(?:(?!${goesOn})[^,.;!?\\n\\d]){0,20},?${space}*\\d{1,4}(?:[./ -]+(?:de |del )?[\\p{L}\\d]+\\.?(?:[./ -]*(?:de |del )?\\d{2,4})?)?`;
   const before = { de: `${BEFORE_GEBOREN}|`, fr: "(?<!\\p{L})(n[ée]e?\\s+en)\\s+\\d{4}(?!\\d)()|", pt: "", es: "", it: "" }[language];
   return text
