@@ -628,7 +628,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     // It cost nothing, so the user doesn't lose one of the messages of the day.
     if (isAiUsedUp(failure)) {
       this.report(() => this.usage.aiUsedUp());
-      if (!this.state.cleared) await this.refund("messages", day);
+      await this.refund("messages", day);
     }
     return null;
   }
