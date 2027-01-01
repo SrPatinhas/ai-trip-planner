@@ -234,6 +234,43 @@ describe("SpeechTransport", () => {
     expect(socket.sendJSON).toHaveBeenCalledOnce();
   });
 
+  it("reads answers with a voice of the browser, and doesn't listen to itself", async () => {
+    const said: { text: string; lang: string; onend: () => void }[] = [];
+    const cancel = vi.fn();
+    vi.stubGlobal("SpeechSynthesisUtterance", class { constructor(public text: string) {} });
+    vi.stubGlobal("speechSynthesis", { getVoices: () => [{ lang: "en-GB" }, { lang: "pt-PT" }], speak: (one: never) => said.push(one), cancel });
+    const { socket, transport, playing, receive } = connect();
+    const sent = () => new Uint8Array(vi.mocked(socket.sendBinary).mock.lastCall![0]).some(Boolean);
+    const answer = { type: "transcript_end", text: "Custa 317.32 euros. Qual prefere?" };
+    await receive(answer);
+    expect(said).toEqual([]);
+    transport.readsIn = "pt";
+    await receive(answer);
+    expect(said.map(({ text, lang }) => [text, lang])).toEqual([["Custa 317.32 euros.", "pt-PT"], ["Qual prefere?", "pt-PT"]]);
+    expect(playing.mock.lastCall).toEqual([true]);
+    expect(transport.level()).toBeGreaterThan(0);
+    transport.sendBinary(new Uint8Array([1, 2]).buffer);
+    expect(sent()).toBe(false);
+    said.forEach(({ onend }) => onend());
+    await vi.advanceTimersByTimeAsync(400);
+    expect(playing.mock.lastCall).toEqual([false]);
+    transport.sendBinary(new Uint8Array([1, 2]).buffer);
+    expect(sent()).toBe(true);
+    // The button stops it, and without a voice or sound it stays quiet.
+    await receive(answer);
+    transport.interrupt();
+    expect(cancel).toHaveBeenCalled();
+    expect(playing.mock.lastCall).toEqual([false]);
+    said.length = 0;
+    transport.readsIn = "it";
+    await receive(answer);
+    transport.readsIn = "pt";
+    transport.setSound(false);
+    await receive(answer);
+    expect(said).toEqual([]);
+    vi.unstubAllGlobals();
+  });
+
   it("drops speech that arrives after an interrupt, until the server confirms it", async () => {
     for (const stop of ["button", "voice"]) {
       const { socket, transport, heard, receive } = connect();

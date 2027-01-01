@@ -2,6 +2,8 @@ import { type VoiceTransport, type VoiceTransportCloseInfo, WebSocketVoiceTransp
 
 /** One reading of the loudness for each of these steps. */
 const STEP_SECONDS = 0.05;
+/** How long the room still has the voice of the browser after it stops. */
+const ECHO_MS = 300;
 
 /** Turns encoded speech into its loudness over time, from 0 to 1. */
 export type Measure = (audio: ArrayBuffer) => Promise<{ seconds: number; levels: number[] }>;
@@ -31,6 +33,11 @@ export class SpeechTransport implements VoiceTransport {
   onmessage: ((data: string | ArrayBuffer | Blob) => void) | null = null;
   /** Called when the planner starts and stops being heard. */
   onplaying: ((playing: boolean) => void) | null = null;
+
+  /** The language that the browser reads the answers in, or null when the server sends the speech. */
+  readsIn: string | null = null;
+  /** True while the browser speaks, and a moment longer. */
+  private readingAloud = false;
 
   private inner: VoiceTransport | null = null;
   private sound = true;
@@ -96,7 +103,8 @@ export class SpeechTransport implements VoiceTransport {
   }
 
   sendBinary(data: ArrayBuffer): void {
-    this.inner?.sendBinary(data);
+    // The browser can't tell its own voice from the user's, and the planner would answer itself. Silence keeps the line open.
+    this.inner?.sendBinary(this.readingAloud ? new ArrayBuffer(data.byteLength) : data);
   }
 
   /** Stops what the planner is saying. The server only stops sending, so what has arrived is stopped here. */
@@ -115,6 +123,8 @@ export class SpeechTransport implements VoiceTransport {
   /** How loud the planner is right now, from 0 to 1. */
   level(): number {
     const now = performance.now() / 1000;
+    // The browser doesn't say how loud its voice is.
+    if (this.readingAloud) return 0.25 + 0.1 * Math.sin(now * 6);
     const part = this.parts.findLast(({ start }) => start <= now);
     return part?.levels[Math.floor((now - part.start) / STEP_SECONDS)] ?? 0;
   }
@@ -155,7 +165,7 @@ export class SpeechTransport implements VoiceTransport {
 
   /** The messages after which the client stops playing. */
   private read(text: string): void {
-    let message: { type?: string; status?: string; role?: string };
+    let message: { type?: string; status?: string; role?: string; text?: string };
     try {
       message = JSON.parse(text);
     } catch {
@@ -171,6 +181,36 @@ export class SpeechTransport implements VoiceTransport {
       (message.type === "transcript" && message.role === "user") ||
       (message.type === "status" && message.status === "idle");
     if (stops) this.forget();
+    if (message.type === "transcript_end" && message.text && this.readsIn && this.sound && !this.endingCall) this.readAloud(message.text, this.readsIn);
+  }
+
+  /** Reads an answer with a voice of the browser. Without one for the language, the words are only on the screen. */
+  private readAloud(text: string, language: string): void {
+    const speech = globalThis.speechSynthesis;
+    if (!speech) return;
+    const voices = speech.getVoices();
+    const voice = voices.find(({ lang }) => lang.slice(0, 2).toLowerCase() === language);
+    // The list can still be empty, and then the browser chooses.
+    if (voices.length > 0 && !voice) return;
+    this.forget();
+    const { generation } = this;
+    // In sentences, because some browsers stop in the middle of a long text.
+    const sentences = text.match(/\S.*?(?:[.!?]+(?=\s|$)|$)/gs) ?? [text];
+    let left = sentences.length;
+    const done = () => {
+      left -= 1;
+      if (left > 0 || generation !== this.generation) return;
+      this.timer = setTimeout(() => this.rest(), ECHO_MS);
+    };
+    this.readingAloud = true;
+    this.setPlaying(true);
+    for (const sentence of sentences) {
+      const utterance = new SpeechSynthesisUtterance(sentence.trim());
+      utterance.lang = voice?.lang ?? language;
+      if (voice) utterance.voice = voice;
+      utterance.onend = utterance.onerror = done;
+      speech.speak(utterance);
+    }
   }
 
   private silence(): void {
@@ -203,6 +243,7 @@ export class SpeechTransport implements VoiceTransport {
   /** The speech is stopped. */
   private forget(): void {
     this.generation += 1;
+    if (this.readingAloud) globalThis.speechSynthesis?.cancel();
     this.rest();
   }
 
@@ -211,6 +252,7 @@ export class SpeechTransport implements VoiceTransport {
     clearTimeout(this.timer);
     this.parts = [];
     this.end = 0;
+    this.readingAloud = false;
     this.setPlaying(false);
   }
 

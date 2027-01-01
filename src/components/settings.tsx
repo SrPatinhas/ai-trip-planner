@@ -38,7 +38,7 @@ export function Settings({ open, onOpenChange, name, onName, language, onLanguag
           <Hint>Shown in the sidebar. It stays in this browser and is never sent.</Hint>
         </div>
         <div className="grid gap-1">
-          <Field label="Language of the chat">
+          <Field label="Language of the chat and calls">
             <NativeSelect value={language} onChange={({ target }) => isLanguage(target.value) && onLanguage(target.value)}>
               {Object.entries(LANGUAGES).map(([code, name]) => (
                 <NativeSelectOption key={code} value={code} lang={code}>
@@ -48,7 +48,7 @@ export function Settings({ open, onOpenChange, name, onName, language, onLanguag
             </NativeSelect>
           </Field>
           <Hint>
-            Write in it, and the planner answers in it. The trip planner and the lists stay in English. Each translation uses some of the
+            Write or talk in it, and the planner answers in it. The trip planner and the lists stay in English. Each translation uses some of the
             free AI of the day.
           </Hint>
         </div>
