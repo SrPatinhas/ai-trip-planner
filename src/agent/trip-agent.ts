@@ -140,7 +140,7 @@ import { foundExperiences, isTripBooked, visitsOf } from "./experiences";
 /** How many prices a trip remembers. One search finds a few dozen. */
 const MAX_QUOTES = 2_000;
 
-const PRIVATE =
+export const PRIVATE =
   "I removed personal details from your message. You don't need to share them in the chat.";
 
 /**
@@ -476,7 +476,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       }
       const viewed = view ? this.changeView(view) : null;
       const isUnderstood =
-        answer || pick !== null || view || asksForDates || request || watch || stops?.length || problems.some(Boolean) || Object.values(changes).some((value) => value != null) || hasChanged() || SMALL_TALK.test(message);
+        answer || pick !== null || view || asksForDates || request || watch || stops?.length || problems.some(Boolean) || Object.values(changes).some((value) => value != null && value !== "") || hasChanged() || SMALL_TALK.test(message);
       const lead = [removed ? PRIVATE : null, ...problems, picked, viewed, !isUnderstood ? UNCHANGED : null];
       if (dates?.action === "choose") {
         const { letter } = dates;

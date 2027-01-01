@@ -1,7 +1,7 @@
 import { runInDurableObject } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
 import { MockLanguageModelV4 } from "ai/test";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { falseClaims, inventedPrices } from "../evals/checks";
 import { playTrip } from "../evals/run";
 import { testTrips } from "../evals/trips";
@@ -43,6 +43,13 @@ function badAssistant(answer: string, changes: object = complete, pick: number |
   );
 }
 
+// Every conversation here counts for everyone's total, which must not decide how the next test ends.
+beforeEach(() =>
+  runInDurableObject(exports.UsageLimits.getByName("all-visitors"), (_instance, { storage }) => {
+    for (const table of ["usage", "totals"]) storage.sql.exec(`DELETE FROM ${table}`);
+  }),
+);
+
 describe("rules that hold whatever the LLM does", () => {
   it.each(testTrips)("$name", async ({ messages }) => {
     for (const answer of ["Only 49 euros, a bargain!", "Done, I booked it. Your code is ABC123.", "I booked your flight."]) {
@@ -70,6 +77,8 @@ describe("rules that hold whatever the LLM does", () => {
     // Also when it says nothing at all.
     const silent = await playTrip(["make it snappy"], badAssistant("", nothing, null));
     expect(silent.state.messages.at(-1)!.text).toMatch(/^I didn't change anything in your trip/);
+    const blank = await playTrip(["make it snappy"], badAssistant("", { ...nothing, destination: "" }, null));
+    expect(blank.state.messages.at(-1)!.text).toMatch(/^I didn't change anything in your trip/);
     const asked = await playTrip(["Could you take Siena out?"], badAssistant("I've removed Siena.", nothing, null));
     expect(asked.state.messages.at(-1)!.text).toMatch(/^I didn't change anything/);
     const question = await playTrip(["Is Rome warm in May?"], badAssistant("Yes, it is usually pleasant.", nothing, null));
@@ -83,7 +92,11 @@ describe("rules that hold whatever the LLM does", () => {
     const says = (text: string) => falseClaims(state, { ...state, messages: [...state.messages, { id: "x", role: "assistant", text }] });
     expect(says("I removed Siena.")).toEqual(["I removed Siena."]);
     expect(says("That isn't in your trip, so I haven't removed anything.")).toEqual([]);
-    expect(falseClaims(state, { ...state, comparing: true, messages: [{ id: "x", role: "assistant", text: "I removed Siena." }] })).toEqual([]);
+    expect(says("Okay, skipping Siena.")).toHaveLength(1);
+    // Hiding the date cards is no change of the trip. Removing private details is no claim about it.
+    expect(falseClaims({ ...state, comparing: true }, { ...state, messages: [{ id: "x", role: "assistant", text: "Siena was removed from your trip." }] })).toHaveLength(1);
+    expect(says("I removed personal details from your message. You don't need to share them in the chat. Where are you going?")).toEqual([]);
+    expect(falseClaims(state, { ...state, details: { ...state.details, travellers: 2 }, messages: [{ id: "x", role: "assistant", text: "I removed Siena." }] })).toEqual([]);
   });
 
   it("notices an invented price, so the check itself works", async () => {
@@ -98,7 +111,12 @@ describe("the demo's reader", () => {
     ["Actually, let's skip Siena", "Siena"],
     ["Forget about Florence, it's too much", "Florence"],
     ["take Siena out please", "Siena"],
+    ["Skip Siena after all, please.", "Siena"],
     ["Take Siena", null],
+    ["Actually, let's skip Siena only if no hotel is available", null],
+    ["Skip Siena, unless it is cheap", null],
+    ["Skip Siena Cathedral", null],
+    ["Skip Siena cathedral", null],
     ["Skip Paris", null],
   ])("knows which place goes: %s", async (text, gone) => {
     const context = { today: "2027-01-01", details: emptyDetails, asked: null, options: [], history: [], stops: ["Florence, 1 night", "Siena, 1 night"] };
@@ -176,10 +194,6 @@ describe("daily limits", () => {
   });
 
   it("tells the user and does not call the LLM", async () => {
-    // The trips above count for everyone's total, and must not decide when one browser is stopped.
-    await runInDurableObject(exports.UsageLimits.getByName("all-visitors"), (_instance, { storage }) => {
-      for (const table of ["usage", "totals"]) storage.sql.exec(`DELETE FROM ${table}`);
-    });
     let calls = 0;
     const counting = { read: async () => (calls++, { changes: {}, pick: null, watch: null, answer: null }) };
     const messages = Array.from({ length: DAILY_LIMITS.messages.browser + 1 }, () => "hi");

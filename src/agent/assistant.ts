@@ -207,12 +207,16 @@ const APPROVAL_RULE =
 const BOOKING_CLAIM = /\b(booked|reserved|purchased|paid|cancell?ed)\b/i;
 
 const CHANGED = "removed|deleted|dropped|skipped|added|included|changed|updated|adjusted|moved|switched|swapped|replaced|set|selected|chosen|chose|picked|saved|noted";
+const CHANGING = "removing|deleting|dropping|skipping|adding|including|changing|updating|adjusting|moving|switching|swapping|replacing|setting|selecting|choosing|saving|noting";
 const CHANGES = "remove|delete|drop|skip|add|include|change|update|adjust|move|switch|swap|replace|set|select|choose|pick|save|note";
 /** Says that the trip changed or is about to. Only the code that changes it can know that. */
 const CHANGE_CLAIM = new RegExp(
   [
-    `\\b(?:I|we)(?:['’]ve| have)?(?: (?:just|now|already|also))* (?:${CHANGED})\\b`,
+    // "If we moved the trip" only explains something.
+    `(?<!\\b(?:if|when|once|unless|whether) )\\b(?:I|we)(?:['’]ve| have)?(?: (?:just|now|already|also))* (?:${CHANGED})\\b`,
     `\\b(?:I|we)(?:['’]ll| will|['’]m going to| am going to) (?:${CHANGES})\\b`,
+    `(?:^|[.!] )(?:(?:ok|okay|sure|alright|all right|great|understood|got it)[,.!]? )?(?:${CHANGING})\\b`,
+    `\\b(?:I|we)(?:['’]m|['’]re| am| are) (?:now )?(?:${CHANGING})\\b`,
     `\\b(?:has|have) (?:now |just )?been (?:${CHANGED})\\b`,
     `\\b(?:is|are) now (?:${CHANGED})\\b`,
     "\\byou(?:['’]re| are)? now\\b",
@@ -224,7 +228,7 @@ const CHANGE_CLAIM = new RegExp(
 );
 
 /** Calls have no punctuation, so a question can also start like one. */
-const QUESTION = /[?？]|^(?:(?:and|so|but|ok|okay|well|please|hey|hi|hello)[, ]+)*(?:what|when|where|which|who|whose|why|how|is|are|was|were|do|does|did|can|could|should|would|will|has|have|tell me|explain|describe|any (?:tips|ideas|advice))\b/i;
+const QUESTION = /[?？]|^(?:(?:and|so|but|ok|okay|well|please|hey|hi|hello)[, ]+)*(?:(?:in|on|at|for|during|by|about|with|if) [^.]{1,40}?[, ]+)?(?:what|when|where|which|who|whose|why|how|is|are|was|were|do|does|did|can|could|should|would|will|has|have|tell me|explain|describe|any (?:tips|ideas|advice))\b/i;
 /** Needs no reply of its own. */
 export const SMALL_TALK = /^(?:hi|hello|hey|thanks|thank you|thx|ok|okay|great|perfect|cool|nice|good)\b[^?]{0,20}$/i;
 

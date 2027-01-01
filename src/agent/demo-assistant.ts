@@ -167,10 +167,13 @@ const NIGHTS_IN = new RegExp(`,?(?: ?(?:[Aa]nd|[Tt]hen|[Aa]lso))* ?\\b${COUNT} n
 const ADD = new RegExp(`^(?:[Pp]lease )?(?:[Aa]dd|[Aa]lso (?:visit|stay in)) ${NAME}(?: for ${COUNT} nights?)?`, "u");
 const REMOVE = new RegExp(`^(?:[Pp]lease )?(?:(?:[Aa]ctually|[Oo]k|[Oo]kay),? )?(?:[Ll]et's |[Ww]e can )?(?:[Rr]emove|[Dd]rop|[Ss]kip|[Ff]orget(?: about)?|[Tt]ake(?=.* out\\b)) ${NAME}(?: out\\b)?`, "u");
 
+/** What may follow the name: a courtesy, or a reason. "Only if", or "Siena cathedral", asks for something else. */
+const PLAIN_END = /^(?:,? (?:please|then|after all|altogether|from (?:the|my|our) (?:trip|plan)))*(?:[\s.!]*$|[,.;] (?!.*\b(?:if|unless|only|but|until|except|when)\b))/i;
+
 /** The place of the trip that a plain sentence such as "let's skip Siena" takes out, or null. */
 export function removedStop(text: string, known: string[] = []): StopRequest | null {
-  const name = REMOVE.exec(text)?.[1];
-  return name && known.some((stop) => samePlace(stop.split(",")[0]!, name)) ? { action: "remove", destination: name } : null;
+  const [whole = "", name] = REMOVE.exec(text) ?? [];
+  return name && PLAIN_END.test(text.slice(whole.length)) && known.some((stop) => samePlace(stop.split(",")[0]!, name)) ? { action: "remove", destination: name } : null;
 }
 
 /** Understands "then 2 nights in Florence", "add Siena for 1 night", "remove Siena" and "let's skip Siena". `rest` is the message without them. */
