@@ -206,6 +206,23 @@ describe("what a name can mean", () => {
     expect((await live().choices("Sintra, Japan"))!.problem).not.toBe("near");
   });
 
+  it("prefers confirmed countries and tries other unconfirmed namesakes if needed", async () => {
+    const first = { title: "Newport", coordinates: [{ lat: 41, lon: -71 }] };
+    const second = { title: "Newport", coordinates: [{ lat: 51, lon: -3 }] };
+    const near = vi.fn(async ({ lat }: { lat: number }) => lat === 51
+      ? [airport("Cardiff", "GB", "CWL", 51, -3)]
+      : [airport("Providence", "US", "PVD", 41, -71)]);
+    const provider = new LivePlaces(async () => null, { unclear: async () => ({ problem: "unknown", options: [] }), near });
+    world({ pages: [first, { ...second, coordinates: [{ ...second.coordinates[0]!, country: "GB" }] }] });
+    expect((await provider.choices("Newport, United Kingdom"))?.options[0]?.code).toBe("CWL");
+    expect(near.mock.calls.map(([point]) => point.lat)).toEqual([51]);
+
+    near.mockClear();
+    world({ pages: [first, second] });
+    expect((await provider.choices("Newport, United Kingdom"))?.options[0]?.code).toBe("CWL");
+    expect(near.mock.calls.map(([point]) => point.lat)).toEqual([41, 51]);
+  });
+
   it("has no distances in a region", async () => {
     world({ pages: [{ title: "Azores", description: "Portuguese archipelago in the North Atlantic", coordinates: [{ lat: 38.66, lon: -28 }] }] });
     const found = await live().choices("azores");
@@ -390,14 +407,19 @@ describe("a trip to a place that is not clear", () => {
     const { flights } = await say("Sal");
     const nameIt = async () => {
       await inside((instance) => {
-        Object.assign(instance, { searchedTown: "Espargos, Cape Verde" });
         instance.setState({ ...instance.state, stayTown: { destination: "Espargos, Cape Verde", name: "Espargos, Cape Verde" } });
         (instance as unknown as { nameStayTown: (...given: unknown[]) => void }).nameStayTown(question, question.options);
       });
       await vi.waitFor(async () => expect((await state()).busy).toBe(false));
     };
+    const setTown = (name: string) => inside((instance) =>
+      instance.setState({ ...instance.state, stayTown: { destination: "Espargos, Cape Verde", name } }));
+    await setTown("Espargos, Cape Verde");
     await agent.selectFlight(flights.options[0]!.id, flights.searchId);
     const before = (await state()).stays;
+    await setTown("Sal, Cape Verde");
+    expect(await agent.addDates({ action: "shift", days: 7 })).toBeNull();
+    expect((await state()).alternatives[0]?.stays.status).toBe("ready");
     await nameIt();
     await vi.waitFor(async () => expect((await state()).stays).toMatchObject({ status: "ready" }));
     const after = await state();
@@ -510,6 +532,24 @@ describe("a trip to a place that is not clear", () => {
     expect(shownList(asked)).toBe("places");
     const after = await say("Praia");
     expect(after.research).toMatchObject({ status: "ready", trip: { destination: "Praia, Cape Verde" } });
+  });
+
+  it("withdraws a comparison that priced stays in the fallback town", async () => {
+    const { say, inside, state } = await start();
+    const question = (await say("I want to go to Cape Verde")).placeQuestion!;
+    await say("Sal");
+    await inside((instance) => instance.setState({ ...instance.state, stayTown: { destination: "Espargos, Cape Verde", name: "Espargos, Cape Verde" } }));
+    const year = new Date().getUTCFullYear() + 1;
+    const before = await say(`Is May ${year} or June ${year} better from Lisbon for 2 people, 4 nights?`);
+    expect(before.research).toMatchObject({ status: "ready", trip: { staysIn: "Espargos, Cape Verde" } });
+
+    await inside((instance) => {
+      (instance as unknown as { nameStayTown: (...given: unknown[]) => void }).nameStayTown(question, question.options);
+    });
+    await vi.waitFor(async () => expect((await state()).research).toMatchObject({ status: "stopped", options: [] }));
+    expect(last(await state())).toContain("Compare the dates again for stays in Sal");
+    const after = await say("Compare the dates again.");
+    expect(after.research).toMatchObject({ status: "ready", trip: { staysIn: "Sal, Cape Verde" } });
   });
 
   it("goes on without the question when the check fails, and tries again later", async () => {
