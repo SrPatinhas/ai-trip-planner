@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import {
   type Browser,
@@ -10,6 +10,7 @@ import {
   rememberOpen,
   renameConversation,
   startConversation,
+  startReplacement,
   undoReplacement,
 } from "../lib/browser-id";
 import { isCurrency } from "../domain/currency";
@@ -30,6 +31,7 @@ export function App() {
   const [settings, setSettings] = useState(false);
   const [deletingAll, setDeletingAll] = useState(false);
   const [deleting, setDeleting] = useState<Conversation>();
+  const createdReplacement = useRef<{ kept: string; id: string } | undefined>(undefined);
   const [renamingId, setRenamingId] = useState<string>();
   const [name, setName] = useSavedText("name", "");
   const [savedCurrency, setCurrency] = useSavedText("currency", "");
@@ -63,18 +65,22 @@ export function App() {
 
   /** Shows a new conversation in place of one that is about to be deleted. */
   async function replace(id: string) {
-    const started = await startConversation(id);
+    const started = await startReplacement(id);
+    if (started?.created) createdReplacement.current = { kept: id, id: started.id };
     const next = await openBrowser();
     if (!started || !next.saved) throw new Error("Could not start a conversation");
     // At once, or the page would still show the old trip while it is being deleted.
-    flushSync(() => setBrowser({ ...next, openId: started }));
+    flushSync(() => setBrowser({ ...next, openId: started.id }));
   }
 
   /** Closes the popup of a trip that stays, also after a deletion that failed. */
   async function keep(id: string) {
+    const replacement = createdReplacement.current;
+    createdReplacement.current = undefined;
     setDeleting(undefined);
+    if (replacement?.kept !== id) return;
     try {
-      const reopened = await undoReplacement(id);
+      const reopened = await undoReplacement(id, replacement.id);
       if (reopened) setBrowser({ ...(await openBrowser()), openId: reopened });
     } catch (error) {
       console.error("Could not go back to the trip", error);
@@ -132,7 +138,10 @@ export function App() {
           onDelete={async () => {
             if (deleting.id === openId) await replace(openId);
           }}
-          onDeleted={() => setDeleting(undefined)}
+          onDeleted={() => {
+            createdReplacement.current = undefined;
+            setDeleting(undefined);
+          }}
         />
       )}
       <Settings

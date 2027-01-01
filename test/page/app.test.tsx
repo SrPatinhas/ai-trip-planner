@@ -276,16 +276,47 @@ describe("deleting one chat of the list", () => {
     expect((await browser.openBrowser()).conversations.map(({ id }) => id)).toContain(second);
   });
 
+  async function fillConversations() {
+    const ids: string[] = [];
+    for (let count = 0; count < browser.MAX_CONVERSATIONS; count++) {
+      const id = (await browser.startConversation())!;
+      await browser.describeConversation(id, { ...summary, destination: `Place ${count}.` }, true);
+      await browser.keepTrip(id, `trip-${id}`);
+      ids.push(id);
+    }
+    return ids;
+  }
+
+  it.each([false, true])("keeps another tab's pending replacement when closing the deletion dialog (attempted: %s)", async (attempted) => {
+    const ids = await fillConversations();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(connectTrip).mockImplementationOnce(async (id) => ({
+      id, state: { tripId: `trip-${id}`, booking: null } as never, close: () => {}, delete: async () => { throw new Error("offline"); },
+    }));
+    render(<App />);
+    const first = await openId();
+    let pending: string | undefined;
+    await act(async () => { pending = (await browser.startReplacement(ids[0]!))?.id; });
+    expect(pending).toBeTruthy();
+    const last = `Place ${browser.MAX_CONVERSATIONS - 1}.`;
+    await userEvent.click(await screen.findByRole("button", { name: `Options for ${last}` }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+    if (attempted) {
+      await userEvent.click(await screen.findByRole("button", { name: "Delete it" }));
+      await screen.findByRole("alert");
+      expect(await openId()).toBe(pending);
+    }
+    await userEvent.click(await screen.findByRole("button", { name: "Keep the trip" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect((await browser.openBrowser()).conversations.map(({ id }) => id)).toEqual(expect.arrayContaining([pending, first]));
+  });
+
   it("goes back to the trip when a full list has no room for its replacement after all", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     vi.mocked(connectTrip).mockImplementation(async (id) => ({
       id, state: { tripId: `trip-${id}`, booking: null } as never, close: () => {}, delete: async () => { throw new Error("offline"); },
     }));
-    for (let count = 0; count < browser.MAX_CONVERSATIONS; count++) {
-      const id = (await browser.startConversation())!;
-      await browser.describeConversation(id, { ...summary, destination: `Place ${count}.` }, true);
-      await browser.keepTrip(id, `trip-${id}`);
-    }
+    await fillConversations();
     render(<App />);
     const first = await openId();
     const last = `Place ${browser.MAX_CONVERSATIONS - 1}.`;

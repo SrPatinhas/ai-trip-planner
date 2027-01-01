@@ -102,22 +102,33 @@ export async function openBrowser(): Promise<Browser> {
  * undefined when the list is full. `replacing` names one that is about to be
  * deleted, so that the new one always fits.
  */
-export const startConversation = (replacing?: string): Promise<string | undefined> =>
-  change((list) => {
+export const startConversation = async (replacing?: string): Promise<string | undefined> =>
+  (await startWithResult(replacing))?.id;
+
+/** Opens a replacement and reports whether it was created by this deletion. */
+export const startReplacement = (replacing: string) => startWithResult(replacing);
+
+async function startWithResult(replacing?: string): Promise<{ id: string; created: boolean } | undefined> {
+  let created = false;
+  const id = await change((list) => {
     const unused = list.find(({ id, usedAt }) => usedAt === null && id !== replacing);
     if (unused) return { list, openId: unused.id };
     if (list.length >= MAX_CONVERSATIONS && !replacing) return { list };
     const conversation = newConversation();
+    created = true;
     return { list: [...list, conversation], openId: conversation.id };
   });
+  return id ? { id, created } : undefined;
+}
 
 /**
  * Takes back a replacement when the deletion did not happen and the list would
  * stay above its limit. Returns the conversation to open again, if so.
  */
-export const undoReplacement = (kept: string): Promise<string | undefined> =>
+export const undoReplacement = (kept: string, replacement: string): Promise<string | undefined> =>
   change((list) => {
-    const extra = list.length > MAX_CONVERSATIONS ? list.find(({ id, usedAt }) => usedAt === null && id !== kept) : undefined;
+    if (list.length <= MAX_CONVERSATIONS || !list.some(({ id }) => id === kept)) return { list };
+    const extra = list.find(({ id, usedAt }) => id === replacement && id !== kept && usedAt === null);
     return extra ? { list: list.filter((conversation) => conversation !== extra), openId: kept } : { list };
   });
 
