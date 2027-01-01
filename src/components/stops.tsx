@@ -62,7 +62,9 @@ export function Stops({ trip, onStop, drafts }: {
 
   async function add() {
     const problem = await onStop({ action: "set", destination: place, nights: count ? Number(count) : null });
-    if (!problem) setDrafts((draft) => ({ ...draft, place: "", count: "" }));
+    if (!problem) {
+      setDrafts((current) => current.place === place && current.count === count ? { ...current, place: "", count: "" } : current);
+    }
     return problem;
   }
 
@@ -78,7 +80,11 @@ export function Stops({ trip, onStop, drafts }: {
             <StopItem
               key={stop.id} number={index + 2} stop={stop} trip={trip} next={section} onStop={onStop}
               edit={edits?.[stop.id] ?? null}
-              setEdit={(edit) => setDrafts((draft) => ({ ...draft, edits: { ...draft.edits, [stop.id]: edit } }))}
+              setEdit={(update) => setDrafts((draft) => {
+                const before = draft.edits?.[stop.id] ?? null;
+                const after = typeof update === "function" ? update(before) : update;
+                return after === before ? draft : { ...draft, edits: { ...draft.edits, [stop.id]: after } };
+              })}
             />
           ))}
         </ol>
@@ -131,7 +137,7 @@ interface StopItemProps {
   next: RefObject<HTMLElement | null>;
   onStop: OnStop;
   edit: StopEdit | null;
-  setEdit: (edit: StopEdit | null) => void;
+  setEdit: Dispatch<SetStateAction<StopEdit | null>>;
 }
 
 function StopItem({ number, stop, trip, next, onStop, edit, setEdit }: StopItemProps) {
@@ -144,7 +150,7 @@ function StopItem({ number, stop, trip, next, onStop, edit, setEdit }: StopItemP
 
   async function save() {
     const problem = await onStop({ action: "set", destination, nights: Number(typed.nights), area: typed.area.trim() || ANYWHERE });
-    if (!problem) setEdit(null);
+    if (!problem) setEdit((current) => current?.nights === typed.nights && current.area === typed.area ? null : current);
     return problem;
   }
 

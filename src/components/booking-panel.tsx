@@ -13,6 +13,7 @@ import { type BookingLock, CancelDialog, lockOn } from "./booking-lock";
 import { Hint, Section } from "./section";
 import { TravellersForm } from "./travellers-form";
 import { Badge } from "./ui/badge";
+import { useMoney } from "../lib/use-money";
 
 interface BookingPanelProps {
   trip: TripState;
@@ -188,6 +189,7 @@ function Item({ item, isDraft, lock, idle, online, hasParty, readParty, onApprov
     return party ? onApprove(approvalId!, price, party) : "Save the traveller details first.";
   }
 
+  const { about } = useMoney();
   return (
     <li
       ref={self}
@@ -205,7 +207,8 @@ function Item({ item, isDraft, lock, idle, online, hasParty, readParty, onApprov
       {terms && <Hint>{terms}</Hint>}
       <p>
         {formatMoney(price)}
-        {payAtStay && ` plus ${formatMoney(payAtStay)} paid at the stay`}
+        {about(price)}
+        {payAtStay && ` plus ${formatMoney(payAtStay)}${about(payAtStay)} paid at the stay`}
         {status === "approval" && previousPrice && (
           <span className="text-destructive"> changed from {formatMoney(previousPrice)}</span>
         )}

@@ -1,5 +1,6 @@
 import handler from "@tanstack/react-start/server-entry";
 import { routeAgentRequest } from "agents";
+import { ratesResponse } from "./providers/rates";
 import { isTripConnection, limitConnections, requireBrowserId, secured } from "./agent/access";
 
 export { TripAgent } from "./agent/trip-agent";
@@ -9,6 +10,7 @@ export { BookingWorkflow } from "./workflows/booking";
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
+    if (new URL(request.url).pathname === "/api/rates") return secured(await ratesResponse(request, env));
     // The library also routes to agents inside an agent, past the checks below. Only a trip itself is reachable.
     if (!isTripConnection(request)) return secured(await handler.fetch(request));
     const agentResponse = await routeAgentRequest(request, env, {

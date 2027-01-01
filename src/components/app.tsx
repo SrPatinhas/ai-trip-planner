@@ -13,7 +13,9 @@ import {
   startReplacement,
   undoReplacement,
 } from "../lib/browser-id";
+import { isCurrency } from "../domain/currency";
 import { useSavedText } from "../lib/preferences";
+import { ExchangeContext, useExchange } from "../lib/use-money";
 import { DeleteAll } from "./delete-all";
 import { DeleteConversation } from "./delete-conversation";
 import { FullPage } from "./full-page";
@@ -32,6 +34,9 @@ export function App() {
   const replacementId = useRef<string>(undefined);
   const [renamingId, setRenamingId] = useState<string>();
   const [name, setName] = useSavedText("name", "");
+  const [savedCurrency, setCurrency] = useSavedText("currency", "");
+  const currency = isCurrency(savedCurrency) ? savedCurrency : null;
+  const { exchange, failed } = useExchange(currency);
 
   useEffect(() => {
     void openBrowser({ adoptOpen: true }).then(setBrowser);
@@ -96,7 +101,7 @@ export function App() {
   }
 
   return (
-    <>
+    <ExchangeContext value={exchange}>
       <TripApp
         // Everything on screen belongs to one conversation.
         key={openId}
@@ -146,11 +151,15 @@ export function App() {
         onOpenChange={setSettings}
         name={name}
         onName={setName}
+        currency={currency}
+        onCurrency={(next) => setCurrency(next ?? "")}
+        ratesOf={exchange?.date ?? null}
+        ratesFailed={failed}
         onDeleteAll={() => {
           setSettings(false);
           setDeletingAll(true);
         }}
       />
-    </>
+    </ExchangeContext>
   );
 }

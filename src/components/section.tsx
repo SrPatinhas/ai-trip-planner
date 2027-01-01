@@ -4,6 +4,7 @@ import { cn } from "@/lib/utils";
 import { currencyFormatter } from "../domain/format";
 import type { Money } from "../domain/money";
 import { Card, CardContent, CardHeader } from "./ui/card";
+import { useMoney } from "../lib/use-money";
 
 interface SectionProps extends Omit<ComponentProps<typeof Card>, "title"> {
   title: string;
@@ -43,12 +44,14 @@ export const Hint = ({ className, ...props }: ComponentProps<"small">) => (
 
 /** One traveller's share of a price for everyone, in each currency. Rounded, so it says "about" when the shares don't add up. */
 export function Each({ prices, travellers }: { prices: Money[]; travellers: number }) {
+  const { convert } = useMoney();
   if (travellers < 2) return null;
-  const shares = prices.map(({ amount, currency }) => {
+  const shares = prices.map((price) => {
+    const { amount, currency } = convert(price);
     const formatter = currencyFormatter(currency);
     const digits = formatter.resolvedOptions().maximumFractionDigits ?? 0;
     return {
-      isExact: Math.round(amount * 10 ** digits) % travellers === 0,
+      isExact: currency === price.currency && Math.round(amount * 10 ** digits) % travellers === 0,
       text: formatter.format(amount / travellers),
     };
   });

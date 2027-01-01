@@ -228,12 +228,12 @@ export function stayPrices(offers: StayOffer[]) {
   return { prices: tally(offers.map(fullPrice)), ...(fees.length && { fees: fees.length, feePrices: tally(fees) }) };
 }
 
-export function describeFees(options: ResearchOption[]): string | null {
+export function describeFees(options: ResearchOption[], format: (price: Money) => string = formatMoney): string | null {
   if (!options.some(hasFees)) return null;
   const fees = merge(options.flatMap(({ dates }) => dates.flatMap(({ stays }) => stays.feePrices ?? [])));
   const amounts = fees.map(({ currency, lowest, highest }) => {
-    const low = formatMoney({ amount: lowest, currency });
-    return lowest === highest ? low : `${low} to ${formatMoney({ amount: highest, currency })}`;
+    const low = format({ amount: lowest, currency });
+    return lowest === highest ? low : `${low} to ${format({ amount: highest, currency })}`;
   });
   return amounts.length ? `${FEES_LEFT_OUT} Fees payable at the stay: ${new Intl.ListFormat("en").format(amounts)}.` : FEES_LEFT_OUT;
 }

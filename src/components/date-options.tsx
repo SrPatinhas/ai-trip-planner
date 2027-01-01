@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 import { canPrice, costsOf, type DateRequest, dateOptions, datesLocked, lowest, MAX_DATE_OPTIONS, staysOf } from "../agent/date-options";
 import { type DateOption, tripNights, type TripState } from "../agent/state";
 import { isHeld, itemKey } from "../domain/booking";
-import { formatDateRange, formatMoney, plural } from "../domain/format";
+import { formatDateRange, plural } from "../domain/format";
 import { addUp } from "../domain/money";
 import { allPrices } from "../domain/stays";
 import { stayKeys } from "../domain/stops";
@@ -14,6 +14,7 @@ import { ActionButton } from "./action-button";
 import { Field, FIELDS, Hint, Section } from "./section";
 import { Badge } from "./ui/badge";
 import { Input } from "./ui/input";
+import { useMoney } from "../lib/use-money";
 
 /** Each resolves to why nothing was done, or to null. */
 export interface DateActions {
@@ -72,7 +73,7 @@ export function AddDates({ trip, onAdd, draft }: {
 
   async function add() {
     const problem = await onAdd({ action: "add", departOn: from, returnOn: to });
-    if (!problem) setDraft({});
+    if (!problem) setDraft((current) => current.from === from && current.to === to ? {} : current);
     return problem;
   }
 
@@ -164,6 +165,7 @@ export function DateCards({ trip, next, className, itemClassName, onChoose, onPr
 }
 
 function Costs({ option, nightCount, isBooked, flightSettled }: { option: DateOption; nightCount: number | null; isBooked: boolean; flightSettled: boolean }) {
+  const { money } = useMoney();
   const { flights } = option;
   const choices = staysOf(option);
   const { flight, stays, totals, chosen, expired } = costsOf(option);
@@ -179,13 +181,13 @@ function Costs({ option, nightCount, isBooked, flightSettled }: { option: DateOp
       {nightCount !== null && <span className="text-muted-foreground">{plural(nightCount, "night")}</span>}
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 [&>dd]:text-right [&>dd]:tabular-nums">
         <dt>Flights</dt>
-        <dd>{part([flights], flight && formatMoney(flight.price))}</dd>
+        <dd>{part([flights], flight && money(flight.price))}</dd>
         <dt>{choices.length > 1 ? `${choices.length} stays` : "Stay"}</dt>
-        <dd>{part(choices, stays && addUp(stays.flatMap(allPrices)).map(formatMoney).join(" + "))}</dd>
+        <dd>{part(choices, stays && addUp(stays.flatMap(allPrices)).map(money).join(" + "))}</dd>
         {totals && (
           <>
             <dt className="font-semibold">{isBooked ? "Booked" : chosen ? "Your choices" : "Estimated total"}</dt>
-            <dd className="text-base font-semibold">{totals.map(formatMoney).join(" + ")}</dd>
+            <dd className="text-base font-semibold">{totals.map(money).join(" + ")}</dd>
           </>
         )}
       </dl>

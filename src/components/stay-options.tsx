@@ -1,7 +1,7 @@
 import { cn } from "@/lib/utils";
 import { cancelTerms } from "../agent/replies";
 import { atStay, chosenStays, searchedStayDates, selected, shownStays, stayOf, stayPlace, type TripState } from "../agent/state";
-import { countryName, formatDate, formatMoney, plural } from "../domain/format";
+import { countryName, formatDate, plural } from "../domain/format";
 import { addUp } from "../domain/money";
 import { sharedCountry, type StayOffer } from "../domain/stays";
 import { FIRST_STAY } from "../domain/stops";
@@ -13,6 +13,7 @@ import { OptionList } from "./option-list";
 import { Picture } from "./picture";
 import { PriceChange } from "./price-change";
 import { Each, Hint } from "./section";
+import { Price, useMoney } from "../lib/use-money";
 
 interface StayOptionsProps {
   trip: TripState;
@@ -28,8 +29,8 @@ interface StayOptionsProps {
 export const STAYS_NOTE = { demo: "Invented stays", test: "Sandbox stays: test bookings only" };
 
 const ROWS: CompareRow<StayOffer>[] = [
-  { label: "Price", value: (stay) => <><strong>{formatMoney(stay.price)}</strong><PriceChange offer={stay} all /></> },
-  { label: "Paid there", value: ({ payAtStay }) => (payAtStay ? formatMoney(payAtStay) : "Nothing stated") },
+  { label: "Price", value: (stay) => <><strong><Price of={stay.price} /></strong><PriceChange offer={stay} all /></> },
+  { label: "Paid there", value: ({ payAtStay }) => (payAtStay ? <Price of={payAtStay} /> : "Nothing stated") },
   { label: "Guest rating", value: ({ rating }) => (rating ? `${rating}/10` : "Not rated") },
   { label: "Room", value: ({ room }) => room },
   { label: "Cancelling", value: cancelTerms },
@@ -97,6 +98,7 @@ export const StayFacts = ({ stay }: { stay: StayOffer }) => (
 
 /** `of` names the stay of the trip that this is an option for. */
 export function StayPrice({ stay, trip, of }: { stay: StayOffer; trip: TripState; of: string }) {
+  const { money } = useMoney();
   const dates = searchedStayDates(atStay(trip, of));
   const length = dates
     ? `${plural(nights(dates), "night")} from ${formatDate(dates.checkIn)}`
@@ -108,12 +110,12 @@ export function StayPrice({ stay, trip, of }: { stay: StayOffer; trip: TripState
   const together = flight && addUp([flight.price, ...whole, ...rest]);
   return (
     <>
-      <strong className="text-base">{formatMoney(stay.price)}</strong>
+      <strong className="text-base">{money(stay.price)}</strong>
       <Hint>for {length}</Hint>
       <PriceChange offer={stay} />
-      {stay.payAtStay && <Hint>+ {formatMoney(stay.payAtStay)} paid there</Hint>}
+      {stay.payAtStay && <Hint>+ {money(stay.payAtStay)} paid there</Hint>}
       <Each prices={whole} travellers={trip.details.travellers ?? 1} />
-      {together && <Hint className="font-medium text-foreground">{together.map(formatMoney).join(" + ")} with your flight{others.length > 0 && ` and ${plural(others.length, "other stay")}`}</Hint>}
+      {together && <Hint className="font-medium text-foreground">{together.map(money).join(" + ")} with your flight{others.length > 0 && ` and ${plural(others.length, "other stay")}`}</Hint>}
     </>
   );
 }
