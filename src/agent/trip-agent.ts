@@ -45,7 +45,7 @@ import {
   WHICH_DATES,
 } from "../domain/date-research";
 import { MAX_EXPERIENCES } from "../domain/experiences";
-import { askForPlace, chosenPlace, describeChoice, placeNamed, type PlaceOption, type PlaceQuestion, stayTown } from "../domain/place-choice";
+import { askForPlace, chosenPlace, describeChoice, mentionsPlace, placeNamed, type PlaceOption, type PlaceQuestion, stayTown } from "../domain/place-choice";
 import { bestFlights, type FlightOffer } from "../domain/flights";
 import { cityOf, choiceAirportCode, chosenCity, isChoiceCountry, isCountryReply, simple, withoutChoiceAirportCode } from "../domain/cities";
 import { countryName, formatDate, formatDateRange, formatEuros, formatMoney, forSpeech, plural } from "../domain/format";
@@ -321,8 +321,8 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
   private readonly clearPlaces = new Set<string>();
   /** Done once the destinations to choose from have the names that travellers know. */
   private names: Promise<void> = Promise.resolve();
-  /** Where the last search for stays at the destination looked. */
-  private searchedTown: string | null = null;
+  /** Where the last search for stays at the destination looked, by date option. */
+  private readonly searchedTowns = new Map<string, string>();
 
   /** Every price of the stay searches, also of stays over the budget. Only the evals look here. */
   foundStayPrices: Money[] = [];
@@ -519,7 +519,12 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       if (question && question.options.length > 0) {
         const said = checked.changes[question.field];
         // "Praia" alone could be another one, but the question is about these.
-        const named = typeof said === "string" ? placeNamed(said, question.options) : null;
+        let named = typeof said === "string" ? placeNamed(said, question.options) : null;
+        // The LLM can take "the second one" for the second of the new list, and give its name.
+        if (named && pick !== null && seen !== undefined && seen !== question.id && !mentionsPlace(message, named)) {
+          named = null;
+          delete checked.changes[question.field];
+        }
         const isNumber = pick !== null && !pickKind && !named && !compare && !request;
         if (isNumber && seen !== undefined && seen !== question.id) unpicked = "The options have changed since you chose, so I didn't select one.";
         else if (isNumber && !question.options[pick - 1]) unpicked = `There is no option ${pick}.`;
@@ -1909,12 +1914,22 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     this.ctx.waitUntil(this.searchNamedTown(name).catch((error) => console.warn("Could not look for stays again", error)));
   }
 
-  /** Looks for stays again when the list is for the village of the airport. A stay that was chosen there is kept. */
+  /** Looks for stays again when the list, or a comparison, is for the village of the airport. A stay that was chosen there is kept. */
   private async searchNamedTown(town: string): Promise<void> {
     while (this.state.busy) await this.current;
-    const { stays, booking, cleared } = this.state;
+    const { stays, booking, research, option, cleared } = this.state;
+    if (cleared || staysIn(this.state) !== town) return;
+    const compared = research?.status === "ready" && research.trip;
+    if (compared && (compared.staysIn ?? compared.destination) !== town) {
+      await this.work(async () => {
+        // The user asked for it once, so it counts once.
+        this.update({ research: { ...research, status: "waiting", options: [], isPaid: true } });
+        await this.continueTrip([`Travellers know this place as ${cityOf(town)}, so I compared the dates again with stays there.`]);
+      });
+      return;
+    }
     const isOpen = ["ready", "failed"].includes(stays.status) && !selected(stays) && !booking?.running && !isHeld(booking, FIRST_STAY);
-    if (cleared || !isOpen || staysIn(this.state) !== town || this.searchedTown === town) return;
+    if (!isOpen || this.searchedTowns.get(option.id) === town) return;
     await this.work(async () => {
       this.reset("stays");
       await this.continueTrip([`Travellers know this place as ${cityOf(town)}, so I looked for stays there.`]);
@@ -2228,7 +2243,8 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     }
     this.update({ research: { ...done, status: "ready" } });
     const partly = done.options.filter((option) => answered(option) < option.dates.length);
-    const where = trip.stayArea === ANYWHERE ? `anywhere in ${trip.destination}` : `in ${trip.stayArea}`;
+    const town = trip.staysIn ?? trip.destination;
+    const where = trip.stayArea === ANYWHERE ? `anywhere in ${town}` : `in ${trip.stayArea}, ${town}`;
     reply(
       `I compared ${new Intl.ListFormat("en").format(done.options.map(({ label }) => label))} for ${plural(trip.travellers, "traveller")} from ${trip.origin} to ${trip.destination}, with ${trip.stayType}s ${where}.`,
       ...done.options.map(describeResearch),
@@ -2380,7 +2396,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       if (!stop) await atMost(this.names, MAX_STAY_NAMES_WAIT_MS);
       this.searches.signal.throwIfAborted();
       const wishes = { ...details, ...dates, destination: staysIn(this.state) ?? details.destination, ...(stop && { destination: stop.destination, stayArea: stop.area }) };
-      if (!stop) this.searchedTown = wishes.destination;
+      if (!stop) this.searchedTowns.set(optionId, wishes.destination);
       const query: StayQuery = { ...wishes, ...(stop ? { near: country } : { country }) };
       const offers = await stayProvider(this.env).search(query, this.searches.signal);
       const prices = offers.flatMap((offer) =>

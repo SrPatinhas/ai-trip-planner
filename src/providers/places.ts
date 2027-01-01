@@ -103,12 +103,12 @@ export class LivePlaces implements PlaceProvider {
     if (unclear.problem !== "unknown") return { ...unclear, at: null };
     // Without an answer, a place with a similar name would be a wild guess. So this fails, and the next message tries again.
     const country = namedCountry(name);
-    const spot = await this.locate(name, country, signal);
-    const nearby = spot ? await this.airports!.near(spot.at, signal) : [];
-    // Many pages, such as Hallstatt's, don't say the country. Then the airports there do.
-    const isThere = !country || spot?.country === country || nearby.some((airport) => airport.country === country);
-    const near = spot && isThere ? placeOptions(nearby, spot.at) : [];
-    if (spot && near.length > 0) {
+    for await (const spot of this.locations(name, country, signal)) {
+      const nearby = await this.airports!.near(spot.at, signal);
+      // When the article lacks a country, the nearby airports must confirm it.
+      if (country && spot.country !== country && !nearby.some((airport) => airport.country === country)) continue;
+      const near = placeOptions(nearby, spot.at);
+      if (near.length === 0) continue;
       // The middle of a region is no place to measure from.
       return spot.isArea ? { problem: "area", at: null, options: near.map((option) => ({ ...option, km: null })) } : { problem: "near", at: spot.at, options: near };
     }
@@ -117,25 +117,32 @@ export class LivePlaces implements PlaceProvider {
   }
 
   /** Where a place without an airport is. */
-  private async locate(name: string, country: string | null, signal?: AbortSignal): Promise<{ at: Point; country: string | null; isArea: boolean } | null> {
+  private async *locations(name: string, country: string | null, signal?: AbortSignal) {
     const wanted = simple(country ? name.slice(0, name.lastIndexOf(",")) : name).split(" ");
-    const pointOf = ({ query }: z.infer<typeof located>, matchTitle: boolean) => {
+    const fallbacks = new Map<string, { at: Point; country: string | null; isArea: boolean }>();
+    const seen = new Set<string>();
+    function* points({ query }: z.infer<typeof located>, matchTitle: boolean) {
       for (const page of query?.pages ?? []) {
         const [at] = page.coordinates ?? [];
         if (!at || (country && at.country && at.country !== country)) continue;
         const words = new Set(simple(page.title).split(" "));
         if (matchTitle && !wanted.every((word) => words.has(word))) continue;
-        return { at: { lat: at.lat, lng: at.lon }, country: at.country ?? null, isArea: isArea(page.description ?? "") };
+        const point = { at: { lat: at.lat, lng: at.lon }, country: at.country ?? null, isArea: isArea(page.description ?? "") };
+        const key = `${at.lat},${at.lon}`;
+        if (country && !point.country) fallbacks.set(key, point);
+        else if (!seen.has(key)) {
+          seen.add(key);
+          yield point;
+        }
       }
-      return null;
-    };
+    }
     const ask = (params: Record<string, string>) => patiently(() => this.ask(located, signal, {
       ...params, prop: "coordinates|description", ...(country && { coprop: "country" }),
     }), SHORT_WAITS_MS, signal);
-    const exact = pointOf(await ask({ titles: name, redirects: "1" }), false);
-    if (exact) return exact;
+    yield* points(await ask({ titles: name, redirects: "1" }), false);
     // Search can return namesakes and unrelated pages. Check both the town and any given country.
-    return pointOf(await ask({ generator: "search", gsrsearch: name, gsrlimit: country ? "5" : "1" }), true);
+    yield* points(await ask({ generator: "search", gsrsearch: name, gsrlimit: country ? "5" : "1" }), true);
+    for (const [key, point] of fallbacks) if (!seen.has(key)) yield point;
   }
 
   async describe(options: PlaceOption[], tell: (options: PlaceOption[]) => void, signal?: AbortSignal, namesDone?: () => void): Promise<void> {

@@ -66,10 +66,10 @@ export const MAX_PLACES = 8;
 /** One option for each city, in the order of the provider. `only` has the names that count. */
 export function placeOptions(matches: CityMatch[], from: Point | null = null, only: string[] | null = null): PlaceOption[] {
   const options = new Map<string, PlaceOption>();
-  for (const match of matches) {
-    const name = choiceName(match, matches);
+  const names = new Map(matches.map((match) => [match, choiceName(match, matches)]));
+  for (const [match, name] of names) {
     if (!name || options.has(name) || (only && !only.includes(name))) continue;
-    const same = matches.filter((other) => !other.isCity && choiceName(other, matches) === name);
+    const same = matches.filter((other) => !other.isCity && names.get(other) === name);
     const at = match.at ?? same.find((other) => other.at)?.at ?? null;
     options.set(name, {
       name,
@@ -148,6 +148,12 @@ export function placeNamed(text: string, options: PlaceOption[]): PlaceOption | 
       [city, known, code, airport, known && `${city} ${known}`, known && `${known}, ${countryIn(name)}`, withoutChoiceAirportCode(name), choiceAirportCode(name)].some((one) => one && simple(one) === said),
     )
   );
+}
+
+/** Whether a message has one of the names of this option in it. */
+export function mentionsPlace(message: string, { city, known, code }: Pick<PlaceOption, "city" | "known" | "code">): boolean {
+  const said = ` ${simple(message)} `;
+  return [city, known, code].some((name) => name && said.includes(` ${simple(name)} `));
 }
 
 const ORDINALS = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth"];
