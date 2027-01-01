@@ -3046,3 +3046,16 @@ E4, this pull request: the planner checks a place as soon as it is named. For a 
 **Outcome**
 
 E5, this pull request: a failed message turns red with an icon, the reason is in the middle of the chat with "Try again", and each message has a copy button.
+
+## 045: What is left of the free limits
+
+- **Date:** 2027-01-01
+- **Tool:** Claude Code (Claude Opus 5.6)
+
+**Prompt**
+
+> can we also have below the input, the number of tokens/neurons or any other measure of limit that we have so we can always have an idea of what we are spending?
+
+**Outcome**
+
+E6, this pull request: a line below the message box with the free Neurons used today and the messages left. It opens to the tokens, the call time and what is left of each daily limit.

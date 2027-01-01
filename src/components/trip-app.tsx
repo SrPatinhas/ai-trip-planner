@@ -6,6 +6,7 @@ import { itineraryOf } from "../agent/itinerary";
 import { stayKeys } from "../domain/stops";
 import type { SavedDetails, TripAgent } from "../agent/trip-agent";
 import { APPROVAL_ENDED, CLEAR_PROBLEMS, heldItems, lockedFields, TRIP_NOT_SAVED, unresolved } from "../domain/booking";
+import type { DailyUsage } from "../domain/ai-use";
 import { PARTY_PROBLEMS } from "../domain/travellers";
 import { type DetailChanges, emptyDetails, hasStayWishes, missingForFlights } from "../domain/trip";
 import { type Conversation, type ConversationSummary, forgetTrip, keepTrip } from "../lib/browser-id";
@@ -37,6 +38,7 @@ import { Summary } from "./summary";
 import { TripOverview } from "./trip-overview";
 import { TransportLinks } from "./transport-links";
 import { Button } from "./ui/button";
+import { UsageMeter } from "./usage-meter";
 import { CallBar } from "./voice/call-bar";
 import { CallProvider } from "./voice/call-provider";
 import { type Mode, ModeSwitch } from "./voice/mode-switch";
@@ -82,6 +84,7 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
   /** The planner tab that the user asked for in the chat. */
   const [asked, setAsked] = useState<{ tab: PlannerTab }>();
   const [mode, setMode] = useState<Mode>("chat");
+  const [usage, setUsage] = useState<DailyUsage | null>(null);
   const [error, setError] = useState<string>();
   const agent = useAgent<TripAgent, TripState>({
     agent: "TripAgent",
@@ -116,7 +119,8 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
   const openTrip = trip && !trip.cleared ? trip.tripId : null;
   useEffect(() => {
     if (!online || !openTrip) return;
-    void reportBrowser(openTrip).catch(console.error);
+    // The limits belong to the browser, so the agent has to know it first.
+    void reportBrowser(openTrip).catch(console.error).then(refreshUsage);
   }, [agent, online, saved, openTrip]);
 
   const destination = trip?.details.destination ?? null;
@@ -137,6 +141,16 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
     // Another tab has cleaned up this ID in the meantime.
     if (saved && !kept) setRemoved(true);
     else await agent.stub.setTimeZone(timeZone, kept, owner);
+  }
+
+  /** Reads what is left today. Without an answer, the last numbers stay. */
+  async function refreshUsage() {
+    try {
+      const now = await agent.stub.readUsage();
+      if (now) setUsage(now);
+    } catch (cause) {
+      console.error(cause);
+    }
   }
 
   /** Turns notifications on and returns what to tell the user. */
@@ -308,6 +322,7 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
             onPlanner: openPlanner,
             dates,
             onView,
+            usage: <UsageMeter usage={usage} busy={trip.busy} onRefresh={refreshUsage} />,
           };
           return mode === "voice" ? (
             <VoiceMode {...talk} />

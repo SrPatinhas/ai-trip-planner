@@ -1,5 +1,5 @@
 import { createAI } from "agents/models/ai-sdk";
-import { generateText, type LanguageModel, Output } from "ai";
+import { generateText, Output } from "ai";
 import { z } from "zod";
 import { mayStatePrice, namesOtherCurrency } from "../domain/amounts";
 import { FLIGHT_FILTERS, FLIGHT_SORTS, type ListName } from "../domain/list-view";
@@ -8,6 +8,7 @@ import type { DetailChanges, DetailField, TripDetails } from "../domain/trip";
 import { questionFor, STAY_TYPES } from "../domain/trip";
 import { type WatchRequest, watchRequestSchema } from "../domain/watch";
 import { type CompareRequest, NIGHTS_QUESTION } from "../domain/date-research";
+import { meteredModel, type OnAiUse } from "./ai-meter";
 import type { DateRequest } from "./date-options";
 import { readCompare as readPlainCompare, removedStop } from "./demo-assistant";
 import { oneLine, readMessagePrompt } from "./prompts";
@@ -83,7 +84,7 @@ export interface ReadingContext {
 
 /** Turns a message into data. The agent decides what to do with it. */
 export interface Assistant {
-  read(message: string, context: ReadingContext): Promise<Reading>;
+  read(message: string, context: ReadingContext, onUse?: OnAiUse): Promise<Reading>;
 }
 
 /** Replies name flights, stays and things to do in the words of their providers. */
@@ -203,15 +204,15 @@ export const explainFailure = (error: unknown): string =>
     : "Something went wrong, so that didn't work. Please try again.";
 
 export class LlmAssistant implements Assistant {
-  constructor(private readonly model: LanguageModel) {}
+  constructor(private readonly model: Parameters<typeof meteredModel>[0]) {}
 
   static onWorkersAI(binding: Ai): LlmAssistant {
     return new LlmAssistant(createAI({ binding })(MODEL));
   }
 
-  async read(message: string, context: ReadingContext): Promise<Reading> {
+  async read(message: string, context: ReadingContext, onUse: OnAiUse = () => {}): Promise<Reading> {
     const { output } = await generateText({
-      model: this.model,
+      model: meteredModel(this.model, onUse),
       output: Output.object({ schema: readingSchema }),
       system: readMessagePrompt(
         context.today,

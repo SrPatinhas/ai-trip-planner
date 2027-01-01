@@ -50,6 +50,7 @@ import { bestFlights, type FlightOffer } from "../domain/flights";
 import { cityOf, choiceAirportCode, chosenCity, isChoiceCountry, isCountryReply, simple, withoutChoiceAirportCode } from "../domain/cities";
 import { countryName, formatDate, formatDateRange, formatEuros, formatMoney, forSpeech, plural } from "../domain/format";
 import { canView, filtersSaid, type ListName, type ListView, MAX_SHOWN, sortSaid } from "../domain/list-view";
+import type { AiUse, DailyUsage } from "../domain/ai-use";
 import { type Limited, limitMessage, MAX_CALL_MINUTES, MAX_WATCHES } from "../domain/limits";
 import { removePrivateDetails } from "../domain/private-details";
 import { type Money, samePrice } from "../domain/money";
@@ -99,6 +100,7 @@ import { stayProvider } from "../providers/stays";
 import { transportProvider } from "../providers/transport";
 import type { BookingParams } from "../workflows/booking";
 import { isRandomId } from "./access";
+import { meteredSpeech, meteredTranscriber } from "./ai-meter";
 import { type Assistant, explainFailure, isAiUsedUp, LlmAssistant, type Reading, SMALL_TALK, type TripRequest, type ViewRequest } from "./assistant";
 import {
   dateOptions,
@@ -297,8 +299,8 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
   /** Stops searches that are still running when the trip is cleared. */
   private readonly searches = new AbortController();
 
-  override transcriber: Transcriber | undefined = this.env.AI && new WorkersAIFluxSTT(this.env.AI);
-  override tts: TTSProvider | undefined = this.env.AI && new WorkersAITTS(this.env.AI);
+  override transcriber: Transcriber | undefined = this.env.AI && meteredTranscriber(new WorkersAIFluxSTT(this.env.AI), (use) => this.countAi(use));
+  override tts: TTSProvider | undefined = this.env.AI && meteredSpeech(new WorkersAITTS(this.env.AI), (use) => this.countAi(use));
 
   /** The connection that is on a call, and the timer that ends it. */
   private call: { connection: Connection; endsAt?: number; timer?: ReturnType<typeof setTimeout> } | null = null;
@@ -486,7 +488,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
         experiences: foundExperiences(this.state)?.options.map(({ title, price }) => `${title}, from ${formatMoney(price)}`) ?? [],
         added: this.state.added.map(({ title }) => title),
         history,
-      });
+      }, (use) => this.countAi(use));
       const checked = withoutInventedPrices(changes, message);
       // "Italy" answers which Florence was meant.
       const open = unclearPlace(this.state);
@@ -624,8 +626,28 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       this.say("assistant", changed || picked ? reply : [...lead, reply].filter(Boolean).join(" "));
     }, (error) => (failure = error));
     // It cost nothing, so the user doesn't lose one of the messages of the day.
-    if (isAiUsedUp(failure) && !this.state.cleared) await this.refund("messages", day);
+    if (isAiUsedUp(failure)) {
+      this.report(() => this.usage.aiUsedUp());
+      if (!this.state.cleared) await this.refund("messages", day);
+    }
     return null;
+  }
+
+  /** What the AI used today, and what is left for this browser. Null once the trip is cleared. */
+  @callable()
+  async readUsage(): Promise<DailyUsage | null> {
+    if (this.state.cleared) return null;
+    const { ai, left } = await this.withUsage(() => this.usage.report(this.owner));
+    return { ai: this.state.demo ? null : ai, left };
+  }
+
+  private countAi(use: Partial<AiUse>): void {
+    this.report(() => this.usage.spend(use));
+  }
+
+  /** In order with the other counts, so that the page reads the new one. A count that fails must not stop an answer. */
+  private report(count: () => Promise<void>): void {
+    this.ctx.waitUntil(this.withUsage(count).catch((error) => console.error("Could not count the AI use", error)));
   }
 
   /** Allows one call at a time, within the daily limits. */

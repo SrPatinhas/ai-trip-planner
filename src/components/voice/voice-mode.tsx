@@ -1,5 +1,5 @@
 import { Hand, Mic, MicOff, PhoneOff, Volume2, VolumeX } from "lucide-react";
-import { Fragment, useRef } from "react";
+import { Fragment, type ReactNode, useRef } from "react";
 import { cn } from "@/lib/utils";
 import { type Searches, shownList, shownListId, type TripState } from "../../agent/state";
 import { DAILY_LIMITS, MAX_CALL_MINUTES } from "../../domain/limits";
@@ -29,6 +29,8 @@ interface VoiceModeProps {
   onPlanner: (tab: PlannerTab) => void;
   dates: DateActions;
   onView: OnView;
+  /** What is left of the daily limits. */
+  usage?: ReactNode;
 }
 
 /** How many of the last messages are shown. The chat has all of them. Cards need the room on a phone. */
@@ -36,7 +38,7 @@ const LINES = 4;
 const LINES_WITH_CARDS = 1;
 
 /** Talking to the planner. Opening it starts no call, because there are only a few a day. */
-export function VoiceMode({ conversationId, trip, onSend, onChoose, onSearch, onPlace, onPlanner, onView, dates }: VoiceModeProps) {
+export function VoiceMode({ conversationId, trip, onSend, onChoose, onSearch, onPlace, onPlanner, onView, dates, usage }: VoiceModeProps) {
   const call = useCall();
   const { failed, send, discard, say } = useUnsent(conversationId, onSend, trip.messages);
   const view = useRef<HTMLDivElement>(null);
@@ -119,6 +121,7 @@ export function VoiceMode({ conversationId, trip, onSend, onChoose, onSearch, on
             </Hint>
           </>
         )}
+        {usage && <div className="w-full">{usage}</div>}
       </div>
     </section>
   );

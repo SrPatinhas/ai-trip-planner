@@ -27,9 +27,11 @@ interface ChatProps {
   onPlanner: (tab: PlannerTab) => void;
   /** The call that runs, shown above the message box. */
   children?: ReactNode;
+  /** What is left of the daily limits, shown below the message box. */
+  usage?: ReactNode;
 }
 
-export function Chat({ conversationId, trip, onSend, onChoose, onSearch, onPlace, onPlanner, onView, dates, children }: ChatProps) {
+export function Chat({ conversationId, trip, onSend, onChoose, onSearch, onPlace, onPlanner, onView, dates, children, usage }: ChatProps) {
   const { messages, busy } = trip;
   const { draft, failed, change: changeUnsent, send, discard, say } = useUnsent(conversationId, onSend, messages);
   const scroller = useRef<HTMLDivElement>(null);
@@ -87,6 +89,7 @@ export function Chat({ conversationId, trip, onSend, onChoose, onSearch, onPlace
           onDraft={(text) => changeUnsent((now) => ({ ...now, draft: text }))}
           onSubmit={submit}
         />
+        {usage}
       </div>
     </section>
   );

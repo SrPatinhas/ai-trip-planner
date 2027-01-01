@@ -34,7 +34,7 @@ export const MAX_WATCHES = 5;
 
 export const MAX_CALL_MINUTES = 5;
 
-const NAMES: Record<Limited, string> = {
+export const LIMIT_NAMES: Record<Limited, string> = {
   messages: "messages",
   flights: "flight searches",
   stays: "stay searches",
@@ -49,4 +49,4 @@ const NAMES: Record<Limited, string> = {
 };
 
 export const limitMessage = (what: Limited): string =>
-  `This demo has reached its daily limit for ${NAMES[what]}. It resets at midnight UTC.`;
+  `This demo has reached its daily limit for ${LIMIT_NAMES[what]}. It resets at midnight UTC.`;
