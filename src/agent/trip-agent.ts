@@ -546,6 +546,8 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
         }
       }
       const before = this.state;
+      const opensForm = request?.action === "form";
+      if (opensForm) this.update({ filling: true });
       const question = openPlace(before);
       let unpicked: string | null = null;
       if (question && question.options.length > 0) {
@@ -611,7 +613,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
         const { changes: safe, problems: invented } = withoutInventedPrices({ destination: request.destination }, message);
         problems.push(...(safe.destination ? [this.changeStop(request).text ?? ""] : invented));
       }
-      if (taken) return this.useDates(taken, [removed ? PRIVATE : null, answer, ...problems]);
+      if (taken) return this.useDates(taken, [removed ? PRIVATE : null, answer, ...problems, opensForm ? FORM_OPEN : null]);
       // A question about an option does not choose it.
       if (pick !== null && !dates && !request && !compare && shownList(before) !== "research" && shownList(before) !== "places") {
         if (shownList(before) === "dates") {
@@ -623,7 +625,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       const viewed = view ? this.changeView(view) : null;
       const isUnderstood =
         answer || pick !== null || view || compare || asksForDates || request || watch || stops?.length || problems.some(Boolean) || Object.values(changes).some((value) => value != null && value !== "") || hasChanged() || this.state.research !== before.research || SMALL_TALK.test(message);
-      const lead = [removed ? PRIVATE : null, ...problems, picked, viewed, !isUnderstood ? UNCHANGED : null];
+      const lead = [removed ? PRIVATE : null, ...problems, picked, viewed, !isUnderstood ? UNCHANGED : null, opensForm ? FORM_OPEN : null];
       if (compare) {
         const problem = this.askToCompare(compare, tripLengthText);
         return this.continueTrip([...lead, problem]);
@@ -646,7 +648,10 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
         this.say("assistant", [...(isChanged ? [] : lead), text, question].filter(Boolean).join(" "));
         return this.update({ comparing: done || before.comparing });
       }
-      if (request && !watch) return this.doRequest(request, [lead[0]!, answer, ...lead.slice(1)], seen, before);
+      if (opensForm && !watch && !hasChanged()) {
+        return this.say("assistant", [lead[0], answer, ...lead.slice(1)].filter(Boolean).join(" "));
+      }
+      if (request && !opensForm && !watch) return this.doRequest(request, [lead[0]!, answer, ...lead.slice(1)], seen, before);
       if (!watch) return this.continueTrip([lead[0]!, answer, ...lead.slice(1)]);
 
       // A new trip needs its flights first, because the watch follows their airports.
@@ -836,7 +841,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
           this.recordAiRefusal(error);
           console.error("Could not translate a reply", error);
         }
-        this.change(id, { pending: undefined, ...(local && { local }) });
+        this.change(id, { pending: undefined, ...(local && { local, localLanguage: language }) });
       })().finally(() => this.translating.delete(id));
       this.translating.set(id, work);
     }
@@ -1061,11 +1066,6 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     if (action === "cheaper" || action === "change") {
       const { done, text } = await this.findOther(request);
       return done ? this.continueTrip([...lead, text]) : reply(text);
-    }
-    if (action === "form") {
-      this.update({ filling: true });
-      const isSame = JSON.stringify(before.details) === JSON.stringify(this.state.details);
-      return isSame ? reply(FORM_OPEN) : this.continueTrip([...lead, FORM_OPEN]);
     }
     if (action === "costs") {
       const said = this.totalSaid();
@@ -2846,7 +2846,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     const isForeign = role === "assistant" && language !== "en";
     const local = isForeign ? phraseIn(text, language) : null;
     const pending = isForeign && local === null && this.translator !== null;
-    const message: ChatMessage = { id, role, text, ...(local && { local }), ...(pending && { pending }), ...(error && { error }) };
+    const message: ChatMessage = { id, role, text, ...(local && { local, localLanguage: language }), ...(pending && { pending }), ...(error && { error }) };
     this.update({ messages: [...this.state.messages, message].slice(-MAX_MESSAGES) });
     // An action translates what it said once it is done. Anything else has nobody waiting for it.
     if (pending && !busy) this.ctx.waitUntil(this.translateReplies());

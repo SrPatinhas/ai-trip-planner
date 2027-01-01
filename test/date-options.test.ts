@@ -40,6 +40,14 @@ async function start(details: Record<string, unknown> = trip) {
 const letters = (state: TripState) => dateOptions(state).map(({ letter, departOn }) => `${letter} ${departOn}`);
 
 describe("adding date options", () => {
+  it("opens the form and still looks up the alternative dates", async () => {
+    const { say } = await start();
+    const after = await say("Move the trip a week later and show me a form");
+    expect(after.filling).toBe(true);
+    expect(after.details).toMatchObject({ departOn: DEPART, returnOn: RETURN });
+    expect(after.alternatives).toMatchObject([later]);
+  });
+
   it("keeps the trip and its choices, and looks up the prices of the other dates", async () => {
     const { say, choose } = await start();
     const before = await choose();

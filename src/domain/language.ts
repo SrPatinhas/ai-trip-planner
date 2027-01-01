@@ -115,6 +115,15 @@ const NAMED = {
 } as const;
 const DOCUMENTS = "passaporte|pasaporte|passeport|reisepass|passnummer|passaporto|cart[ãa]o de cidad[ãa]o|dni|carte d['’]identité|personalausweis|carta d['’]identità";
 
+const TRAVEL_CLAUSE = {
+  pt: "(?:eu |nós )?(?:quero|queremos|vou|vamos|parto|partimos|saio|saímos|viajo|viajamos|volto|voltamos)",
+  es: "(?:yo )?(?:quiero|queremos|voy|vamos|salgo|salimos|viajo|viajamos|regreso|regresamos)",
+  fr: "(?:je |nous |on )?(?:veux|voulons|pars|partons|voyage|voyageons|reviens|revenons)",
+  de: "(?:ich |wir )?(?:möchte|möchten|will|wollen|fahre|fahren|reise|reisen|fliege|fliegen)",
+  it: "(?:io |noi )?(?:voglio|vogliamo|parto|partiamo|viaggio|viaggiamo|torno|torniamo)",
+} as const;
+const AND = { pt: "e", es: "y|e", fr: "et", de: "und", it: "e|ed" } as const;
+
 /**
  * Takes out names, birth dates and document numbers that are introduced in
  * another language, before the LLM translates the message. The English patterns
@@ -122,15 +131,16 @@ const DOCUMENTS = "passaporte|pasaporte|passeport|reisepass|passnummer|passaport
  */
 export function withoutForeignDetails(text: string, language: Language): string {
   if (language === "en") return text;
+  const travel = `(?<!\\p{L})(?:${TRAVEL_CLAUSE[language]})(?!\\p{L})`;
+  const clause = `(?:${travel}|(?:${BORN[language]}|${NAMED[language]})(?!\\p{L})|(?:(?:o meu|meu|mon|mi|mein|il mio)\\s+)?(?:${DOCUMENTS})(?!\\p{L}))`;
+  const name = `(?!${clause})\\p{L}[\\p{L}'’-]*`;
+  const separator = `(?:[ \\t]*[,/&][ \\t]*|[ \\t]+)(?!(?:${AND[language]})\\s+${clause})`;
   return text
     .replace(new RegExp(`(?<!\\p{L})(${DOCUMENTS})(?!\\p{L})[^.;!?\\n\\d]{0,25}?(?=[a-z]*\\d)[a-z0-9]{5,}`, "giu"), `$1 ${REMOVED}`)
-    .replace(new RegExp(`(?<!\\p{L})(${BORN[language]})(?!\\p{L})[^.;!?\\n\\d]{0,20}\\d{1,4}(?:[./ -]+(?:de |del )?[\\p{L}\\d]+\\.?(?:[./ -]*(?:de |del )?\\d{2,4})?)?`, "giu"), `$1 ${REMOVED}`)
-    // A name ends where the sentence goes on with a small letter, apart from "de" or "von" inside one.
+    .replace(new RegExp(`(?<!\\p{L})(${BORN[language]})(?!\\p{L})(?:(?!${travel})[^,.;!?\\n\\d]){0,20},?[ \\t]*\\d{1,4}(?:[./ -]+(?:de |del )?[\\p{L}\\d]+\\.?(?:[./ -]*(?:de |del )?\\d{2,4})?)?`, "giu"), `$1 ${REMOVED}`)
+    // A conjunction can join names or start a new clause. Letter case does not tell them apart.
     .replace(
-      new RegExp(`(?<!\\p{L})(${insensitive(NAMED[language])})\\s*\\p{L}[\\p{L}'’-]*(?:\\s+(?:(?:d[aeio]s?|del|della|von|van|zu)\\s+)?\\p{Lu}[\\p{L}'’-]*)*`, "gu"),
+      new RegExp(`(?<!\\p{L})(${NAMED[language]})(?:(?<=:)|(?!\\p{L}))\\s*${name}(?:${separator}${name})*`, "giu"),
       `$1 ${REMOVED}`,
     );
 }
-
-/** A pattern that ignores case, next to parts that don't. */
-const insensitive = (pattern: string): string => pattern.replace(/(?<!\\)\p{L}/gu, (letter) => `[${letter.toLowerCase()}${letter.toUpperCase()}]`);

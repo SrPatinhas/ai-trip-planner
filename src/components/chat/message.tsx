@@ -60,7 +60,6 @@ interface MessagesProps {
 /** The conversation, with what was not sent at the end. */
 export function Messages({ messages, failed, ...actions }: MessagesProps) {
   const { pricesIn } = useMoney();
-  const { language } = useLanguage();
   const known = new Set(messages.map(({ id }) => id));
   return (
     <>
@@ -70,7 +69,7 @@ export function Messages({ messages, failed, ...actions }: MessagesProps) {
         ) : message.role === "user" ? (
           <FromUser key={message.id} text={shownText(message)} hasFailed={errorOf(messages, message.id) !== null} />
         ) : (
-          <FromAgent key={message.id} text={pricesIn(shownText(message))} lang={message.local && language} />
+          <FromAgent key={message.id} text={pricesIn(shownText(message))} lang={message.localLanguage} />
         ),
       )}
       {failed
@@ -86,11 +85,11 @@ export function Messages({ messages, failed, ...actions }: MessagesProps) {
 type Actions = Pick<MessagesProps, "busy" | "onRetry" | "onDiscard" | "next">;
 
 /** What an error in the conversation says and can do. */
-export function errorActions({ text, local, error }: ChatMessage, messages: ChatMessage[], failed: FailedMessage[], { busy, onRetry, next }: Actions): ErrorLineProps {
+export function errorActions({ text, local, localLanguage, error }: ChatMessage, messages: ChatMessage[], failed: FailedMessage[], { busy, onRetry, next }: Actions): ErrorLineProps {
   const about = messages.find(({ id }) => id === error?.messageId);
   // Another try can fail on the way, and then that is the latest reason.
   const latest = failed.find(({ id }) => id === about?.id);
-  return { text: latest?.problem ?? local ?? text, busy, next, onRetry: about && (() => onRetry({ id: about.id, text: shownText(about), listId: error!.seen })) };
+  return { text: latest?.problem ?? local ?? text, lang: latest ? undefined : localLanguage, busy, next, onRetry: about && (() => onRetry({ id: about.id, text: shownText(about), listId: error!.seen })) };
 }
 
 export const unsentActions = (message: FailedMessage, { busy, onRetry, onDiscard, next }: Actions): ErrorLineProps => ({
@@ -103,6 +102,7 @@ export const unsentActions = (message: FailedMessage, { busy, onRetry, onDiscard
 
 interface ErrorLineProps {
   text: string;
+  lang?: string;
   busy: boolean;
   next: RefObject<HTMLElement | null>;
   onRetry?: () => Promise<void>;
@@ -111,7 +111,7 @@ interface ErrorLineProps {
 }
 
 /** Why there is no answer, in the middle of the chat like what the planner is doing. */
-export function ErrorLine({ text, busy, next, onRetry, onDiscard, className }: ErrorLineProps) {
+export function ErrorLine({ text, lang, busy, next, onRetry, onDiscard, className }: ErrorLineProps) {
   const { t } = useLanguage();
   const leave = (action: () => unknown) => () => {
     next.current?.focus();
@@ -121,7 +121,7 @@ export function ErrorLine({ text, busy, next, onRetry, onDiscard, className }: E
     <li data-error className={cn("flex max-w-lg flex-col items-center gap-2 text-center text-sm", className)}>
       <p className="wrap-anywhere text-destructive">
         <span className="sr-only">Error: </span>
-        {t(text)}
+        <span lang={lang}>{lang ? text : t(text)}</span>
       </p>
       {(onRetry || onDiscard) && (
         <span className="flex flex-wrap justify-center gap-2">

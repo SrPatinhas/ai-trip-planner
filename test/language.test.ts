@@ -64,6 +64,11 @@ describe("numbers", () => {
 
 describe("private details in other languages", () => {
   it.each<[Language, string, string]>([
+    ["pt", "chamo-me ana silva e quero ir a Roma", "chamo-me [removed] e quero ir a Roma"],
+    ["pt", "nomes:Ana, Rui e João", "nomes: [removed]"],
+    ["pt", "Nasci em Roma, parto 12/05/2028 para Paris", "Nasci em Roma, parto 12/05/2028 para Paris"],
+    ["pt", "Nasci em Roma e parto 12/05/2028 para Paris", "Nasci em Roma e parto 12/05/2028 para Paris"],
+    ["pt", "Nasci em 12/05/1985, parto 12/05/2028 para Paris", "Nasci [removed], parto 12/05/2028 para Paris"],
     ["pt", "Chamo-me Ana da Silva e quero ir a Roma", "Chamo-me [removed] e quero ir a Roma"],
     ["es", "me llamo José García, nací el 3 de mayo de 1985", "me llamo [removed], nací [removed]"],
     ["fr", "Je m'appelle Zoé et mon passeport est AB123456", "Je m'appelle [removed] et mon passeport [removed]"],
@@ -149,7 +154,7 @@ describe("a trip in another language", () => {
     finish("Roma é quente em maio.");
     await sent;
     const after = await state();
-    expect(shownMessages(after).at(-1)).toMatchObject({ local: "Roma é quente em maio." });
+    expect(shownMessages(after).at(-1)).toMatchObject({ local: "Roma é quente em maio.", localLanguage: "pt" });
     expect(after.messages.some(({ pending }) => pending)).toBe(false);
 
     const again = agent.sendMessage("E em junho?");
@@ -167,7 +172,7 @@ describe("a trip in another language", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     await agent.sendMessage("Procure um voo mais barato.");
     expect(read).toHaveBeenCalledWith("Find a cheaper flight.", expect.anything(), expect.anything());
-    expect((await state()).messages.at(-1)).toMatchObject({ local: expect.stringMatching(/^A quota gratuita de IA/), error: {} });
+    expect((await state()).messages.at(-1)).toMatchObject({ local: expect.stringMatching(/^A quota gratuita de IA/), localLanguage: "pt", error: {} });
     expect(toEnglish).not.toHaveBeenCalled();
     expect(fromEnglish).not.toHaveBeenCalled();
   });

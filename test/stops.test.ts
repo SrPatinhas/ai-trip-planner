@@ -230,6 +230,18 @@ describe("a trip with several places", () => {
     expect((await state()).alternatives).toEqual([]);
   });
 
+  it("refreshes stays after adding a stop while opening the form", async () => {
+    const { state, say, flight } = await start();
+    await flight();
+    const before = await state();
+    const after = await say("Add Florence for 2 nights and show me a form");
+    expect(after.filling).toBe(true);
+    expect(after.details).toEqual(before.details);
+    expect(after.stops).toMatchObject([{ destination: "Florence", nights: 2 }]);
+    expect(after.stays.status).toBe("ready");
+    expect(after.stays.searchId).not.toBe(before.stays.searchId);
+  });
+
   it("keeps a stay whose nights stay the same, and searches again for one whose nights change", async () => {
     const { state, add, key } = await twoPlaces();
     const before = await state();

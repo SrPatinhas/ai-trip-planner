@@ -11,7 +11,7 @@ const nothing = vi.fn(async () => null);
 function show(trip: Partial<TripState>, onSend = vi.fn(async () => null)) {
   Element.prototype.scrollTo = vi.fn() as never;
   render(
-    <LanguageContext value="pt">
+    <LanguageContext value={trip.language ?? "pt"}>
       <Chat conversationId={crypto.randomUUID()} trip={{ ...initialTripState, language: "pt", ...trip }} onSend={onSend} onChoose={nothing} onSearch={nothing} onPlace={nothing} onPlanner={() => {}} onView={nothing as never} dates={{} as never} onForm={() => {}} />
     </LanguageContext>,
   );
@@ -19,7 +19,7 @@ function show(trip: Partial<TripState>, onSend = vi.fn(async () => null)) {
 }
 const messages: ChatMessage[] = [
   { id: "1", role: "user", text: "I want to go to Rome", local: "Quero ir a Roma" },
-  { id: "2", role: "assistant", text: "Rome it is.", local: "Roma, então." },
+  { id: "2", role: "assistant", text: "Rome it is.", local: "Roma, então.", localLanguage: "pt" },
   { id: "3", role: "assistant", text: "It costs €90.", pending: true },
 ];
 
@@ -36,6 +36,11 @@ it("shows both sides in it, and waits for a reply that is being translated", () 
   expect(screen.getByText("Roma, então.").lang).toBe("pt");
   expect(screen.queryByText(/€90/)).toBeNull();
   expect(screen.getByText("A pensar…")).toBeTruthy();
+});
+
+it("keeps the language of an earlier reply after changing settings", () => {
+  show({ messages, language: "de" });
+  expect(screen.getByText("Roma, então.").lang).toBe("pt");
 });
 
 it("shows a reply in English when it has no translation", () => {
