@@ -230,6 +230,8 @@ const COMPARE_AGAIN = /^compare (?:the |these |those )?(?:dates|months|them) aga
 const CLOSED = "Your change needs other prices, so I closed the comparison.";
 /** How long a question about a place waits for better names. */
 const MAX_NAMES_WAIT_MS = 2_500;
+/** A stay search waits longer, because without the name it can look in the wrong town. Wikimedia can take a minute. */
+const MAX_STAY_NAMES_WAIT_MS = 10_000;
 
 /** Waits for something that isn't needed, so not for long. */
 async function atMost(promise: Promise<void>, ms: number): Promise<void> {
@@ -1722,9 +1724,13 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       ...(outdated.stays && !isHeld(this.state.booking, FIRST_STAY) && { stays: noChoice }),
       moreStays,
     });
-    const question = openPlace({ details: before, placeQuestion: this.state.placeQuestion });
-    if (details.destination !== before.destination && !(question?.field === "destination"
-      && question.options.some(({ name }) => name === details.destination))) this.names = Promise.resolve();
+    const { placeQuestion } = this.state;
+    const isAboutGoal = placeQuestion?.field === "destination";
+    if (details.destination !== before.destination && !(isAboutGoal && placeQuestion.options.some(({ name }) => name === details.destination))) {
+      // The trip goes elsewhere, so its names don't matter any more. Coming back asks and looks them up again.
+      this.names = Promise.resolve();
+      if (isAboutGoal) this.update({ placeQuestion: null });
+    }
     this.lookUpPlace();
     return problems;
   }
@@ -2164,7 +2170,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     if ("problem" in still) return end(still.problem);
     if (!research.isPaid && !(await this.mayUse("comparisons"))) return end(limitMessage("comparisons"));
 
-    await this.names;
+    await atMost(this.names, MAX_STAY_NAMES_WAIT_MS);
     if (this.state.cleared) return;
     const trip: ResearchTrip = {
       origin: details.origin!,
@@ -2340,7 +2346,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       // The lookup for the flag may still run, or have failed.
       const known = placeOf(this.state)?.country;
       const country = known ?? (await placeProvider(this.env).countryOf(details.destination, this.searches.signal));
-      if (!stop) await this.names;
+      if (!stop) await atMost(this.names, MAX_STAY_NAMES_WAIT_MS);
       this.searches.signal.throwIfAborted();
       const wishes = { ...details, ...dates, destination: staysIn(this.state) ?? details.destination, ...(stop && { destination: stop.destination, stayArea: stop.area }) };
       const query: StayQuery = { ...wishes, ...(stop ? { near: country } : { country }) };

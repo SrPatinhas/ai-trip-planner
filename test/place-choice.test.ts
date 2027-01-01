@@ -184,6 +184,12 @@ describe("what a name can mean", () => {
     expect(mismatched.some((url) => url.searchParams.has("lat"))).toBe(false);
   });
 
+  it("takes the country from the airports nearby when the article has none", async () => {
+    world({ pages: [{ title: "Sintra", coordinates: [{ lat: 38.8, lon: -9.39 }] }] });
+    expect(await live().choices("Sintra, Portugal")).toMatchObject({ problem: "near", options: [{ city: "Lisbon" }, { city: "Porto" }] });
+    expect((await live().choices("Sintra, Japan"))!.problem).not.toBe("near");
+  });
+
   it("has no distances in a region", async () => {
     world({ pages: [{ title: "Azores", description: "Portuguese archipelago in the North Atlantic", coordinates: [{ lat: 38.66, lon: -28 }] }] });
     const found = await live().choices("azores");
@@ -352,6 +358,33 @@ describe("a trip to a place that is not clear", () => {
     await inside((instance) => (instance as unknown as { describePlaces: (asked: typeof question) => Promise<void> }).describePlaces(question));
     await inside(() => tell(placeQuestion!.options));
     expect((await state()).stayTown!.name).toBe("Sal, Cape Verde");
+  });
+
+  it("asks again after the trip went elsewhere and came back", async () => {
+    const { agent, state, say } = await start();
+    await say("I want to go to Cape Verde");
+    const first = (await state()).placeQuestion!;
+    await agent.updateDetails({ destination: "Rome" });
+    expect((await state()).placeQuestion).toBeNull();
+    await agent.updateDetails({ destination: "Cape Verde" });
+    const again = (await state()).placeQuestion!;
+    expect(again.place).toBe("Cape Verde");
+    // Its own lookup belongs to it, and not the one from before.
+    expect(again.id).not.toBe(first.id);
+  });
+
+  it("does not wait for a name for long", async () => {
+    const { agent, say, inside } = await start();
+    await agent.updateDetails({ origin: "Lisbon", ...LATER, travellers: 2, budget: 900, needsTransport: false, stayType: "hotel", stayArea: "anywhere", nightlyBudget: 300 });
+    await say("I want to go to Cape Verde");
+    const { flights } = await say("Sal");
+    const waits: number[] = [];
+    const later = globalThis.setTimeout;
+    vi.stubGlobal("setTimeout", (run: () => void, ms = 0) => later(run, waits.push(ms) && ms === 10_000 ? 0 : ms));
+    await inside((instance) => void Object.assign(instance, { names: new Promise<void>(() => {}) }));
+    await agent.selectFlight(flights.options[0]!.id, flights.searchId);
+    expect(waits).toContain(10_000);
+    expect((await inside((instance) => instance.state)).stays.status).toBe("ready");
   });
 
   it("waits with the stay search for that name", async () => {

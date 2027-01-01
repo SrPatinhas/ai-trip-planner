@@ -102,8 +102,12 @@ export class LivePlaces implements PlaceProvider {
     if (!unclear) return null;
     if (unclear.problem !== "unknown") return { ...unclear, at: null };
     // Without an answer, a place with a similar name would be a wild guess. So this fails, and the next message tries again.
-    const spot = await this.locate(name, namedCountry(name), signal);
-    const near = spot ? placeOptions(await this.airports!.near(spot.at, signal), spot.at) : [];
+    const country = namedCountry(name);
+    const spot = await this.locate(name, country, signal);
+    const nearby = spot ? await this.airports!.near(spot.at, signal) : [];
+    // Many pages, such as Hallstatt's, don't say the country. Then the airports there do.
+    const isThere = !country || spot?.country === country || nearby.some((airport) => airport.country === country);
+    const near = spot && isThere ? placeOptions(nearby, spot.at) : [];
     if (spot && near.length > 0) {
       // The middle of a region is no place to measure from.
       return spot.isArea ? { problem: "area", at: null, options: near.map((option) => ({ ...option, km: null })) } : { problem: "near", at: spot.at, options: near };
@@ -113,15 +117,15 @@ export class LivePlaces implements PlaceProvider {
   }
 
   /** Where a place without an airport is. */
-  private async locate(name: string, country: string | null, signal?: AbortSignal): Promise<{ at: Point; isArea: boolean } | null> {
+  private async locate(name: string, country: string | null, signal?: AbortSignal): Promise<{ at: Point; country: string | null; isArea: boolean } | null> {
     const wanted = simple(country ? name.slice(0, name.lastIndexOf(",")) : name).split(" ");
     const pointOf = ({ query }: z.infer<typeof located>, matchTitle: boolean) => {
       for (const page of query?.pages ?? []) {
         const [at] = page.coordinates ?? [];
-        if (!at || (country && at.country !== country)) continue;
+        if (!at || (country && at.country && at.country !== country)) continue;
         const words = new Set(simple(page.title).split(" "));
         if (matchTitle && !wanted.every((word) => words.has(word))) continue;
-        return { at: { lat: at.lat, lng: at.lon }, isArea: isArea(page.description ?? "") };
+        return { at: { lat: at.lat, lng: at.lon }, country: at.country ?? null, isArea: isArea(page.description ?? "") };
       }
       return null;
     };
