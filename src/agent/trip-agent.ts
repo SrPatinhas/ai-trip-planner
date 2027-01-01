@@ -106,6 +106,7 @@ import {
   MAX_DATE_OPTIONS,
   moveDate,
   optionDates,
+  staysOf,
   swapped,
   costsOf,
   viewOf,
@@ -521,10 +522,9 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       if (taken) {
         delete checked.changes.departOn;
         delete checked.changes.returnOn;
-        // Its dates are chosen, so other changes of the trip don't have to close it.
-        this.update({ research: null });
       }
-      const problems = [...checked.problems, ...this.applyDetails(checked.changes)];
+      // Keep the comparison available until the researched dates can actually be used.
+      const problems = [...checked.problems, ...this.applyDetails(checked.changes, { keepResearch: taken !== null })];
       for (const request of stops ?? []) {
         const { changes: safe, problems: invented } = withoutInventedPrices({ destination: request.destination }, message);
         problems.push(...(safe.destination ? [this.changeStop(request).text ?? ""] : invented));
@@ -1633,7 +1633,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     }
   }
 
-  private applyDetails(changes: DetailChanges): string[] {
+  private applyDetails(changes: DetailChanges, { keepResearch = false } = {}): string[] {
     const before = this.state.details;
     // The dates of a booked trip stay, also once the trip has started.
     const booked = this.datesLocked();
@@ -1673,7 +1673,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     const { research } = this.state;
     const hasNewDates = details.departOn && details.returnOn && (details.departOn !== before.departOn || details.returnOn !== before.returnOn);
     // While it waits, other details are what it waits for. Dates are an answer of their own.
-    const endsResearch = research && (research.status === "waiting" ? hasNewDates : COMPARED.some((field) => before[field] !== details[field]));
+    const endsResearch = !keepResearch && research && (research.status === "waiting" ? hasNewDates : COMPARED.some((field) => before[field] !== details[field]));
     if (endsResearch && research.status === "ready") problems.push("Your change needs other prices, so I closed the comparison.");
     this.update({
       details,
@@ -2137,9 +2137,10 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     const chosen = { departOn: dates.departOn, returnOn: dates.returnOn };
     const when = formatDateRange(chosen.departOn, chosen.returnOn);
     if (!details.departOn || !details.returnOn) {
+      const problems = this.applyDetails(chosen, { keepResearch: true });
+      if (this.state.details.departOn !== chosen.departOn || this.state.details.returnOn !== chosen.returnOn) return refuse(problems.join(" "));
       this.update({ research: null });
-      const problems = this.applyDetails(chosen);
-      if (this.state.details.departOn === chosen.departOn) problems.push(`Your trip is now from ${when}.`);
+      problems.push(`Your trip is now from ${when}.`);
       return this.continueTrip([...lead, ...problems]);
     }
     const find = () => dateOptions(this.state).find((one) => one.departOn === chosen.departOn && one.returnOn === chosen.returnOn);
@@ -2150,7 +2151,9 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     }
     const match = existing ?? find()!;
     // An existing search may have failed or its prices may have expired.
-    if (existing && (existing.flights.status !== "ready" || costsOf(existing).expired)) await this.priceOption(existing.id);
+    if (existing && (existing.flights.status !== "ready" || costsOf(existing).expired || staysOf(existing).some(({ status }) => status === "failed"))) {
+      await this.priceOption(existing.id);
+    }
     if (match.id === this.state.option.id) {
       this.update({ research: null });
       return this.continueTrip([...lead, `Your trip already has these dates, ${when}.`]);

@@ -239,6 +239,38 @@ describe("a comparison", () => {
     expect(details.travellers).toBe(3);
   });
 
+  it("keeps the comparison and the other edits when all date slots are full", async () => {
+    const { agent, say, inside } = await start();
+    const departOn = `${year}-03-02`;
+    await agent.updateDetails({ origin: "Lisbon", destination: "Rome", departOn, returnOn: `${year}-03-06`, travellers: 2 });
+    for (const days of [7, 14, 21]) expect(await agent.addDates({ action: "shift", days })).toBeNull();
+    const { research } = await say(`Should we go on 12 May ${year} or 9 June ${year}?`);
+    expect(research?.status).toBe("ready");
+    const reading: Reading = { changes: { travellers: 3 }, pick: 1, watch: null, answer: null };
+    await inside((instance) => void Object.assign(instance, { assistant: { read: async () => reading } }));
+
+    const after = await say("take the first one for 3 people", research!.id);
+    expect(after.details).toMatchObject({ departOn, travellers: 3 });
+    expect(dateOptions(after)).toHaveLength(4);
+    expect(after.research).toEqual(research);
+    expect(last(after)).toContain("Remove one first.");
+  });
+
+  it("asks again after short and long replies that reject a duration", async () => {
+    const { say } = await start();
+    await say(`Is May ${year} or June ${year} better for Rome from Lisbon for 2 people?`);
+    for (const reply of ["not 4 nights", "We don’t want to stay for 4 nights"]) {
+      const after = await say(reply);
+      expect(after.research).toMatchObject({ status: "waiting", nights: null, options: [] });
+      expect(last(after)).toMatch(/How many nights would you like to stay\?$/);
+    }
+    expect((await say("5 nights")).research).toMatchObject({ status: "ready", nights: 5 });
+    const used = await runInDurableObject(exports.UsageLimits.getByName("all-visitors"), (_instance, { storage }) =>
+      storage.sql.exec("SELECT count FROM totals WHERE what = 'comparisons'").one().count,
+    );
+    expect(used).toBe(1);
+  });
+
   it("doesn't take the nights at another place for the whole trip", async () => {
     const { say } = await start();
     const asked = await say(`May ${year} or June ${year} from Lisbon to Rome for 2 people and 2 nights in Siena?`);
@@ -268,6 +300,28 @@ describe("a comparison", () => {
       instance.setState({ ...instance.state, alternatives: [{ ...option!, flights: { ...option!.flights, status: "failed", options: [], problem: "It didn't answer." } }] });
     });
     expect((await say("the first one")).flights.status).toBe("ready");
+  });
+
+  it.each([false, true])("retries a failed stay search without replacing fresh flights (already current: %s)", async (current) => {
+    const { agent, say, inside, state } = await start();
+    const departOn = `${year}-05-12`;
+    const returnOn = `${year}-05-16`;
+    await agent.updateDetails({
+      origin: "Lisbon", destination: "Rome", departOn: current ? departOn : `${year}-03-02`, returnOn: current ? returnOn : `${year}-03-06`,
+      travellers: 2, budget: 900, needsTransport: false, stayType: "hotel", stayArea: "anywhere", nightlyBudget: 300,
+    });
+    if (!current) await agent.addDates({ action: "add", departOn, returnOn });
+    await say(`Should we go on 12 May ${year} or 9 June ${year}?`);
+    const before = await state();
+    const option = current ? before : before.alternatives[0]!;
+    expect(option.flights.status).toBe("ready");
+    const stays = { ...option.stays, status: "failed" as const, searchId: null, selectedId: null, options: [], problem: "The stay search didn't answer." };
+    await inside((instance) => instance.setState({ ...before, ...(current ? { stays } : { alternatives: [{ ...before.alternatives[0]!, stays }] }) }));
+
+    const after = await say("the first one");
+    expect(after.details.departOn).toBe(departOn);
+    expect(after.stays.status).toBe("ready");
+    expect(after.flights.searchId).toBe(option.flights.searchId);
   });
 
   it.each([false, true])("validates a numeric pick before applying other edits (stale list: %s)", async (stale) => {

@@ -169,6 +169,7 @@ const BARE = new RegExp(`^${COUNT}[.!]?$`, "i");
 export function readNights(text: string, isAsked = false): number | null {
   const match = LENGTH.exec(text) ?? (isAsked ? BARE.exec(text.trim()) : null);
   if (!match) return null;
+  if (/\b(?:no|not|never|\w+n['’]t)\b[^,;.!?]*$/i.test(text.slice(0, match.index))) return null;
   const word = match[1]!.toLowerCase();
   const count = /\d/.test(word) ? Number(word) : word === "one" ? 1 : WORDS.indexOf(word) + 1;
   return validNights(match[2]?.toLowerCase() === "week" ? count * 7 : count);
