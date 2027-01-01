@@ -140,6 +140,11 @@ describe("safeAnswer", () => {
     expect(safeAnswer(answer)).toMatch(/can't share links/),
   );
 
+  it("keeps prose after an ideographic full stop and comma", () => {
+    const answer = "旅行に行きます。みんな、楽しみです。";
+    expect(safeAnswer(answer)).toBe(answer);
+  });
+
   it("keeps other answers", () => {
     expect(safeAnswer("Leave early, e.g. in the a.m. hours. St. Peter's is busy.")).toBe("Leave early, e.g. in the a.m. hours. St. Peter's is busy.");
     expect(safeAnswer("Rome is warm in May.")).toBe("Rome is warm in May.");

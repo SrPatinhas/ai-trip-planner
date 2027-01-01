@@ -206,8 +206,8 @@ const BOOKING_CLAIM = /\b(booked|reserved|purchased|paid|cancell?ed)\b/i;
 const LINK = /[a-z][a-z\d+.-]*:\/\/|\b(?:mailto|tel|javascript|data):|@|[\p{L}\p{N}-]+\.\p{L}[\p{L}\p{N}-]+/iu;
 // The ideographic full stop between East Asian characters can end a sentence without a space.
 const DOMAIN_IDEOGRAPHIC_DOT = /(?<![\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}])。|。(?![\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}])/gu;
-// Recognize common CJK domain suffixes as whole labels, not as the start of the next sentence.
-const CJK_DOMAIN = /[\p{L}\p{N}-]。(?:中国|中國|台湾|台灣|香港|澳門|新加坡|公司|网络|网址|みんな|한국)(?![\p{L}\p{M}\p{N}-])/u;
+// Check for a whole domain suffix. An ideographic comma followed by text signals continuing prose.
+const CJK_DOMAIN = /[\p{L}\p{N}-]。(?:中国|中國|台湾|台灣|香港|澳門|新加坡|公司|网络|网址|みんな|한국)(?![\p{L}\p{M}\p{N}-]|、\s*\p{L})/u;
 
 /**
  * Replaces an answer that has any number, a link or claims a booking. The prompt
