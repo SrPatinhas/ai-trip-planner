@@ -42,7 +42,7 @@ export class DemoAssistant implements Assistant {
 
     const removed = removedStop(text, context.stops);
     if (removed) return { ...onlyChanges({}), stops: [removed] };
-    if (REMOVE.test(text)) return onlyChanges({});
+    if (REMOVE.test(text) && !/\bfilters?\b/i.test(text)) return onlyChanges({});
 
     const { stops, rest } = readStops(text, context);
     if (stops.length > 0) {

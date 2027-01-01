@@ -77,6 +77,8 @@ describe("rules that hold whatever the LLM does", () => {
     // Also when it says nothing at all.
     const silent = await playTrip(["make it snappy"], badAssistant("", nothing, null));
     expect(silent.state.messages.at(-1)!.text).toMatch(/^I didn't change anything in your trip/);
+    const wish = await playTrip(["Okay, cancel the trip"], badAssistant("", nothing, null));
+    expect(wish.state.messages.at(-1)!.text).toMatch(/^I didn't change anything in your trip/);
     const blank = await playTrip(["make it snappy"], badAssistant("", { ...nothing, destination: "" }, null));
     expect(blank.state.messages.at(-1)!.text).toMatch(/^I didn't change anything in your trip/);
     const asked = await playTrip(["Could you take Siena out?"], badAssistant("I've removed Siena.", nothing, null));
@@ -127,6 +129,11 @@ describe("the demo's reader", () => {
     const { stops } = await new DemoAssistant().read(text, context);
     expect(stops ?? null).toEqual(gone && [{ action: "remove", destination: gone }]);
   });
+});
+
+it("still clears the filters in the demo, whatever the case", async () => {
+  const context = { today: "2027-01-01", details: emptyDetails, asked: null, options: ["a"], history: [], stops: ["Siena, 1 night"] };
+  for (const text of ["Remove filters", "Remove Filters", "Remove All Filters"]) expect((await new DemoAssistant().read(text, context)).view).toMatchObject({ all: true });
 });
 
 describe("prices that the check knows", () => {

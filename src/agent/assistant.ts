@@ -213,7 +213,7 @@ const CHANGES = "remove|delete|drop|skip|add|include|change|update|adjust|move|s
 const CHANGE_CLAIM = new RegExp(
   [
     // "If we moved the trip" only explains something.
-    `(?<!\\b(?:if|when|once|unless|whether) )\\b(?:I|we)(?:['’]ve| have)?(?: (?:just|now|already|also))* (?:${CHANGED})\\b`,
+    `(?<!\\b(?:if|unless|whether) )\\b(?:I|we)(?:['’]ve| have)?(?: (?:just|now|already|also))* (?:${CHANGED})\\b`,
     `\\b(?:I|we)(?:['’]ll| will|['’]m going to| am going to) (?:${CHANGES})\\b`,
     `(?:^|[.!] )(?:(?:ok|okay|sure|alright|all right|great|understood|got it)[,.!]? )?(?:${CHANGING})\\b`,
     `\\b(?:I|we)(?:['’]m|['’]re| am| are) (?:now )?(?:${CHANGING})\\b`,
@@ -230,7 +230,8 @@ const CHANGE_CLAIM = new RegExp(
 /** Calls have no punctuation, so a question can also start like one. */
 const QUESTION = /[?？]|^(?:(?:and|so|but|ok|okay|well|please|hey|hi|hello)[, ]+)*(?:(?:in|on|at|for|during|by|about|with|if) [^.]{1,40}?[, ]+)?(?:what|when|where|which|who|whose|why|how|is|are|was|were|do|does|did|can|could|should|would|will|has|have|tell me|explain|describe|any (?:tips|ideas|advice))\b/i;
 /** Needs no reply of its own. */
-export const SMALL_TALK = /^(?:hi|hello|hey|thanks|thank you|thx|ok|okay|great|perfect|cool|nice|good)\b[^?]{0,20}$/i;
+export const SMALL_TALK =
+  /^(?:(?:hi|hello|hey|thanks|thank you|thx|ok|okay|great|perfect|cool|nice|good|there|so much|very much|a lot|for (?:your|the) help)(?:[ ,.!]+|$))+$/i;
 
 /**
  * Passes on an answer only when the user asked something, and never one that

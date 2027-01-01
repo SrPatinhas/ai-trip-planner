@@ -1,6 +1,6 @@
 import { MockLanguageModelV4 } from "ai/test";
 import { describe, expect, it } from "vitest";
-import { LlmAssistant, type ReadingContext, checkedAnswer, safeAnswer } from "../src/agent/assistant";
+import { LlmAssistant, type ReadingContext, checkedAnswer, safeAnswer, SMALL_TALK } from "../src/agent/assistant";
 import { DemoAssistant } from "../src/agent/demo-assistant";
 import { emptyDetails } from "../src/domain/trip";
 
@@ -123,13 +123,18 @@ describe("checkedAnswer", () => {
   );
   it.each(["Skip Siena", "We want to go in May"])("drops it without one: %s", (message) => expect(checkedAnswer(warm, message)).toBeNull());
 
-  it.each(["I removed Siena.", "I've just updated your trip.", "Okay, skipping Siena.", "I'm removing Siena.", "Siena has been removed.", "We'll add it."])("drops a claimed change: %s", (answer) =>
+  it.each(["I removed Siena.", "I've just updated your trip.", "Okay, skipping Siena.", "I'm removing Siena.", "Siena has been removed.", "When we removed Siena, the itinerary became simpler.", "We'll add it."])("drops a claimed change: %s", (answer) =>
     expect(checkedAnswer(answer, "Could we skip Siena?")).toBeNull(),
   );
   it("keeps an explanation of what a change would mean", () => {
     const answer = "If we moved the trip later, the weather could be warmer.";
     expect(checkedAnswer(answer, "Would it be warmer if we moved the trip later?")).toBe(answer);
   });
+});
+
+it("takes only greetings and thanks for small talk", () => {
+  for (const text of ["hi", "Hello there!", "ok", "Okay, great", "thanks a lot", "Thank you very much.", "perfect, thanks!"]) expect(SMALL_TALK.test(text), text).toBe(true);
+  for (const text of ["Okay, cancel the trip", "ok skip it", "great, now the other one", "nice hotel please"]) expect(SMALL_TALK.test(text), text).toBe(false);
 });
 
 describe("safeAnswer", () => {
