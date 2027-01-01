@@ -1,5 +1,6 @@
 import { worthKeeping } from "./list-view";
 import { addUp, type Money } from "./money";
+import type { EarlierPrice } from "./price-history";
 import { nights, type StayWishes, type TripBasics } from "./trip";
 
 export interface StayOffer {
@@ -23,6 +24,8 @@ export interface StayOffer {
   stars?: number | null;
   /** The code of its country, as the provider states it. */
   country?: string | null;
+  /** What it cost in earlier searches, the latest first. Only there when the price changed. */
+  earlier?: EarlierPrice[];
 }
 
 export type StayQuery = StayWishes &

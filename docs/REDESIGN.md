@@ -71,7 +71,7 @@ Each row is one pull request. Each appends its prompts to `PROMPTS.md` and ends 
 | **R4b** | Several destinations with a hotel each, and booking item keys | `trip.ts`, `stays.ts`, `booking.ts`, `workflows/booking.ts` |
 | **R5** | Review screen, status per item, lock dialog explaining what a change means, cancel | `booking-panel.tsx`, `travellers-form.tsx` |
 | **R6** | Viator search after flights and hotels are booked, filters, add and remove, total | `src/providers/viator.ts`, `src/domain/experiences.ts`, `limits.ts`, `.env.example`, `INTEGRATIONS.md` |
-| **R7** | Activity timeline, price changes per offer, remaining context requests | `src/domain/activity.ts`, `price-history.ts`, `prompts.ts`, `demo-assistant.ts` |
+| **R7** | Activity timeline, price changes per offer, remaining context requests | `src/agent/activity.ts`, `src/domain/price-history.ts`, `prompts.ts`, `demo-assistant.ts` |
 | **R8** | Booked-trip view, itinerary, printable summary, `.ics` file, empty and error states, final QA report | `trip/*`, `src/lib/calendar.ts` |
 
 ### Details that matter
@@ -85,9 +85,11 @@ Each row is one pull request. Each appends its prompts to `PROMPTS.md` and ends 
 
 <!-- coderabbit-ai-generated-section:v1:67bf69b53841e5d97abcc43edf5ac7652be9ba446d8b1b3303a32a191a08db44 -->
 
-- **Price changes:** offers get new IDs in every search, so they are matched by airline, route and times, or by hotel and room. Two prices are compared only when the dates, the number of travellers, room occupancy for stays, the currency and the conditions are the same too: bags and refund and change terms for a flight, or meals, cancellation terms and fees paid there for a stay. If any of these differs or is missing, or the match is otherwise uncertain, no change is shown. Only prices the app really received are stored.
+- **Price changes:** offers get new IDs in every search, so they are matched by airline, route and times, or by hotel and room. Two prices are compared only when the dates, the number of travellers, room occupancy for stays, the currency and the conditions are the same too: bags and refund and change terms for a flight, or meals, cancellation terms and fees paid there for a stay. If any of these differs or is missing, or the match is otherwise uncertain, no change is shown. Only prices the app really received are stored, with the trip, and they are deleted with it. Two offers in one search that look the same are not compared either.
 
 <!-- /coderabbit-ai-generated:v1 -->
+- **Activity:** every change of a trip goes through one method, which compares the trip before and after and writes down what happened. So it makes no difference whether a tap, a message or a call caused it. The latest 60 events are kept. A trip from before this step starts with an empty list.
+- **Requests:** the LLM only names a request, such as "cheaper" or "change the stay". Code runs it. The flight or stay that is chosen now comes back when nothing better is found, and a booked one is never searched for again.
 - **Flags:** SVG files, because Windows does not draw flag emoji. The country comes from the place lookup.
 - **Missing data:** a hotel without a photo or a fare without conditions says so. Nothing is filled in.
 

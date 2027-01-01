@@ -1,7 +1,10 @@
 import type { TripState } from "../src/agent/state";
 import { costsOf, dateOptions, viewOf } from "../src/agent/date-options";
+import { plannedExperiences } from "../src/agent/experiences";
 import { chosenStays, selected, stayDates, stayOf } from "../src/agent/state";
+import { estimate } from "../src/domain/experiences";
 import type { Money } from "../src/domain/money";
+import { priceChange } from "../src/domain/price-history";
 import { summarise } from "../src/domain/summary";
 import { fullPrice } from "../src/domain/stays";
 import { stayKeys } from "../src/domain/stops";
@@ -16,6 +19,7 @@ function knownAmounts(trip: TripState, found: Money[]): number[] {
   const { totals, left } = summarise({
     flight: selected(flights),
     stays: chosenStays(trip),
+    extras: plannedExperiences(trip).map((one) => ({ key: one.id, title: one.title, price: estimate(one, details.travellers ?? 1) })),
     budget: details.budget,
   });
   const prices = [
@@ -23,6 +27,13 @@ function knownAmounts(trip: TripState, found: Money[]): number[] {
     ...keys.flatMap((key) => stayOf(trip, key).options).flatMap((stay) => (stay.payAtStay ? [stay.price, stay.payAtStay, fullPrice(stay)] : [stay.price])),
     ...(booking?.items.map(({ price }) => price) ?? []),
     ...(watch?.history.map(({ price }) => price) ?? []),
+    ...[...flights.options, ...keys.flatMap((key) => stayOf(trip, key).options)].flatMap((option) => {
+      const change = priceChange(option);
+      return change ? [change.previous.price, change.difference] : [];
+    }),
+    ...flights.options.flatMap(({ terms }) => [terms?.refund?.fee ?? [], terms?.change?.fee ?? []].flat()),
+    ...trip.experiences.options.map(({ price }) => price),
+    ...trip.added.map(({ price }) => price),
     ...found,
     ...totals,
   ].map(({ amount }) => amount);

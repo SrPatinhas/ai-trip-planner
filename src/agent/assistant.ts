@@ -8,7 +8,7 @@ import type { DetailChanges, DetailField, TripDetails } from "../domain/trip";
 import { questionFor, STAY_TYPES } from "../domain/trip";
 import { type WatchRequest, watchRequestSchema } from "../domain/watch";
 import type { DateRequest } from "./date-options";
-import { readMessagePrompt } from "./prompts";
+import { oneLine, readMessagePrompt } from "./prompts";
 import type { ChatMessage } from "./state";
 
 export interface Reading {
@@ -23,10 +23,25 @@ export interface Reading {
   stops?: StopRequest[] | null;
   /** A request to sort or filter a list, if the message has one. */
   view?: ViewRequest | null;
+  /** Something to do with what the trip has, such as "find a cheaper flight". */
+  request?: TripRequest | null;
   /** A request to watch the price, if the message has one. */
   watch: WatchRequest | null;
   /** A reply to something the user asked, if anything. */
   answer: string | null;
+}
+
+export const REQUESTS = ["cheaper", "change", "about", "costs", "find-experiences", "add-experience", "remove-experience"] as const;
+
+/** Something to do with the trip as it is, without naming its details again. Code decides whether and how. */
+export interface TripRequest {
+  action: (typeof REQUESTS)[number];
+  /** For "cheaper" and "change", if the user names it. */
+  part?: "flight" | "stay";
+  /** The number of an option or experience on screen, starting at 1. */
+  number?: number;
+  /** A place of the trip, or an experience. */
+  name?: string;
 }
 
 export interface ViewRequest {
@@ -50,6 +65,12 @@ export interface ReadingContext {
   dateOptions?: string[];
   /** The places after the first destination, one line each. */
   stops?: string[];
+  /** What is chosen or booked, one line each. */
+  chosen?: string[];
+  /** The things to do that were found, in the order of their numbers. */
+  experiences?: string[];
+  /** The things to do that the user added. */
+  added?: string[];
   /** Earlier messages, oldest first. */
   history: ChatMessage[];
 }
@@ -58,6 +79,9 @@ export interface ReadingContext {
 export interface Assistant {
   read(message: string, context: ReadingContext): Promise<Reading>;
 }
+
+/** Replies name flights, stays and things to do in the words of their providers. */
+const MAX_EARLIER_REPLY = 1_500;
 
 export const MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 const HISTORY_LENGTH = 6;
@@ -105,6 +129,14 @@ const readingSchema = z.object({
       all: z.boolean().nullish(),
     })
     .nullish(),
+  request: z
+    .object({
+      action: z.enum(REQUESTS),
+      part: z.enum(["flight", "stay"]).nullish(),
+      number: z.number().int().nullish(),
+      name: z.string().nullish(),
+    })
+    .nullish(),
   watch: watchRequestSchema.nullable(),
   pickKind: z.enum(["flight", "stay"]).nullish(),
   answer: z.string().nullable(),
@@ -126,6 +158,12 @@ function readView(view: z.infer<typeof readingSchema>["view"]): ViewRequest | nu
   return { ...(list && { list }), ...(sort && { sort }), ...(only?.length && { only }), ...(all && { all }) };
 }
 
+function readRequest(request: z.infer<typeof readingSchema>["request"]): TripRequest | undefined {
+  if (!request) return undefined;
+  const { action, part, number, name } = request;
+  return { action, ...(part && { part }), ...(number && { number }), ...(name?.trim() && { name: name.trim() }) };
+}
+
 export class LlmAssistant implements Assistant {
   constructor(private readonly model: LanguageModel) {}
 
@@ -144,9 +182,10 @@ export class LlmAssistant implements Assistant {
         context.options,
         context.dateOptions ?? [],
         context.stops ?? [],
+        { chosen: context.chosen ?? [], experiences: context.experiences ?? [], added: context.added ?? [] },
       ),
       messages: [
-        ...context.history.slice(-HISTORY_LENGTH).map(({ role, text }) => ({ role, content: text })),
+        ...context.history.slice(-HISTORY_LENGTH).map(({ role, text }) => ({ role, content: role === "assistant" ? oneLine(text, MAX_EARLIER_REPLY) : text })),
         { role: "user" as const, content: message },
       ],
       temperature: 0,
@@ -154,7 +193,7 @@ export class LlmAssistant implements Assistant {
       maxRetries: 1,
       timeout: 30_000,
     });
-    return { ...output, dates: readDates(output.dates), view: readView(output.view), stops: output.stops?.slice(0, MAX_STOPS * 2) ?? null, answer: safeAnswer(output.answer) };
+    return { ...output, dates: readDates(output.dates), view: readView(output.view), request: readRequest(output.request), stops: output.stops?.slice(0, MAX_STOPS * 2) ?? null, answer: safeAnswer(output.answer) };
   }
 }
 
@@ -163,13 +202,18 @@ const APPROVAL_RULE =
   "I can't book or cancel anything from the chat. You approve each item and its price on the screen first.";
 const BOOKING_CLAIM = /\b(booked|reserved|purchased|paid|cancell?ed)\b/i;
 
+/** The planner never needs a link in an answer. One could come from a provider's text. */
+const LINK = /[a-z][a-z\d+.-]*:\/\/|\b(?:mailto|tel|javascript|data):|@|[\p{L}\p{N}-]+\.\p{L}[\p{L}\p{N}-]+/iu;
+
 /**
- * Replaces an answer that has any number or claims a booking. The prompt
- * forbids both, but a prompt is not a guarantee.
+ * Replaces an answer that has any number, a link or claims a booking. The prompt
+ * forbids them, but a prompt is not a guarantee.
  */
 export function safeAnswer(answer: string | null): string | null {
   if (!answer?.trim()) return null;
   if (mayStatePrice(answer)) return "I'd rather not guess at numbers. I only quote prices from a real search.";
   if (BOOKING_CLAIM.test(answer)) return APPROVAL_RULE;
+  // Without look-alike letters and invisible ones. A missing space after a full stop counts as a link too.
+  if (LINK.test(answer.normalize("NFKC").replace(/\p{Cf}/gu, ""))) return "I can't share links in the chat. The ones on the screen come from the search.";
   return answer.trim();
 }

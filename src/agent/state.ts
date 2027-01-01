@@ -10,6 +10,8 @@ import type { PriceWatch } from "../domain/watch";
 import { FIRST_STAY, plannedNights, type StayDates, stayKey, stayKeys, type Stop } from "../domain/stops";
 import type { PlacedStay } from "../domain/summary";
 import { emptyDetails, nights, type TripDetails } from "../domain/trip";
+import type { Activity } from "./activity";
+import { foundExperiences } from "./experiences";
 
 export interface ChatMessage {
   id: string;
@@ -95,6 +97,8 @@ export interface TripState {
   /** The latest booking run, or null before the first one. */
   booking: Booking | null;
   watch: PriceWatch | null;
+  /** What happened to the trip, oldest first. */
+  activity: Activity[];
   /** The browser's time zone, such as "Europe/Lisbon". */
   timeZone: string;
   /** True when the browser could not save its ID, so that a refresh loses this trip. Null until it says so. */
@@ -135,6 +139,7 @@ export const initialTripState: TripState = {
   added: [],
   booking: null,
   watch: null,
+  activity: [],
   timeZone: "UTC",
   temporary: null,
 };
@@ -192,10 +197,11 @@ export const shownList = (
 ): "dates" | "flights" | "stays" | null => (trip.comparing && trip.alternatives.length > 0 ? "dates" : openList(trip));
 
 /** Names what is in that list, so that a choice from an older one is not mixed up. */
-export function shownListId(trip: WithStays & Pick<TripState, "flights" | "comparing" | "alternatives" | "option" | "views">): string | null {
+export function shownListId(trip: TripState): string | null {
   const list = shownList(trip);
   if (list === "dates") return [trip.option, ...trip.alternatives].map(({ id }) => id).toSorted().join();
-  if (!list) return null;
+  // With everything booked, a number can only be about the things to do.
+  if (!list) return foundExperiences(trip)?.searchId ?? null;
   const { sort, only } = trip.views[list];
   // Another order gives the same options other numbers.
   return [(list === "flights" ? trip.flights : atOpenStay(trip).stays).searchId, ...(sort === defaultView.sort ? [] : [sort]), ...only.toSorted()].join();

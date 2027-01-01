@@ -7,6 +7,7 @@ import type { CompareRow } from "./compare-table";
 import { ListControls, type OnView } from "./list-controls";
 import { OptionList } from "./option-list";
 import { Picture } from "./picture";
+import { PriceChange } from "./price-change";
 import { Each, Hint } from "./section";
 
 interface FlightOptionsProps {
@@ -35,7 +36,7 @@ const legSaid = (leg: FlightLeg) => (
   </>
 );
 const ROWS: CompareRow<FlightOffer>[] = [
-  { label: "Price", value: ({ price }) => <strong>{formatMoney(price)}</strong> },
+  { label: "Price", value: (flight) => <><strong>{formatMoney(flight.price)}</strong><PriceChange offer={flight} all /></> },
   { label: "Out", value: ({ outbound }) => legSaid(outbound) },
   { label: "Back", value: ({ inbound }) => legSaid(inbound) },
   { label: "Bags", value: (flight) => flightTerms(flight).bags },
@@ -91,6 +92,7 @@ export const FlightPrice = ({ flight, travellers }: { flight: FlightOffer; trave
   <>
     <strong className="text-base">{formatMoney(flight.price)}</strong>
     <Hint>for {plural(travellers, "traveller")}</Hint>
+    <PriceChange offer={flight} />
     <Each prices={[flight.price]} travellers={travellers} />
   </>
 );

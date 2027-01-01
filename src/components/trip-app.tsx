@@ -11,6 +11,7 @@ import { type Conversation, type ConversationSummary, forgetTrip, keepTrip } fro
 import { subscribeToPush, unsubscribeFromPush } from "../lib/notifications";
 import { type PlannerTab, stageOf } from "../lib/stage";
 import { lockOn } from "./booking-lock";
+import { ActivityLog } from "./activity-log";
 import { BookingPanel } from "./booking-panel";
 import { Chat } from "./chat";
 import { type DateActions, DateOptions } from "./date-options";
@@ -345,6 +346,7 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
                   onSave={saveDetails}
                 />
                 <TransportLinks transport={trip.transport} />
+                <ActivityLog activity={trip.activity} />
                 <DeleteTrip bookings={unresolved(trip.booking)} onDelete={deleteTrip} />
                 <Hint>Test bookings only. Nothing is reserved and no money moves.</Hint>
               </>

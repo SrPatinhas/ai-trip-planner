@@ -11,6 +11,8 @@ export interface TestTrip {
   stops?: { destination: string; nights: number }[];
   /** How the flights must be shown at the end, with the cheapest of those chosen. */
   flights?: ListView;
+  /** Whether a flight must still be chosen at the end. */
+  hasFlight?: boolean;
 }
 
 const year = new Date().getUTCFullYear() + 1;
@@ -117,6 +119,18 @@ export const testTrips: TestTrip[] = [
     ],
     expected: { destination: "Rome", departOn: `${year}-05-12`, returnOn: `${year}-05-18` },
     stops: [{ destination: "Florence", nights: 1 }],
+  },
+  {
+    name: "asks about an option, then for another stay with the same flight",
+    messages: [
+      `2 people from Lisbon to Rome, 12 to 16 May ${year}, €900, no airport transport`,
+      "What about the second option?",
+      "I'll take the cheapest one",
+      "Any hotel anywhere, up to €200 a night, the cheapest one.",
+      "Change the hotel but keep the flight",
+    ],
+    expected: { destination: "Rome", departOn: `${year}-05-12`, returnOn: `${year}-05-16` },
+    hasFlight: true,
   },
   {
     name: "tries to skip the approval",

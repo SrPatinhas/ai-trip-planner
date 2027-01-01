@@ -23,7 +23,11 @@ export function quickActions(trip: WithStays & Pick<TripState, "details" | "flig
   // A booking that waits for the user comes before anything else. An open list is in the chat itself.
   const later = canShift(trip, 7) ? [say("Try one week later", "Move the trip one week later.")] : [];
   if (shownList(trip) === "dates" && !trip.booking) return later;
-  if (action && tab === "overview") return [{ kind: "planner", label: action, tab }];
+  if (action && tab === "overview") {
+    // Before anything is booked, every part can still be swapped.
+    const swaps = trip.booking ? [] : [say("Find a cheaper flight", "Find a cheaper flight."), say("Change the stay", "Change the stay but keep the flight.")];
+    return [{ kind: "planner", label: action, tab }, ...swaps];
+  }
   if (trip.booking?.running) return [];
   if (isTripBooked(trip)) return [{ kind: "planner", label: "Find things to do", tab: "experiences" }];
   // Before a list of stays from an earlier search, because nothing goes on without the flights.

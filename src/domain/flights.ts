@@ -1,5 +1,6 @@
 import type { Money } from "./money";
 import { worthKeeping } from "./list-view";
+import type { EarlierPrice } from "./price-history";
 import type { TripBasics } from "./trip";
 
 export interface FlightLeg {
@@ -39,6 +40,8 @@ export interface FlightOffer {
   /** Missing in trips from before the app read them, like `logo`. */
   terms?: FlightTerms;
   logo?: string | null;
+  /** What it cost in earlier searches, the latest first. Only there when the price changed. */
+  earlier?: EarlierPrice[];
 }
 
 export type FlightQuery = Pick<

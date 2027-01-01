@@ -2943,3 +2943,18 @@ The review bot had fixed the same things on several branches, each in its own wa
 Step R6: once the flight and every stay are booked, a new tab finds things to do on Viator for the places and days of the trip. They can be filtered, added to the trip and removed, and they count in an estimated total. The app books none of them and says that booking on Viator is real. It was built without a Viator key, so what still needs one is listed in `docs/INTEGRATIONS.md`.
 
 The note about a stop now says whether its stay is booked, being booked or unconfirmed. Two late review findings on #26 are fixed too: the search for an area of a stop took a country for a city with the same name, and lost a number that a city's name starts with.
+
+## 038: Timeline and prices
+
+- **Date:** 2027-01-01
+- **Tool:** Claude Code (Claude Opus 5.6)
+
+**Prompt**
+
+> #27 is merged, move on to R7
+
+**Outcome**
+
+Step R7: the trip planner lists what happened to the trip, with the time and the values before and after. Flights and stays show an earlier price only when a provider really gave another one for the same offer on the same terms. In the chat and in a call, the user can ask for a cheaper flight, change the stay but keep the flight, ask about an option without choosing it, add or remove things to do, and hear the total.
+
+The tests also found an older error in demo mode: in "12 to 16 May 2028" the first date lost its year. The new requests were not tried with the real LLM yet.

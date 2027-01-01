@@ -1,6 +1,8 @@
 import type { Condition, FlightOffer } from "../domain/flights";
 import { formatDate, formatDuration, formatEuros, formatMoney, formatTime, plural } from "../domain/format";
 import { fullPrice, type StayOffer } from "../domain/stays";
+import type { Money } from "../domain/money";
+import { type EarlierPrice, priceChange } from "../domain/price-history";
 import type { TripSummary } from "../domain/summary";
 import { nights } from "../domain/trip";
 
@@ -12,7 +14,14 @@ export function describeFlight(flight: FlightOffer): string {
     ({ from, to, departAt, durationMinutes, stops }) =>
       `${from}-${to} at ${formatTime(departAt)}${durationMinutes ? `, ${formatDuration(durationMinutes)}` : ""}, ${stops ? plural(stops, "stop") : "direct"}`,
   );
-  return `${airline}, ${formatMoney(price)}, ${legs.join("; ")}. ${flightTermsSaid(flight)}`;
+  return `${airline}, ${formatMoney(price)}, ${legs.join("; ")}. ${flightTermsSaid(flight)}${changeSaid(flight)}`;
+}
+
+/** ". The price was €120.00 before, so it is €20.00 lower now", or nothing when the price did not change. */
+function changeSaid(offer: { price: Money; earlier?: EarlierPrice[] }): string {
+  const change = priceChange(offer);
+  if (!change) return "";
+  return `. The price was ${formatMoney(change.previous.price)} before, so it is ${formatMoney(change.difference)} ${change.isLower ? "lower" : "higher"} now`;
 }
 
 /** One price to compare. Fees in another currency stay apart, because exchange rates are never guessed. */
@@ -76,7 +85,7 @@ export const stayFacts = ({ room }: StayOffer, dates: { checkIn: string; checkOu
 export function describeStay(stay: StayOffer): string {
   const { name, rating, room } = stay;
   const parts = [name, describeStayPrice(stay), room, rating && `rated ${rating}`];
-  return [...parts, cancelTerms(stay)].filter(Boolean).join(", ");
+  return `${[...parts, cancelTerms(stay)].filter(Boolean).join(", ")}${changeSaid(stay)}`;
 }
 
 export const SEARCH_AGAIN = "Search for flights again to get a current one.";
