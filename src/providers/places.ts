@@ -140,9 +140,22 @@ export class LivePlaces implements PlaceProvider {
       ...params, prop: "coordinates|description", ...(country && { coprop: "country" }),
     }), SHORT_WAITS_MS, signal);
     yield* points(await ask({ titles: name, redirects: "1" }), false);
+    function* remaining() {
+      for (const [key, point] of fallbacks) if (!seen.has(key)) yield point;
+    }
     // Search can return namesakes and unrelated pages. Check both the town and any given country.
-    yield* points(await ask({ generator: "search", gsrsearch: name, gsrlimit: country ? "5" : "1" }), true);
-    for (const [key, point] of fallbacks) if (!seen.has(key)) yield point;
+    let searched: z.infer<typeof located>;
+    try {
+      searched = await ask({ generator: "search", gsrsearch: name, gsrlimit: country ? "5" : "1" });
+    } catch (error) {
+      signal?.throwIfAborted();
+      if (error instanceof Error && error.name === "AbortError") throw error;
+      // Try the exact pages before reporting the failed search.
+      yield* remaining();
+      throw error;
+    }
+    yield* points(searched, true);
+    yield* remaining();
   }
 
   async describe(options: PlaceOption[], tell: (options: PlaceOption[]) => void, signal?: AbortSignal, namesDone?: () => void): Promise<void> {

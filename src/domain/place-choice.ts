@@ -151,9 +151,9 @@ export function placeNamed(text: string, options: PlaceOption[]): PlaceOption | 
 }
 
 /** Whether a message has one of the names of this option in it. */
-export function mentionsPlace(message: string, { city, known, code }: Pick<PlaceOption, "city" | "known" | "code">): boolean {
+export function mentionsPlace(message: string, { city, known, code, airport }: Pick<PlaceOption, "city" | "known" | "code" | "airport">): boolean {
   const said = ` ${simple(message)} `;
-  return [city, known, code].some((name) => name && said.includes(` ${simple(name)} `));
+  return [city, known, code, airport].some((name) => name && said.includes(` ${simple(name)} `));
 }
 
 const ORDINALS = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth"];
