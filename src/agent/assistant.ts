@@ -8,7 +8,7 @@ import type { DetailChanges, DetailField, TripDetails } from "../domain/trip";
 import { questionFor, STAY_TYPES } from "../domain/trip";
 import { type WatchRequest, watchRequestSchema } from "../domain/watch";
 import type { DateRequest } from "./date-options";
-import { readMessagePrompt } from "./prompts";
+import { oneLine, readMessagePrompt } from "./prompts";
 import type { ChatMessage } from "./state";
 
 export interface Reading {
@@ -79,6 +79,9 @@ export interface ReadingContext {
 export interface Assistant {
   read(message: string, context: ReadingContext): Promise<Reading>;
 }
+
+/** Replies name flights, stays and things to do in the words of their providers. */
+const MAX_EARLIER_REPLY = 1_500;
 
 export const MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 const HISTORY_LENGTH = 6;
@@ -182,7 +185,7 @@ export class LlmAssistant implements Assistant {
         { chosen: context.chosen ?? [], experiences: context.experiences ?? [], added: context.added ?? [] },
       ),
       messages: [
-        ...context.history.slice(-HISTORY_LENGTH).map(({ role, text }) => ({ role, content: text })),
+        ...context.history.slice(-HISTORY_LENGTH).map(({ role, text }) => ({ role, content: role === "assistant" ? oneLine(text, MAX_EARLIER_REPLY) : text })),
         { role: "user" as const, content: message },
       ],
       temperature: 0,
@@ -200,7 +203,7 @@ const APPROVAL_RULE =
 const BOOKING_CLAIM = /\b(booked|reserved|purchased|paid|cancell?ed)\b/i;
 
 /** The planner never needs a link in an answer. One could come from a provider's text. */
-const LINK = /\b(?:https?:|www\.)|\b[\p{L}\d-]+\.(?:\p{L}{2,}\/|(?:com|net|org|io|co|info|app|link|xyz|site|online|shop|top)\b)/iu;
+const LINK = /[a-z][a-z\d+.-]*:\/\/|\b(?:mailto|tel|javascript|data):|@|[\p{L}\p{N}-]+\.\p{L}[\p{L}\p{N}-]+/iu;
 
 /**
  * Replaces an answer that has any number, a link or claims a booking. The prompt
@@ -210,6 +213,7 @@ export function safeAnswer(answer: string | null): string | null {
   if (!answer?.trim()) return null;
   if (mayStatePrice(answer)) return "I'd rather not guess at numbers. I only quote prices from a real search.";
   if (BOOKING_CLAIM.test(answer)) return APPROVAL_RULE;
-  if (LINK.test(answer)) return "I can't share links in the chat. The ones on the screen come from the search.";
+  // Without look-alike letters and invisible ones. A missing space after a full stop counts as a link too.
+  if (LINK.test(answer.normalize("NFKC").replace(/\p{Cf}/gu, ""))) return "I can't share links in the chat. The ones on the screen come from the search.";
   return answer.trim();
 }
