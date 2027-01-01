@@ -30,7 +30,7 @@ interface ChatProps {
   children?: ReactNode;
   /** The trip as a form, while the user fills it in. */
   form?: ReactNode;
-  onForm?: () => Promise<boolean>;
+  onForm?: () => void;
 }
 
 export function Chat({ conversationId, trip, onSend, onChoose, onSearch, onPlace, onPlanner, onView, dates, children, form, onForm }: ChatProps) {
@@ -38,7 +38,6 @@ export function Chat({ conversationId, trip, onSend, onChoose, onSearch, onPlace
   const messages = withoutWelcome(trip.messages);
   const { draft, failed, change: changeUnsent, send, discard, say } = useUnsent(conversationId, onSend, messages);
   const scroller = useRef<HTMLDivElement>(null);
-  const requestedForm = useRef(false);
   const lastId = messages.at(-1)?.id;
   const listId = shownListId(trip);
   const hasPlaces = shownList(trip) === "places";
@@ -59,25 +58,16 @@ export function Chat({ conversationId, trip, onSend, onChoose, onSearch, onPlace
 
   const hadForm = useRef(hasForm);
   useEffect(() => {
-    if (hasForm) {
-      const view = scroller.current;
-      const fields = view?.querySelector<HTMLElement>("[data-trip-form]");
-      if (fields) {
-        view?.scrollTo({ top: fields.offsetTop - 12 });
-        // The composer button disappeared when the request succeeded.
-        if (requestedForm.current && document.activeElement === document.body) fields.focus({ preventScroll: true });
-      }
-      requestedForm.current = false;
+    const fields = hasForm ? scroller.current?.querySelector<HTMLElement>("[data-trip-form]") : null;
+    if (fields) {
+      scroller.current!.scrollTo({ top: fields.offsetTop - 12 });
+      // A form appearing during this chat is an open request, even if its opener disappeared.
+      if (!hadForm.current) fields.focus({ preventScroll: true });
     }
     // The button that closed it went with it.
     if (hadForm.current && !hasForm && document.activeElement === document.body) scroller.current?.focus({ preventScroll: true });
     hadForm.current = hasForm;
   }, [hasForm]);
-
-  async function openForm() {
-    requestedForm.current = true;
-    if (!(await onForm?.())) requestedForm.current = false;
-  }
 
   async function submit() {
     const text = draft.trim();
@@ -124,7 +114,7 @@ export function Chat({ conversationId, trip, onSend, onChoose, onSearch, onPlace
           busy={busy}
           onDraft={(text) => changeUnsent((now) => ({ ...now, draft: text }))}
           onSubmit={submit}
-          onForm={hasForm || !onForm ? undefined : openForm}
+          onForm={hasForm ? undefined : onForm}
         />
       </div>
     </section>

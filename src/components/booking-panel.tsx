@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { itemsToBook, reviewItems } from "../agent/booking-items";
 import { EXPIRED_FLIGHT_PRICE } from "../agent/replies";
 import { isAllHeld, isComplete, selected, type TripState } from "../agent/state";
@@ -6,7 +6,7 @@ import { type BookingItem, itemKey, itemName, type ItemStatus, TRIP_NOT_SAVED, u
 import { formatMoney } from "../domain/format";
 import { addUp, type Money } from "../domain/money";
 import type { Party } from "../domain/travellers";
-import { loadParty, saveParty } from "../lib/party";
+import { loadParty, onPartyCleared, saveParty } from "../lib/party";
 import { useRenderAt } from "../lib/use-render-at";
 import { ActionButton } from "./action-button";
 import { type BookingLock, CancelDialog, lockOn } from "./booking-lock";
@@ -59,7 +59,13 @@ export function BookingPanel({ trip, saved: tripSaved, online, onStart, onNotBoo
   const { booking, details } = trip;
   const [saved, setSaved] = useState(() => loadParty());
   const [kept, setKept] = useState(true);
+  const [formVersion, setFormVersion] = useState(0);
   const panel = useRef<HTMLDivElement>(null);
+  useEffect(() => onPartyCleared(() => {
+    setSaved(null);
+    setKept(true);
+    setFormVersion((version) => version + 1);
+  }), []);
   // Details saved for another number of travellers have to be completed first.
   const party = saved?.travellers.length === details.travellers ? saved : null;
 
@@ -98,7 +104,7 @@ export function BookingPanel({ trip, saved: tripSaved, online, onStart, onNotBoo
               online={online}
               // Another tab may have changed the details. If this one couldn't save its own, the saved ones are older.
               readParty={() => {
-                const latest = (kept && loadParty()) || party;
+                const latest = kept ? loadParty() : party;
                 return latest?.travellers.length === details.travellers ? latest : null;
               }}
               hasParty={party !== null}
@@ -120,7 +126,7 @@ export function BookingPanel({ trip, saved: tripSaved, online, onStart, onNotBoo
       {expired && <p className="text-destructive">{EXPIRED_FLIGHT_PRICE}</p>}
       {hasTrip && !done && (
         <TravellersForm
-          key={details.travellers}
+          key={`${details.travellers}:${formVersion}`}
           count={details.travellers ?? 1}
           departOn={details.departOn}
           saved={saved}
