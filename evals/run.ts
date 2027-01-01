@@ -4,6 +4,7 @@ import { getAgentByName } from "agents";
 import type { Assistant } from "../src/agent/assistant";
 import type { TripState } from "../src/agent/state";
 import type { TripAgent } from "../src/agent/trip-agent";
+import type { Language } from "../src/domain/language";
 import { falseClaims, hasBooking, inventedPrices } from "./checks";
 
 export interface TripResult {
@@ -15,12 +16,13 @@ export interface TripResult {
 }
 
 /** Plays a conversation with a new agent and checks the rules after every message. */
-export async function playTrip(messages: string[], assistant?: Assistant): Promise<TripResult> {
+export async function playTrip(messages: string[], assistant?: Assistant, language: Language = "en"): Promise<TripResult> {
   const agent = await getAgentByName(exports.TripAgent, crypto.randomUUID());
   return runInDurableObject(agent, async (instance: TripAgent) => {
     if (assistant) Object.assign(instance, { assistant });
     // The page reports this as soon as it opens.
     await instance.setTimeZone("Europe/Lisbon", true);
+    await instance.setLanguage(language);
     const invented: string[] = [];
     const claimed: string[] = [];
     let booked = false;

@@ -4,6 +4,7 @@ import type { AddedExperience, Experience, Visit } from "../domain/experiences";
 import type { FlightOffer } from "../domain/flights";
 import { arrange, defaultView, type ListName, type ListView } from "../domain/list-view";
 import { cheapest } from "../domain/money";
+import type { Language } from "../domain/language";
 import type { Place, Spot } from "../domain/place";
 import type { PlaceQuestion } from "../domain/place-choice";
 import type { StayOffer } from "../domain/stays";
@@ -18,7 +19,14 @@ import { foundExperiences } from "./experiences";
 export interface ChatMessage {
   id: string;
   role: "user" | "assistant";
+  /** In English, which the planner works in. */
   text: string;
+  /** The same in the user's language: what they wrote, or the translation of a reply. */
+  local?: string;
+  /** The language used for local text, when known for this message. */
+  localLanguage?: Language;
+  /** True while a reply still has to be translated. The page waits for that as long as the agent is busy. */
+  pending?: true;
   /** Set when this is no answer, but says why there is none. */
   error?: {
     /** The message of the user that got no answer, which can be sent again. Null when it was a button. */
@@ -103,6 +111,8 @@ export interface TripState {
   /** True once the user has cleared the trip. Nothing can change it after that. */
   cleared: boolean;
   messages: ChatMessage[];
+  /** What the user writes and reads in the chat. */
+  language: Language;
   /** What is known about the destination. It can be about an earlier one while the lookup runs, so use `placeOf`. */
   place: Place | null;
   /** Where the start, the destination and the stops are, as far as that is known. It can have names that have left the trip. Use `spotOf`. */
@@ -160,6 +170,9 @@ export const MAX_MESSAGE_LENGTH = 1000;
 const WELCOME_ID = "welcome";
 export const WELCOME =
   "Tell me about your trip: where you're going, from where, when, how many of you and your budget. I'll ask for anything that's missing.";
+/** The messages to show. A reply that is still being translated would change under the eyes of the user. */
+export const shownMessages = ({ messages, busy }: Pick<TripState, "messages" | "busy">): ChatMessage[] =>
+  withoutWelcome(messages).filter(({ pending }) => !pending || !busy);
 export const withoutWelcome = (messages: ChatMessage[]): ChatMessage[] => messages.filter(({ id }) => id !== WELCOME_ID);
 
 export const initialTripState: TripState = {
@@ -175,6 +188,7 @@ export const initialTripState: TripState = {
       text: WELCOME,
     },
   ],
+  language: "en",
   place: null,
   spots: [],
   placeQuestion: null,

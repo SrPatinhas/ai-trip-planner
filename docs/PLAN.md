@@ -132,7 +132,8 @@ A new interface in the Coastal Blue style, with several conversations, date alte
 | E8. Sidebar and settings | Every chat in the collapsed sidebar with a tooltip, a menu to pin, rename or delete one in a popup, a new chat that only joins the list with its first message, marks for what a trip has, settings in a popup | A chat that is not open can be deleted, and its bookings are shown first | None new |
 | E9. Calmer start | A welcome in the middle of an empty chat, the planner closed until there is a trip, details to read in the planner and to fill in from the chat, usage in the header | The whole trip can still be filled in without the LLM | None new |
 | E10. Currency | A currency in Settings to show prices in | Approvals always show the provider's own price, and a converted one is marked | Exchange rates |
-| E11. Language | A language in Settings to write and talk in | Every number in an answer survives the translation, or the answer stays in English | None new |
+| E11. Language | A language in Settings to write in: Portuguese, Spanish, French, German or Italian | Every number in an answer survives the translation, or the answer stays in English | None new |
+| E12. Calls in that language | The same language in voice calls | A call is understood and answered in the chosen language | None new |
 
 ## Risks
 

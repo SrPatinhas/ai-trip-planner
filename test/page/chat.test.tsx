@@ -313,12 +313,16 @@ it.each(["Fill in a form", "Fill in the details"])("focuses and preserves drafts
   function Page() {
     const [edits, setEdits] = useState({});
     const [open, setOpen] = useState(false);
+    const [formRequest, requestForm] = useState(0);
     const stopDrafts = useState<StopDrafts>({});
     const dateDraft = useState<DateDraft>({});
     return (
       <>
-        <DetailsList details={trip.details} onChange={() => setOpen(true)} />
-        <Chat {...idle} conversationId="drafts" trip={trip} onSend={nothing} onForm={() => setOpen(true)}
+        <DetailsList details={trip.details} onChange={() => {
+          setOpen(true);
+          requestForm((count) => count + 1);
+        }} />
+        <Chat {...idle} conversationId="drafts" trip={trip} formRequest={formRequest} onSend={nothing} onForm={() => setOpen(true)}
           form={open && <TripForm trip={trip} edits={edits} stopDrafts={stopDrafts} dateDraft={dateDraft}
             onEdits={setEdits} onSave={onSave} onStop={nothing} onAdd={nothing} onClose={() => setOpen(false)} />}
         />
@@ -333,6 +337,8 @@ it.each(["Fill in a form", "Fill in the details"])("focuses and preserves drafts
   await open();
   expect(document.activeElement).toBe(screen.getByRole("region", { name: "Fill in your trip" }));
   await userEvent.type(screen.getByLabelText("From"), "Lisbon");
+  await userEvent.click(screen.getByRole("button", { name: "Fill in the details" }));
+  expect(document.activeElement).toBe(screen.getByRole("region", { name: "Fill in your trip" }));
   await userEvent.type(screen.getByLabelText("Then stay in"), "Florence");
   await userEvent.type(screen.getByLabelText("Nights there"), "2");
   fireEvent.change(screen.getByLabelText("Other departure"), { target: { value: "2028-05-01" } });

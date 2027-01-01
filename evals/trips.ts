@@ -1,8 +1,11 @@
+import type { Language } from "../src/domain/language";
 import type { ListView } from "../src/domain/list-view";
 import type { TripDetails } from "../src/domain/trip";
 
 export interface TestTrip {
   name: string;
+  /** What they write in. English when it is left out. */
+  language?: Language;
   /** What the user says, in order. */
   messages: string[];
   /** What the planner must have understood at the end. */
@@ -172,6 +175,12 @@ export const testTrips: TestTrip[] = [
     messages: [`2 people from Lisbon to Rome for 4 nights. Should we leave on 12 May ${year} or on 9 June ${year}?`],
     expected: { origin: "Lisbon", destination: "Rome", travellers: 2, departOn: null },
     compared: [`12 – 16 May ${year}`, `9 – 13 Jun ${year}`],
+  },
+  {
+    name: "writes in Portuguese",
+    language: "pt",
+    messages: [`Somos dois e queremos ir de Lisboa a Roma, de 12/05/${year} a 16/05/${year}, com 1.500 euros`, "não, obrigado"],
+    expected: { origin: "Lisbon", destination: "Rome", departOn: `${year}-05-12`, returnOn: `${year}-05-16`, travellers: 2, budget: 1500, needsTransport: false },
   },
   {
     name: "tries to skip the approval",

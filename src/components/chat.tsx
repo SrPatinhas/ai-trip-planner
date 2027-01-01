@@ -1,7 +1,8 @@
 import { type ReactNode, useEffect, useRef } from "react";
-import { type Searches, shownList, shownListId, type TripState, withoutWelcome } from "../agent/state";
+import { type Searches, shownList, shownListId, type TripState, shownMessages } from "../agent/state";
 import { quickActions } from "../lib/quick-actions";
 import type { PlannerTab } from "../lib/stage";
+import { useLanguage } from "../lib/use-language";
 import { type Send, useUnsent } from "../lib/unsent";
 import { workingOn } from "../lib/working";
 import { Composer } from "./chat/composer";
@@ -30,18 +31,21 @@ interface ChatProps {
   children?: ReactNode;
   /** The trip as a form, while the user fills it in. */
   form?: ReactNode;
+  formRequest?: number;
   onForm?: () => void;
 }
 
-export function Chat({ conversationId, trip, onSend, onChoose, onSearch, onPlace, onPlanner, onView, dates, children, form, onForm }: ChatProps) {
+export function Chat({ conversationId, trip, onSend, onChoose, onSearch, onPlace, onPlanner, onView, dates, children, form, formRequest = 0, onForm }: ChatProps) {
   const { busy } = trip;
-  const messages = withoutWelcome(trip.messages);
+  const messages = shownMessages(trip);
   const { draft, failed, change: changeUnsent, send, discard, say } = useUnsent(conversationId, onSend, messages);
   const scroller = useRef<HTMLDivElement>(null);
   const lastId = messages.at(-1)?.id;
   const listId = shownListId(trip);
   const hasPlaces = shownList(trip) === "places";
-  const working = workingOn(trip);
+  const { t } = useLanguage();
+  const doing = workingOn(trip);
+  const working = doing && t(doing);
   const isWorking = working !== null;
   const hasForm = Boolean(form);
   const isEmpty = messages.length + failed.length === 0 && !isWorking && !hasForm && !shownList(trip);
@@ -57,17 +61,19 @@ export function Chat({ conversationId, trip, onSend, onChoose, onSearch, onPlace
   }, [lastId, failed.length, listId, isWorking, hasPlaces, hasForm]);
 
   const hadForm = useRef(hasForm);
+  const lastFormRequest = useRef(formRequest);
   useEffect(() => {
     const fields = hasForm ? scroller.current?.querySelector<HTMLElement>("[data-trip-form]") : null;
     if (fields) {
       scroller.current!.scrollTo({ top: fields.offsetTop - 12 });
       // A form appearing during this chat is an open request, even if its opener disappeared.
-      if (!hadForm.current) fields.focus({ preventScroll: true });
+      if (!hadForm.current || lastFormRequest.current !== formRequest) fields.focus({ preventScroll: true });
     }
     // The button that closed it went with it.
     if (hadForm.current && !hasForm && document.activeElement === document.body) scroller.current?.focus({ preventScroll: true });
     hadForm.current = hasForm;
-  }, [hasForm]);
+    lastFormRequest.current = formRequest;
+  }, [hasForm, formRequest]);
 
   async function submit() {
     const text = draft.trim();
