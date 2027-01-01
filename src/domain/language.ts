@@ -92,7 +92,16 @@ const NAMED = {
   de: "mein name ist|ich hei(?:ß|ss)e|namen?:",
   it: "il mio nome è|mi chiamo|nom(?:e|i):",
 } as const;
-const DOCUMENTS = "passaporte|pasaporte|passeport|reisepass|passnummer|passaporto|cart[ãa]o de cidad[ãa]o|dni|carte d['’]identité|personalausweis|carta d['’]identità";
+const DOCUMENTS = "passaporte|pasaporte|passeport|reisepass(?:nummer)?|passnummer|passaporto|cart[ãa]o de cidad[ãa]o|dni|carte d['’]identité|personalausweis|carta d['’]identità";
+
+// These words signal that the sentence has moved on from the name.
+const AFTER_NAME = {
+  pt: "(?:e +)?(?:(?:eu|nós) +)?(?:quero|queremos|gostaria|preciso|vou|vamos|nasci)",
+  es: "(?:[ye] +)?(?:(?:yo|nosotros) +)?(?:quiero|queremos|quisiera|necesito|voy|vamos|nací)",
+  fr: "(?:et +)?(?:je|j['’]\\p{L}*|nous|mon +passeport|ma +carte)",
+  de: "(?:und +)?(?:ich|wir|geboren)",
+  it: "(?:e +)?(?:(?:io|noi) +)?(?:voglio|vogliamo|vorrei|devo|andiamo|sono)",
+} as const;
 
 /**
  * Takes out names, birth dates and document numbers that are introduced in
@@ -101,15 +110,13 @@ const DOCUMENTS = "passaporte|pasaporte|passeport|reisepass|passnummer|passaport
  */
 export function withoutForeignDetails(text: string, language: Language): string {
   if (language === "en") return text;
+  const boundary = AFTER_NAME[language].replaceAll(" +", "\\s+");
   return text
     .replace(new RegExp(`(?<!\\p{L})(${DOCUMENTS})(?!\\p{L})[^.;!?\\n\\d]{0,25}?(?=[a-z]*\\d)[a-z0-9]{5,}`, "giu"), `$1 ${REMOVED}`)
     .replace(new RegExp(`(?<!\\p{L})(${BORN[language]})(?!\\p{L})[^.;!?\\n\\d]{0,20}\\d{1,4}(?:[./ -]+(?:de |del )?[\\p{L}\\d]+\\.?(?:[./ -]*(?:de |del )?\\d{2,4})?)?`, "giu"), `$1 ${REMOVED}`)
-    // A name ends where the sentence goes on with a small letter, apart from "de" or "von" inside one.
+    // Redact whole names regardless of case, including particles and joined names.
     .replace(
-      new RegExp(`(?<!\\p{L})(${insensitive(NAMED[language])})\\s*\\p{L}[\\p{L}'’-]*(?:\\s+(?:(?:d[aeio]s?|del|della|von|van|zu)\\s+)?\\p{Lu}[\\p{L}'’-]*)*`, "gu"),
+      new RegExp(`(?<!\\p{L})(${NAMED[language]})\\s*\\p{L}[\\p{L}\\p{M}'’-]*(?:\\s+(?!(?:${boundary})(?!\\p{L}))\\p{L}[\\p{L}\\p{M}'’-]*)*`, "giu"),
       `$1 ${REMOVED}`,
     );
 }
-
-/** A pattern that ignores case, next to parts that don't. */
-const insensitive = (pattern: string): string => pattern.replace(/(?<!\\)\p{L}/gu, (letter) => `[${letter.toLowerCase()}${letter.toUpperCase()}]`);

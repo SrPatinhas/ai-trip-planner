@@ -347,6 +347,7 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
         chat={(openPlanner) => {
           const talk = {
             conversationId: id,
+            formRequest: toChat,
             trip,
             onSend: send,
             onChoose: (list: "flights" | "stays", option: string, searchId: string | null) =>

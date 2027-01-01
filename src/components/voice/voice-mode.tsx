@@ -18,7 +18,7 @@ import { Button } from "../ui/button";
 import { describeCall } from "./call-bar";
 import { useCall } from "./call-provider";
 import { Orb } from "./orb";
-import { shownText, useLanguage } from "../../lib/use-language";
+import { shownLanguage, shownText, useLanguage } from "../../lib/use-language";
 import { useMoney } from "../../lib/use-money";
 
 interface VoiceModeProps {
@@ -33,6 +33,7 @@ interface VoiceModeProps {
   onView: OnView;
   /** The trip as a form, while the user fills it in. */
   form?: ReactNode;
+  formRequest?: number;
 }
 
 /** How many of the last messages are shown. The chat has all of them. Cards need the room on a phone. */
@@ -40,18 +41,26 @@ const LINES = 4;
 const LINES_WITH_CARDS = 1;
 
 /** Talking to the planner. Opening it starts no call, because there are only a few a day. */
-export function VoiceMode({ conversationId, trip, onSend, onChoose, onSearch, onPlace, onPlanner, onView, dates, form }: VoiceModeProps) {
+export function VoiceMode({ conversationId, trip, onSend, onChoose, onSearch, onPlace, onPlanner, onView, dates, form, formRequest = 0 }: VoiceModeProps) {
   const call = useCall();
   const { pricesIn } = useMoney();
   const { failed, send, discard, say } = useUnsent(conversationId, onSend, trip.messages);
   const view = useRef<HTMLDivElement>(null);
   const hasForm = Boolean(form);
   const hadForm = useRef(hasForm);
+  const lastFormRequest = useRef(formRequest);
   useEffect(() => {
-    if (!hadForm.current && hasForm) view.current?.querySelector<HTMLElement>("[data-trip-form]")?.focus({ preventScroll: true });
+    if (hasForm && (!hadForm.current || lastFormRequest.current !== formRequest)) {
+      const fields = view.current?.querySelector<HTMLElement>("[data-trip-form]");
+      if (fields) {
+        view.current!.scrollTo({ top: fields.offsetTop - 12 });
+        fields.focus({ preventScroll: true });
+      }
+    }
     if (hadForm.current && !hasForm && document.activeElement === document.body) view.current?.focus({ preventScroll: true });
     hadForm.current = hasForm;
-  }, [hasForm]);
+    lastFormRequest.current = formRequest;
+  }, [hasForm, formRequest]);
   const list = shownList(trip);
   const messages = shownMessages(trip);
   const { t } = useLanguage();
@@ -88,7 +97,9 @@ export function VoiceMode({ conversationId, trip, onSend, onChoose, onSearch, on
                   className={cn("wrap-anywhere", index === lines.length - 1 ? "text-lg" : "text-sm text-muted-foreground")}
                 >
                   <span className="font-semibold">{message.role === "user" ? "You: " : "Planner: "}</span>
-                  {message.role === "user" ? shownText(message) : pricesIn(shownText(message))}
+                  {message.role === "user" ? shownText(message) : (
+                    <span lang={shownLanguage(message)}>{pricesIn(shownText(message))}</span>
+                  )}
                 </li>
               ),
             )}

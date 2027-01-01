@@ -23,6 +23,8 @@ export interface ChatMessage {
   text: string;
   /** The same in the user's language: what they wrote, or the translation of a reply. */
   local?: string;
+  /** The language used for local text, when known for this message. */
+  localLanguage?: Language;
   /** True while a reply still has to be translated. The page waits for that as long as the agent is busy. */
   pending?: true;
   /** Set when this is no answer, but says why there is none. */

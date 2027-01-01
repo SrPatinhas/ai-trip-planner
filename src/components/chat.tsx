@@ -31,10 +31,11 @@ interface ChatProps {
   children?: ReactNode;
   /** The trip as a form, while the user fills it in. */
   form?: ReactNode;
+  formRequest?: number;
   onForm?: () => void;
 }
 
-export function Chat({ conversationId, trip, onSend, onChoose, onSearch, onPlace, onPlanner, onView, dates, children, form, onForm }: ChatProps) {
+export function Chat({ conversationId, trip, onSend, onChoose, onSearch, onPlace, onPlanner, onView, dates, children, form, formRequest = 0, onForm }: ChatProps) {
   const { busy } = trip;
   const messages = shownMessages(trip);
   const { draft, failed, change: changeUnsent, send, discard, say } = useUnsent(conversationId, onSend, messages);
@@ -60,17 +61,19 @@ export function Chat({ conversationId, trip, onSend, onChoose, onSearch, onPlace
   }, [lastId, failed.length, listId, isWorking, hasPlaces, hasForm]);
 
   const hadForm = useRef(hasForm);
+  const lastFormRequest = useRef(formRequest);
   useEffect(() => {
     const fields = hasForm ? scroller.current?.querySelector<HTMLElement>("[data-trip-form]") : null;
     if (fields) {
       scroller.current!.scrollTo({ top: fields.offsetTop - 12 });
       // A form appearing during this chat is an open request, even if its opener disappeared.
-      if (!hadForm.current) fields.focus({ preventScroll: true });
+      if (!hadForm.current || lastFormRequest.current !== formRequest) fields.focus({ preventScroll: true });
     }
     // The button that closed it went with it.
     if (hadForm.current && !hasForm && document.activeElement === document.body) scroller.current?.focus({ preventScroll: true });
     hadForm.current = hasForm;
-  }, [hasForm]);
+    lastFormRequest.current = formRequest;
+  }, [hasForm, formRequest]);
 
   async function submit() {
     const text = draft.trim();

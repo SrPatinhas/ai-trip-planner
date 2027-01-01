@@ -52,7 +52,7 @@ import { canView, filtersSaid, type ListName, type ListView, MAX_SHOWN, sortSaid
 import type { AiUse, DailyUsage } from "../domain/ai-use";
 import { type Limited, limitMessage, MAX_CALL_MINUTES, MAX_WATCHES } from "../domain/limits";
 import { LlmTranslator, type Translator } from "./translator";
-import { isLanguage, type Language, phraseIn, phraseInEnglish, withoutForeignDetails } from "../domain/language";
+import { isLanguage, type Language, phraseIn, phraseInEnglish, withEnglishNumbers, withoutForeignDetails } from "../domain/language";
 import { removePrivateDetails } from "../domain/private-details";
 import { type Money, samePrice } from "../domain/money";
 import { flightQuoteKey, MAX_EARLIER, type EarlierPrice, stayQuoteKey } from "../domain/price-history";
@@ -775,10 +775,10 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
   /** The English for what the user wrote, which everything after this works with. The chat keeps their own words. */
   private async inEnglish(id: string, written: string, removed: boolean): Promise<{ text: string; removed: boolean }> {
     const { language, messages } = this.state;
-    // A number or the name of something on screen needs no translation, and a translation could change the name.
-    const isPlain = !/\p{L}/u.test(written) || (unclearPlace(this.state)?.choices ?? []).some((choice) => choice.toLowerCase() === written.trim().toLowerCase());
-    if (language === "en" || isPlain) return { text: written, removed };
-    let english = phraseInEnglish(written, language);
+    // Keep exact choices as written, and normalize numeric replies without using AI.
+    const isChoice = (unclearPlace(this.state)?.choices ?? []).some((choice) => choice.toLowerCase() === written.trim().toLowerCase());
+    if (language === "en" || isChoice) return { text: written, removed };
+    let english = /\p{L}/u.test(written) ? phraseInEnglish(written, language) : withEnglishNumbers(written);
     if (english === null && this.translator) {
       const asked = messages.findLast(({ role, error }) => role === "assistant" && !error)?.text ?? null;
       try {
@@ -792,7 +792,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     // The LLM that reads the message knows these languages too, only less reliably.
     if (english === null || english === written) return { text: written, removed };
     const clean = removePrivateDetails(english, this.tripToday());
-    this.change(id, { text: clean.text, ...(!clean.removed && { local: written }) });
+    this.change(id, { text: clean.text, ...(!clean.removed && { local: written, localLanguage: language }) });
     return { text: clean.text, removed: removed || clean.removed };
   }
 
@@ -811,7 +811,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
           this.recordAiRefusal(error);
           console.error("Could not translate a reply", error);
         }
-        this.change(id, { pending: undefined, ...(local && { local }) });
+        this.change(id, { pending: undefined, ...(local && { local, localLanguage: language }) });
       })().finally(() => this.translating.delete(id));
       this.translating.set(id, work);
     }
@@ -1826,6 +1826,8 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       await this.translateReplies();
       this.answering = null;
       this.update({ busy: false });
+      // Replies added during that await were not in the translation batch.
+      if (this.state.messages.some(({ pending }) => pending)) this.ctx.waitUntil(this.translateReplies());
     }
   }
 
@@ -2821,7 +2823,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     const isForeign = role === "assistant" && language !== "en";
     const local = isForeign ? phraseIn(text, language) : null;
     const pending = isForeign && local === null && this.translator !== null;
-    const message: ChatMessage = { id, role, text, ...(local && { local }), ...(pending && { pending }), ...(error && { error }) };
+    const message: ChatMessage = { id, role, text, ...(local && { local, localLanguage: language }), ...(pending && { pending }), ...(error && { error }) };
     this.update({ messages: [...this.state.messages, message].slice(-MAX_MESSAGES) });
     // An action translates what it said once it is done. Anything else has nobody waiting for it.
     if (pending && !busy) this.ctx.waitUntil(this.translateReplies());

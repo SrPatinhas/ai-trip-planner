@@ -67,6 +67,8 @@ describe("private details in other languages", () => {
     ["pt", "Chamo-me Ana da Silva e quero ir a Roma", "Chamo-me [removed] e quero ir a Roma"],
     ["es", "me llamo José García, nací el 3 de mayo de 1985", "me llamo [removed], nací [removed]"],
     ["fr", "Je m'appelle Zoé et mon passeport est AB123456", "Je m'appelle [removed] et mon passeport [removed]"],
+    ["fr", "Je m'appelle Zoé Martin et j’aimerais aller à Rome", "Je m'appelle [removed] et j’aimerais aller à Rome"],
+    ["pt", "Nomes:\nana silva e josé souza e  quero ir a Roma", "Nomes: [removed] e  quero ir a Roma"],
     ["de", "Ich heiße Jürgen Groß, geboren am 03.05.1985", "Ich heiße [removed], geboren [removed]"],
     ["it", "Mi chiamo Luca Bianchi. Data di nascita: 3/5/1985", "Mi chiamo [removed]. Data di nascita [removed]"],
     ["pt", "De Lisboa para Roma, 12 a 16 de maio, 2 pessoas", "De Lisboa para Roma, 12 a 16 de maio, 2 pessoas"],
@@ -130,6 +132,15 @@ describe("a trip in another language", () => {
     expect(messages.find(({ role }) => role === "user")).toMatchObject({ text: "I want to go to Rome", local: "Quero ir a Roma" });
   });
 
+  it.each([["12/05", "12 May"], ["1.500 €", "1500 €"]])("normalizes %s without translation and keeps what was typed", async (written, english) => {
+    const toEnglish = vi.fn(async () => null);
+    const { agent, read, state } = await start({ toEnglish });
+    await agent.sendMessage(written);
+    expect(read).toHaveBeenCalledWith(english, expect.anything(), expect.anything());
+    expect(toEnglish).not.toHaveBeenCalled();
+    expect((await state()).messages.find(({ role }) => role === "user")).toMatchObject({ text: english, local: written });
+  });
+
   it("shows a reply once it is translated, and keeps the English one for a changed price", async () => {
     // Looked at again and again, because the test can't wake up something that waits inside the agent.
     let done: string | null | undefined;
@@ -146,10 +157,11 @@ describe("a trip in another language", () => {
     const during = await state();
     expect(during.messages.at(-1)).toMatchObject({ role: "assistant", pending: true });
     expect(shownMessages(during).at(-1)!.role).toBe("user");
+    await agent.setLanguage("de");
     finish("Roma é quente em maio.");
     await sent;
     const after = await state();
-    expect(shownMessages(after).at(-1)).toMatchObject({ local: "Roma é quente em maio." });
+    expect(shownMessages(after).at(-1)).toMatchObject({ local: "Roma é quente em maio.", localLanguage: "pt" });
     expect(after.messages.some(({ pending }) => pending)).toBe(false);
 
     const again = agent.sendMessage("E em junho?");
@@ -159,6 +171,28 @@ describe("a trip in another language", () => {
     const last = shownMessages(await state()).at(-1)!;
     expect(last.local).toBeUndefined();
     expect(last.text).toBeTruthy();
+  });
+
+  it("translates a reply added after the action starts its final batch", async () => {
+    let release = false;
+    const fromEnglish = vi.fn(async (text: string) => {
+      if (text === "Rome is warm in May.") {
+        while (!release) await new Promise((resolve) => setTimeout(resolve, 10));
+        return "Roma é quente em maio.";
+      }
+      return "O preço desceu.";
+    });
+    const { agent, state } = await start({ fromEnglish }, { answer: "Rome is warm in May." });
+    const sending = agent.sendMessage("Está calor em Roma?");
+    try {
+      await vi.waitFor(() => expect(fromEnglish).toHaveBeenCalledOnce());
+      await runInDurableObject(agent, (instance: TripAgent) => (instance as unknown as { say: (role: string, text: string) => void }).say("assistant", "The price went down."));
+      expect((await state()).messages.at(-1)).toMatchObject({ pending: true });
+    } finally {
+      release = true;
+      await sending;
+    }
+    await vi.waitFor(async () => expect((await state()).messages.at(-1)).toMatchObject({ local: "O preço desceu.", localLanguage: "pt" }));
   });
 
   it("needs no AI for what a button says and for a fixed answer", async () => {
@@ -192,6 +226,19 @@ describe("a trip in another language", () => {
     await agent.sendMessage("Chamo-me Ana Sousa e quero ir a Roma");
     expect(toEnglish).toHaveBeenCalledWith("Chamo-me [removed] e quero ir a Roma", "pt", expect.anything(), expect.anything());
     expect(JSON.stringify((await state()).messages)).not.toContain("Ana");
+  });
+
+  it.each([
+    ["pt", "chamo-me ana silva e quero ir a Roma", "chamo-me [removed] e quero ir a Roma"],
+    ["es", "Nombres: Ana García y José López y quiero ir a Roma", "Nombres: [removed] y quiero ir a Roma"],
+    ["de", "Reisepassnummer C01X00T47", "Reisepassnummer [removed]"],
+  ] as const)("redacts private details in %s before storage or translation", async (language, written, clean) => {
+    const toEnglish = vi.fn(async () => null);
+    const { agent, state } = await start({ toEnglish });
+    await agent.setLanguage(language);
+    await agent.sendMessage(written);
+    expect(toEnglish).toHaveBeenCalledWith(clean, language, expect.anything(), expect.anything());
+    expect((await state()).messages.find(({ role }) => role === "user")?.text).toBe(clean);
   });
 
   it("keeps the English answer once the translations of the day are used", async () => {
