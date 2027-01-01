@@ -34,7 +34,7 @@ export function App() {
   const [name, setName] = useSavedText("name", "");
 
   useEffect(() => {
-    void openBrowser().then(setBrowser);
+    void openBrowser({ adoptOpen: true }).then(setBrowser);
     return onConversationsChange(async () => {
       const next = await openBrowser();
       // Another tab may have another conversation open. This one keeps its own.
