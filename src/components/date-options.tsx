@@ -1,5 +1,5 @@
 import { CalendarPlus } from "lucide-react";
-import { type FormEvent, type RefObject, useRef, useState } from "react";
+import { type Dispatch, type FormEvent, type RefObject, type SetStateAction, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { canPrice, costsOf, type DateRequest, dateOptions, datesLocked, lowest, MAX_DATE_OPTIONS, staysOf } from "../agent/date-options";
 import { type DateOption, tripNights, type TripState } from "../agent/state";
@@ -59,19 +59,21 @@ export function DateOptions({ trip, ...actions }: { trip: TripState } & DateActi
 }
 
 /** Other dates to compare, for the form in the chat. */
-export function AddDates({ trip, onAdd }: { trip: TripState } & Pick<DateActions, "onAdd">) {
+export type DateDraft = { from?: string; to?: string };
+
+export function AddDates({ trip, onAdd, draft }: {
+  trip: TripState;
+  draft?: [DateDraft, Dispatch<SetStateAction<DateDraft>>];
+} & Pick<DateActions, "onAdd">) {
   const section = useRef<HTMLDivElement>(null);
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
+  const local = useState<DateDraft>({});
+  const [{ from = "", to = "" }, setDraft] = draft ?? local;
   const { details, alternatives, busy } = trip;
   if (!details.departOn || !details.returnOn || datesLocked(trip) || alternatives.length + 1 >= MAX_DATE_OPTIONS) return null;
 
   async function add() {
     const problem = await onAdd({ action: "add", departOn: from, returnOn: to });
-    if (!problem) {
-      setFrom("");
-      setTo("");
-    }
+    if (!problem) setDraft({});
     return problem;
   }
 
@@ -80,10 +82,10 @@ export function AddDates({ trip, onAdd }: { trip: TripState } & Pick<DateActions
       <form className="grid w-full gap-3" onSubmit={(event: FormEvent) => event.preventDefault()}>
         <div className={FIELDS}>
           <Field label="Other departure">
-            <Input type="date" value={from} onChange={({ target }) => setFrom(target.value)} />
+            <Input type="date" value={from} onChange={({ target }) => { const from = target.value; setDraft((draft) => ({ ...draft, from })); }} />
           </Field>
           <Field label="Other return">
-            <Input type="date" value={to} min={from || undefined} onChange={({ target }) => setTo(target.value)} />
+            <Input type="date" value={to} min={from || undefined} onChange={({ target }) => { const to = target.value; setDraft((draft) => ({ ...draft, to })); }} />
           </Field>
         </div>
         <div className="flex flex-wrap items-center gap-2">

@@ -1,4 +1,4 @@
-import { type ComponentProps, useEffect, useRef } from "react";
+import { type ComponentProps } from "react";
 import type { TripState } from "../../agent/state";
 import { heldItems, lockedFields } from "../../domain/booking";
 import { AddDates, type DateActions } from "../date-options";
@@ -9,19 +9,15 @@ import { Button } from "../ui/button";
 interface TripFormProps extends Pick<ComponentProps<typeof DetailsForm>, "edits" | "onEdits" | "onSave">, Pick<DateActions, "onAdd"> {
   trip: TripState;
   onStop: OnStop;
+  stopDrafts: ComponentProps<typeof Stops>["drafts"];
+  dateDraft: ComponentProps<typeof AddDates>["draft"];
   onClose: () => void;
 }
 
 /** The trip as fields, in the chat. The agent opens it for who would rather fill it in, and it works without the LLM. */
-export function TripForm({ trip, edits, onEdits, onSave, onStop, onAdd, onClose }: TripFormProps) {
-  const form = useRef<HTMLElement>(null);
-  useEffect(() => {
-    // The user asked for it just now. After the page loads, the focus stays where it is.
-    if (document.activeElement !== document.body) form.current?.focus({ preventScroll: true });
-  }, []);
+export function TripForm({ trip, edits, onEdits, onSave, onStop, onAdd, onClose, stopDrafts, dateDraft }: TripFormProps) {
   return (
     <section
-      ref={form}
       data-trip-form
       tabIndex={-1}
       aria-label="Fill in your trip"
@@ -40,8 +36,8 @@ export function TripForm({ trip, edits, onEdits, onSave, onStop, onAdd, onClose 
           Close the form
         </Button>
       </DetailsForm>
-      <Stops trip={trip} onStop={onStop} />
-      <AddDates trip={trip} onAdd={onAdd} />
+      <Stops trip={trip} onStop={onStop} drafts={stopDrafts} />
+      <AddDates trip={trip} onAdd={onAdd} draft={dateDraft} />
     </section>
   );
 }
