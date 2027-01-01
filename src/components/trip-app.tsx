@@ -223,7 +223,7 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
     return attempt(() => agent.stub.sendMessage(text, listId, id));
   };
 
-  const showForm = (open: boolean) => void run(() => agent.stub.showForm(open));
+  const showForm = (open: boolean) => run(() => agent.stub.showForm(open));
 
   const cancelItem = (approvalId: string) => attempt(() => agent.stub.cancelItem(approvalId));
 

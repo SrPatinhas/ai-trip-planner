@@ -30,7 +30,7 @@ interface ChatProps {
   children?: ReactNode;
   /** The trip as a form, while the user fills it in. */
   form?: ReactNode;
-  onForm?: () => void;
+  onForm?: () => Promise<boolean>;
 }
 
 export function Chat({ conversationId, trip, onSend, onChoose, onSearch, onPlace, onPlanner, onView, dates, children, form, onForm }: ChatProps) {
@@ -38,6 +38,7 @@ export function Chat({ conversationId, trip, onSend, onChoose, onSearch, onPlace
   const messages = withoutWelcome(trip.messages);
   const { draft, failed, change: changeUnsent, send, discard, say } = useUnsent(conversationId, onSend, messages);
   const scroller = useRef<HTMLDivElement>(null);
+  const requestedForm = useRef(false);
   const lastId = messages.at(-1)?.id;
   const listId = shownListId(trip);
   const hasPlaces = shownList(trip) === "places";
@@ -49,22 +50,34 @@ export function Chat({ conversationId, trip, onSend, onChoose, onSearch, onPlace
   useEffect(() => {
     const view = scroller.current;
     if (!view || !(lastId || failed.length || isWorking || hasForm)) return;
-    const fields = view.querySelector<HTMLElement>("[data-trip-form]");
-    if (fields && !isWorking) {
-      view.scrollTo({ top: fields.offsetTop - 12 });
-      return;
-    }
-    // A map with cards can be higher than the chat, so start with the question and not with the buttons below.
-    const question = hasPlaces && !isWorking && failed.length === 0 ? view.querySelector<HTMLElement>("ol > li:last-child") : null;
+    // The form and place cards can be taller than the chat. Keep the latest line in view.
+    const question = !isWorking && (hasForm || (hasPlaces && failed.length === 0))
+      ? view.querySelector<HTMLElement>("ol > li:last-child")
+      : null;
     view.scrollTo({ top: question ? question.offsetTop - 12 : view.scrollHeight });
   }, [lastId, failed.length, listId, isWorking, hasPlaces, hasForm]);
 
   const hadForm = useRef(hasForm);
   useEffect(() => {
+    if (hasForm) {
+      const view = scroller.current;
+      const fields = view?.querySelector<HTMLElement>("[data-trip-form]");
+      if (fields) {
+        view?.scrollTo({ top: fields.offsetTop - 12 });
+        // The composer button disappeared when the request succeeded.
+        if (requestedForm.current && document.activeElement === document.body) fields.focus({ preventScroll: true });
+      }
+      requestedForm.current = false;
+    }
     // The button that closed it went with it.
     if (hadForm.current && !hasForm && document.activeElement === document.body) scroller.current?.focus({ preventScroll: true });
     hadForm.current = hasForm;
   }, [hasForm]);
+
+  async function openForm() {
+    requestedForm.current = true;
+    if (!(await onForm?.())) requestedForm.current = false;
+  }
 
   async function submit() {
     const text = draft.trim();
@@ -111,7 +124,7 @@ export function Chat({ conversationId, trip, onSend, onChoose, onSearch, onPlace
           busy={busy}
           onDraft={(text) => changeUnsent((now) => ({ ...now, draft: text }))}
           onSubmit={submit}
-          onForm={hasForm ? undefined : onForm}
+          onForm={hasForm || !onForm ? undefined : openForm}
         />
       </div>
     </section>

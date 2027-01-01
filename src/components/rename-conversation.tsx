@@ -22,7 +22,7 @@ export function RenameConversation({ conversation, onClose, onRename }: RenameCo
     event.preventDefault();
     const next = name.trim();
     // The name that it has by itself keeps following the destination.
-    onRename(next === auto ? "" : next);
+    onRename(conversation.name === undefined && next === auto ? "" : next);
     onClose();
   }
 

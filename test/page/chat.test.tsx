@@ -256,14 +256,53 @@ describe("an empty chat", () => {
   });
 
   it("has a way to the form, which takes the place of the welcome", async () => {
-    const onForm = vi.fn();
-    const { rerender } = render(chat(initialTripState, { onForm }));
-    await userEvent.click(screen.getByRole("button", { name: "Fill in a form" }));
-    expect(onForm).toHaveBeenCalledOnce();
-    rerender(chat(initialTripState, { onForm, form: <section data-trip-form>The form</section> }));
+    function Page({ initiallyOpen = false }: { initiallyOpen?: boolean }) {
+      const [open, setOpen] = useState(initiallyOpen);
+      return chat(initialTripState, {
+        onForm: async () => {
+          setOpen(true);
+          return true;
+        },
+        form: open && <TripForm trip={initialTripState} edits={{}} onEdits={() => {}} onSave={nothing} onStop={nothing} onAdd={nothing} onClose={() => setOpen(false)} />,
+      });
+    }
+    const { unmount } = render(<Page />);
+    const button = screen.getByRole("button", { name: "Fill in a form" });
+    button.focus();
+    await userEvent.keyboard("{Enter}");
     expect(screen.queryByText(WELCOME)).toBeNull();
     expect(screen.queryByRole("button", { name: "Fill in a form" })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("region", { name: "Fill in your trip" }));
+
+    unmount();
+    render(<Page initiallyOpen />);
+    expect(document.activeElement).toBe(document.body);
   });
+});
+
+it("shows later replies and send failures above an open form", async () => {
+  const messages: ChatMessage[] = [{ id: "reply", role: "assistant", text: "Here are the details." }];
+  const onSend = async () => "Not connected.";
+  const form = <section data-trip-form>Trip form</section>;
+  const chat = (trip: TripState, open: boolean) => (
+    <Chat conversationId="form-scroll" {...idle} trip={trip} onSend={onSend} form={open && form} />
+  );
+  const { rerender } = render(chat(empty, false));
+  // jsdom has no layout; give the message rows and form distinct positions.
+  const offset = vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (this: HTMLElement) {
+    return this.hasAttribute("data-trip-form") ? 300 : this.hasAttribute("data-error") ? 180 : 100;
+  });
+  try {
+    rerender(chat(empty, true));
+    expect(Element.prototype.scrollTo).toHaveBeenLastCalledWith({ top: 288 });
+    rerender(chat({ ...empty, messages }, true));
+    expect(Element.prototype.scrollTo).toHaveBeenLastCalledWith({ top: 88 });
+    await userEvent.type(box(), "to Rome{Enter}");
+    await screen.findByText("Not connected.");
+    expect(Element.prototype.scrollTo).toHaveBeenLastCalledWith({ top: 168 });
+  } finally {
+    offset.mockRestore();
+  }
 });
 
 it("keeps what was typed in the form when it closes, and shows the details only to read", async () => {
