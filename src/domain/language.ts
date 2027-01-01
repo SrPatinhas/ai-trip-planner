@@ -49,8 +49,8 @@ const MONTHS = ["January", "February", "March", "April", "May", "June", "July", 
 export const withEnglishNumbers = (text: string): string =>
   text
     .replace(/(?<![\d/.-])(\d{1,2})([/.-])(\d{1,2})(?:\2(\d{4}|\d{2}))?(?![\d/-]|\.\d)/g, (found, day: string, sign: string, month: string, year?: string) => {
-      // "2.5" and "3-4" can be anything, so without a year only "12/05" counts as a date.
-      if (!year && sign !== "/") return found;
+      // Without a year, leave decimals, ranges, 24/7 and unpadded small fractions as written.
+      if (!year && (sign !== "/" || found === "24/7" || (day.length === 1 && month.length === 1 && Number(day) < Number(month)))) return found;
       const name = MONTHS[Number(month) - 1];
       if (!name || Number(day) < 1 || Number(day) > 31) return found;
       return `${Number(day)} ${name}${year ? ` ${year.length === 2 ? `20${year}` : year}` : ""}`;
@@ -97,15 +97,40 @@ const DOCUMENTS = "passaporte|pasaporte|passeport|reisepass(?:nummer)?|passnumme
 
 /** Words that start the next part of a sentence, so that a name or a birth date ends before them. */
 const GOES_ON = {
-  pt: "(?:eu |nós )?(?:quero|queremos|gostaria|gostaríamos|preciso|precisamos|procuro|procuramos|vou|vamos|parto|partimos|saio|saímos|viajo|viajamos|volto|voltamos|sou|somos|estou|estamos|tenho|temos)",
+  pt: "(?:eu |nós )?(?:quero|queremos|gostava|gostaria|gostaríamos|preciso|precisamos|procuro|procuramos|vou|vamos|parto|partimos|saio|saímos|viajo|viajamos|volto|voltamos|sou|somos|estou|estamos|tenho|temos)",
   es: "(?:yo |nosotros )?(?:quiero|queremos|quisiera|quisiéramos|necesito|necesitamos|busco|buscamos|voy|vamos|salgo|salimos|viajo|viajamos|regreso|regresamos|soy|somos|estoy|estamos|tengo|tenemos)",
   fr: "(?:je|nous|on|j['’]\\p{L}+|voudrais|voudrions|cherche|cherchons|veux|voulons|pars|partons|voyage|voyageons|reviens|revenons)",
   de: "(?:ich|wir|möchte|möchten|will +(?:nach|zu|reisen|fliegen|fahren|buchen)|wollen|suche|suchen|brauche|brauchen|fahre|fahren|reise|reisen|fliege|fliegen|bin|sind|habe|haben)",
   it: "(?:io |noi )?(?:voglio|vogliamo|vorrei|vorremmo|devo|dobbiamo|cerco|cerchiamo|vado|andiamo|parto|partiamo|viaggio|viaggiamo|torno|torniamo|sono|siamo|abbiamo)",
 } as const;
+/** Other request openings that can follow an introduced name. */
+const REQUEST = {
+  pt: "(?:o )?(?:meu|nosso) +orçamento",
+  es: "(?:me|nos) +gustaría",
+  fr: "(?:mon|notre) +budget",
+  de: "will +(?:ein(?:en|e)?|den|die|das) +(?:[\\p{L}\\p{M}-]+ +){1,5}(?:buchen|reservieren|planen)",
+  it: "(?:mi|ci) +piacerebbe",
+} as const;
+
 /** These follow a name, but can also stand before a birth date. */
 const AFTER_NAME = { pt: "para|em", es: "para|en", fr: "pour|à", de: "für|nach|in", it: "per|in" } as const;
 const AND = { pt: "e", es: "y|e", fr: "et", de: "und", it: "e|ed" } as const;
+// On a separate line, these describe the trip rather than another traveller.
+const TRIP_LINE = {
+  pt: "origem|destino|voos?|ida|regresso|volta|datas?|orçamento|hot[eé]is|hotel|sem +(?:transporte|voos?)",
+  es: "origen|destino|vuelos?|ida|regreso|vuelta|fechas?|presupuesto|hotel(?:es)?|sin +transporte",
+  fr: "départ|destination|vols?|aller|retour|dates?|budget|hôtels?|sans +transport",
+  de: "abflug|abfahrt|reiseziel|ziel|flug|flüge|hinflug|rückflug|reisedaten|budget|hotels?|ohne +transport",
+  it: "partenza|destinazione|voli?|andata|ritorno|date|budget|hotel|albergh[io]|senza +trasporto",
+} as const;
+const TRIP_COUNT = {
+  pt: "pessoas?|viajantes?|adultos?|noites?|dias?",
+  es: "personas?|viajeros?|adultos?|noches?|días?",
+  fr: "personnes?|voyageurs?|adultes?|nuits?|jours?",
+  de: "person(?:en)?|reisende|erwachsene|nächte?|tage?",
+  it: "person[ae]|viaggiator[ei]|adult[io]|nott[ei]|giorn[oi]",
+} as const;
+const ROUTE = { pt: "a|até|para", es: "a|hasta", fr: "à|vers", de: "nach|bis", it: "a|verso" } as const;
 const MY = "(?:o meu|meu|mi|mon|ma|mein|il mio|la mia)";
 
 // German can put the date before "geboren", including with a month in words.
@@ -120,18 +145,19 @@ const BEFORE_GEBOREN = `(?<![\\p{L}\\d./-])(\\d{1,2}\\.\\s*${GERMAN_MONTH}\\s+\\
 export function withoutForeignDetails(text: string, language: Language): string {
   if (language === "en") return text;
   const goesOn = `(?<!\\p{L})(?:${GOES_ON[language]})(?!\\p{L})`;
-  const next = `(?:${goesOn}|(?:${BORN[language]}|${NAMED[language]}|${NAME_LIST[language]}|${AFTER_NAME[language]})(?!\\p{L})|(?:${MY}\\s+)?(?:${DOCUMENTS})(?!\\p{L}))`;
+  const next = `(?:${goesOn}|(?:${REQUEST[language]}|${BORN[language]}|${NAMED[language]}|${NAME_LIST[language]}|${AFTER_NAME[language]})(?!\\p{L})|(?:${MY}\\s+)?(?:${DOCUMENTS})(?!\\p{L}))`;
   const word = "\\p{L}[\\p{L}\\p{M}'’-]*";
   const space = "[^\\S\\r\\n]";
   // "And" can join names or start the next part. Small letters don't tell, because many people type without capitals.
   const part = `(?!(?:${AND[language]})\\s+${next})(?!${next})${word}`;
+  const lineEnd = `${space}*(?=\\r?\\n|$)`;
+  const route = `${part}(?:${space}+${part})*?${space}+(?:${ROUTE[language]})${space}+${part}`;
+  const trip = `(?:(?:${TRIP_LINE[language]})(?!\\p{L})|(?:${word}${space}+(?:${TRIP_COUNT[language]})|${route}(?:${space}+${part})*)${lineEnd})`;
+  const newLine = `${space}*\\r?\\n${space}*(?!${trip})`;
   const names = (label: string, joint: string) => {
-    // A Portuguese line can wrap a name, but only follow it if the entire
-    // next line looks like names and does not start a trip detail.
-    const tripLine = "(?:origem|destino|voos?|ida|regresso|volta|datas?|orçamento|hot[eé]is|hotel)(?!\\p{L})";
-    const wrapped = `${space}*\\r?\\n${space}*(?!${tripLine})(?=${part}(?:${joint}${part})*${space}*(?=\\r?\\n|$))`;
-    const separator = language === "pt" ? `(?:${wrapped}|${joint})` : joint;
-    return new RegExp(`(?<!\\p{L})(${label})(?:(?<=:)|(?!\\p{L}))\\s*${word}(?:${separator}${part})*`, "giu");
+    // Follow a line break only when the whole next line looks like names.
+    const wrapped = `${newLine}${part}(?:${joint}${part})*(?=${lineEnd})`;
+    return new RegExp(`(?<!\\p{L})(${label})(?:(?<=:)|(?!\\p{L}))(?:${space}*${word}|${newLine}${part})(?:${joint}${part}|${wrapped})*`, "giu");
   };
   const birth = `(?<!\\p{L})(${BORN[language]})(?!\\p{L})(?:(?!${goesOn})[^,.;!?\\n\\d]){0,20},?${space}*\\d{1,4}(?:[./ -]+(?:de |del )?[\\p{L}\\d]+\\.?(?:[./ -]*(?:de |del )?\\d{2,4})?)?`;
   const before = { de: `${BEFORE_GEBOREN}|`, fr: "(?<!\\p{L})(n[ée]e?\\s+en)\\s+\\d{4}(?!\\d)()|", pt: "", es: "", it: "" }[language];
