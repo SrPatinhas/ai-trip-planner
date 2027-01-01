@@ -61,6 +61,18 @@ function stubDuffel(offers: unknown[], places: Record<string, string> = { Lisbon
 afterEach(() => vi.unstubAllGlobals());
 
 describe("DuffelFlights", () => {
+  it("keeps the time zones of the first and the last airport, for the calendar", async () => {
+    const zoned = offer("off_1", "180.40");
+    const [first, last] = zoned.slices[0]!.segments;
+    Object.assign(first!.origin, { time_zone: "Europe/Lisbon" });
+    Object.assign(first!.destination, { time_zone: "Europe/Madrid" });
+    Object.assign(last!.destination, { time_zone: "Europe/Rome" });
+    stubDuffel([zoned]);
+    const [found] = await new DuffelFlights(TOKEN).search(query);
+    expect(found!.outbound).toMatchObject({ departZone: "Europe/Lisbon", arriveZone: "Europe/Rome" });
+    expect(found!.inbound).toMatchObject({ departZone: null, arriveZone: null });
+  });
+
   it("searches both directions for every traveller", async () => {
     const calls = stubDuffel([offer("off_1", "180.40")]);
     const [found] = await new DuffelFlights(TOKEN).search(query);

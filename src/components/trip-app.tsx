@@ -2,6 +2,7 @@ import { useAgent } from "agents/react";
 import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { initialTripState, placeOf, selected, stayOf, TRIP_DELETED, type TripState } from "../agent/state";
+import { itineraryOf } from "../agent/itinerary";
 import { stayKeys } from "../domain/stops";
 import type { SavedDetails, TripAgent } from "../agent/trip-agent";
 import { APPROVAL_ENDED, CLEAR_PROBLEMS, heldItems, lockedFields, TRIP_NOT_SAVED, unresolved } from "../domain/booking";
@@ -12,6 +13,7 @@ import { subscribeToPush, unsubscribeFromPush } from "../lib/notifications";
 import { type PlannerTab, stageOf } from "../lib/stage";
 import { lockOn } from "./booking-lock";
 import { ActivityLog } from "./activity-log";
+import { BookedTrip } from "./booked-trip";
 import { BookingPanel } from "./booking-panel";
 import { Chat } from "./chat";
 import { type DateActions, DateOptions } from "./date-options";
@@ -20,6 +22,7 @@ import { DeletedTrip } from "./deleted-trip";
 import { DetailsForm } from "./details-form";
 import { Experiences } from "./experiences";
 import { FlightOptions } from "./flight-options";
+import { ItineraryCard } from "./itinerary";
 import { AppShell } from "./layout/app-shell";
 import type { SidebarContent } from "./layout/sidebar";
 import type { OnView } from "./list-controls";
@@ -260,6 +263,7 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
   }
 
   const stage = stageOf(trip);
+  const itinerary = itineraryOf(trip);
   const onView: OnView = (list, view) => attempt(() => agent.stub.setView(list, view));
   const dates: DateActions = {
     onAdd: (request) => attempt(() => agent.stub.addDates(request)),
@@ -324,6 +328,13 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
             asked={asked}
             overview={
               <>
+                {itinerary && (
+                  <>
+                    <TripOverview trip={trip} />
+                    <BookedTrip trip={trip} itinerary={itinerary} onExperiences={() => setAsked({ tab: "experiences" })} />
+                    <ItineraryCard trip={trip} itinerary={itinerary} />
+                  </>
+                )}
                 <BookingPanel
                   trip={trip}
                   saved={saved}
@@ -334,7 +345,7 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
                   onCancel={cancelItem}
                   onNotBooked={(id) => attempt(() => agent.stub.confirmNotBooked(id))}
                 />
-                <TripOverview trip={trip} />
+                {!itinerary && <TripOverview trip={trip} />}
                 <Summary trip={trip} />
                 <Stops trip={trip} onStop={(request) => attempt(() => agent.stub.setStop(request))} />
                 <DateOptions trip={trip} {...dates} />

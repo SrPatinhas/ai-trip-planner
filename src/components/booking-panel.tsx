@@ -52,6 +52,8 @@ const BADGE: Record<ItemStatus, "secondary" | "warning" | "success" | "destructi
 
 const clock = new Intl.DateTimeFormat(undefined, { timeStyle: "short" });
 
+export const BOOKINGS = "bookings";
+
 export function BookingPanel({ trip, saved: tripSaved, online, onStart, onNotBooked, onCancel, ...answers }: BookingPanelProps) {
   const { booking, details } = trip;
   const [saved, setSaved] = useState(() => loadParty());
@@ -77,6 +79,7 @@ export function BookingPanel({ trip, saved: tripSaved, online, onStart, onNotBoo
   return (
     <Section
       title="Booking"
+      id={BOOKINGS}
       note={booking && <Hint>{booked} of {items.length} booked</Hint>}
       ref={panel}
       tabIndex={-1}

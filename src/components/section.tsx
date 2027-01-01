@@ -1,3 +1,4 @@
+import { LoaderCircle } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { currencyFormatter } from "../domain/format";
@@ -26,6 +27,14 @@ export function Section({ title, note, children, ...props }: SectionProps) {
 /** Says that something is invented or a test, so that nobody takes it for real. */
 export const SourceNote = ({ children }: { children: ReactNode }) => (
   <small className="rounded-md bg-warning-soft px-2 py-0.5 text-xs text-warning">{children}</small>
+);
+
+/** Says that something is on its way. The icon stands still for who prefers less motion. */
+export const Searching = ({ children = "Searching…" }: { children?: ReactNode }) => (
+  <p role="status" className="flex items-center gap-2">
+    <LoaderCircle aria-hidden className="size-4 animate-spin text-primary-strong" />
+    {children}
+  </p>
 );
 
 export const Hint = ({ className, ...props }: ComponentProps<"small">) => (

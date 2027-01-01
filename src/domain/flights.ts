@@ -10,6 +10,9 @@ export interface FlightLeg {
   /** Local time at the airport, without an offset: 2027-05-12T09:40:00. */
   departAt: string;
   arriveAt: string;
+  /** The time zones of both airports, such as "Europe/Lisbon". Missing when the provider does not say. */
+  departZone?: string | null;
+  arriveZone?: string | null;
   durationMinutes: number | null;
   stops: number;
 }

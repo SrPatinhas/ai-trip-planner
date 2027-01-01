@@ -2958,3 +2958,18 @@ The note about a stop now says whether its stay is booked, being booked or uncon
 Step R7: the trip planner lists what happened to the trip, with the time and the values before and after. Flights and stays show an earlier price only when a provider really gave another one for the same offer on the same terms. In the chat and in a call, the user can ask for a cheaper flight, change the stay but keep the flight, ask about an option without choosing it, add or remove things to do, and hear the total.
 
 The tests also found an older error in demo mode: in "12 to 16 May 2028" the first date lost its year. The new requests were not tried with the real LLM yet.
+
+## 039: The booked trip and the final check
+
+- **Date:** 2027-01-01
+- **Tool:** Claude Code (Claude Opus 5.6)
+
+**Prompt**
+
+> #28 is merged, move on to R8 and then, check if everything is ok and then do a new recheck in the everything to make sure we are ready for tests and go to production after. We will run npm run eval after the last PR so we can do a bulk tests and todo list after to fix if needed
+
+**Outcome**
+
+Step R8, the last one: a booked trip shows its confirmation, a day-by-day itinerary, a printable summary and a calendar file. Loading, an unknown page and a crash have their own screens. The browser checks of every earlier step ran again on the final code. `docs/QA.md` has the results, what is still to test with real accounts, and the known limits.
+
+One commit missed the merge of #28 and is in this pull request: the filter for links in answers now knows every kind of dot and invisible character.

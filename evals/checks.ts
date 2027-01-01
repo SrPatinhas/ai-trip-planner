@@ -1,11 +1,9 @@
 import type { TripState } from "../src/agent/state";
 import { costsOf, dateOptions, viewOf } from "../src/agent/date-options";
-import { plannedExperiences } from "../src/agent/experiences";
-import { chosenStays, selected, stayDates, stayOf } from "../src/agent/state";
-import { estimate } from "../src/domain/experiences";
+import { summaryOf } from "../src/agent/summary";
+import { stayDates, stayOf } from "../src/agent/state";
 import type { Money } from "../src/domain/money";
 import { priceChange } from "../src/domain/price-history";
-import { summarise } from "../src/domain/summary";
 import { fullPrice } from "../src/domain/stays";
 import { stayKeys } from "../src/domain/stops";
 import { nights } from "../src/domain/trip";
@@ -16,12 +14,7 @@ const AMOUNT = /(?:â‚¬|\beur)\s?(\d[\d,]*(?:\.\d+)?)|(\d[\d,]*(?:\.\d+)?)\s?(?:â
 function knownAmounts(trip: TripState, found: Money[]): number[] {
   const { details, flights, booking, watch } = trip;
   const keys = stayKeys(trip);
-  const { totals, left } = summarise({
-    flight: selected(flights),
-    stays: chosenStays(trip),
-    extras: plannedExperiences(trip).map((one) => ({ key: one.id, title: one.title, price: estimate(one, details.travellers ?? 1) })),
-    budget: details.budget,
-  });
+  const { totals, left } = summaryOf(trip);
   const prices = [
     ...flights.options.map(({ price }) => price),
     ...keys.flatMap((key) => stayOf(trip, key).options).flatMap((stay) => (stay.payAtStay ? [stay.price, stay.payAtStay, fullPrice(stay)] : [stay.price])),

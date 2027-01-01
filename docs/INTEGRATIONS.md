@@ -41,6 +41,8 @@ In the Cloudflare dashboard, open the Worker, go to **Settings**, then **Variabl
 
 Each secret must also be declared in `cloudflare.config.ts`, or the app cannot read it. The pull request that adds the integration does this.
 
+**Deployments.** The Cloudflare project is connected to this repository. A merge to `main` deploys to the public address, and a push to another branch only makes a preview version.
+
 **Never** put a key in code, a prompt, a screenshot or a GitHub issue. If one leaks, revoke it at the provider and create another.
 
 ## 1. Cloudflare account and Workers AI
@@ -109,6 +111,7 @@ A working token returns a `data` list. A wrong one returns `errors`.
 - Flights from "Duffel Airways" (code `ZZ`) are invented, including prices and times.
 - The app must refuse any token that does not start with `duffel_test_`.
 - Bags, refunds and changes are shown as Duffel states them. When it states nothing, or bags are not on every flight of the trip, the page says "not stated". Duffel doesn't document whether a fee is for one traveller or for everyone, so the page doesn't say either.
+- Each airport comes with its time zone. The calendar file uses it, so that a flight is at the right moment in any calendar.
 - Airline logos load from `assets.duffel.com`, so Duffel sees the visitor's IP address. It doesn't see the page's address.
 - **To confirm with a real token:** Duffel documents that a search can be used for one order. The app searches again after a refused or cancelled order. Check this, and the error codes in `src/providers/duffel.ts`, with one test booking and cancellation.
 - **To confirm in PR 5:** the quick start pays for orders with the account balance. Check that the test account has a test balance.

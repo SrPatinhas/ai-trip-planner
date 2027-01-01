@@ -14,7 +14,7 @@ const SUPPLIER_TIMEOUT_MS = 20_000;
 /** Airlines can take up to 120 seconds to confirm. */
 const BOOKING_TIMEOUT_MS = 130_000;
 
-const airport = z.object({ iata_code: z.string() });
+const airport = z.object({ iata_code: z.string(), time_zone: z.string().nullish() });
 const baggage = z.object({ type: z.string(), quantity: z.number() });
 const condition = z
   .object({ allowed: z.boolean(), penalty_amount: z.string().nullish(), penalty_currency: z.string().nullish() })
@@ -313,6 +313,8 @@ function toLeg({ segments, duration }: DuffelOffer["slices"][number]): FlightLeg
     to: last.destination.iata_code,
     departAt: first.departing_at,
     arriveAt: last.arriving_at,
+    departZone: first.origin.time_zone ?? null,
+    arriveZone: last.destination.time_zone ?? null,
     durationMinutes: duration ? toMinutes(duration) : null,
     stops: segments.length - 1 + stopsOnTheWay,
   };

@@ -23,7 +23,7 @@ import {
   unconfirmed,
   unresolved,
 } from "../domain/booking";
-import { estimate, MAX_EXPERIENCES } from "../domain/experiences";
+import { MAX_EXPERIENCES } from "../domain/experiences";
 import { bestFlights, type FlightOffer } from "../domain/flights";
 import { choiceAirportCode, chosenCity, isChoiceCountry, isCountryReply, simple, withoutChoiceAirportCode } from "../domain/cities";
 import { countryName, formatDate, formatDateRange, formatEuros, formatMoney, forSpeech, plural } from "../domain/format";
@@ -34,7 +34,6 @@ import { type Money, samePrice } from "../domain/money";
 import { flightQuoteKey, MAX_EARLIER, type EarlierPrice, stayQuoteKey } from "../domain/price-history";
 import { bestStays, fullPrice, sharedCountry, type StayOffer, type StayQuery } from "../domain/stays";
 import { exactPlace, FIRST_STAY, MAX_STOP_NIGHTS, MAX_STOPS, samePlace, stayKey, stayKeys, type Stop, type StopRequest, tooManyNights } from "../domain/stops";
-import { summarise } from "../domain/summary";
 import {
   ANYWHERE,
   type DetailChanges,
@@ -135,7 +134,8 @@ import {
 } from "./state";
 import { activityBetween, MAX_ACTIVITY } from "./activity";
 import { itemsToBook } from "./booking-items";
-import { foundExperiences, isTripBooked, plannedExperiences, visitsOf } from "./experiences";
+import { summaryOf } from "./summary";
+import { foundExperiences, isTripBooked, visitsOf } from "./experiences";
 
 /** How many prices a trip remembers. One search finds a few dozen. */
 const MAX_QUOTES = 2_000;
@@ -1086,7 +1086,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       const also = booked.length > 0 ? ` Already booked: ${booked.map(({ title }) => title).join(" and ")}.` : "";
       this.say("assistant", `I stopped there, because I don't know whether the ${itemName(open)} was booked.${also} ${SETTLE_FIRST}`);
     } else if (booked.length === items.length) {
-      this.say("assistant", "Everything is booked. These are test bookings, so nothing is reserved.");
+      this.say("assistant", "Everything is booked. These are test bookings, so nothing is reserved. Your itinerary is in the trip planner.");
     } else if (booked.length > 0) {
       const titles = booked.map(({ title }) => title).join(" and ");
       this.say(
@@ -1663,25 +1663,14 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       );
     }
     const { booking } = this.state;
-    const costs = this.costs();
+    const costs = summaryOf(this.state);
     const summary = describeSummary(costs);
     const open = !costs.expired && !booking?.running && !unconfirmed(booking) && !isAllHeld(this.state);
     return reply(open ? `${summary} To book it, tap Book this trip on the screen.` : summary);
   }
 
-  private costs() {
-    const { flights, booking, details } = this.state;
-    return summarise({
-      flight: selected(flights),
-      stays: chosenStays(this.state),
-      extras: plannedExperiences(this.state).map((one) => ({ key: one.id, title: one.title, price: estimate(one, details.travellers ?? 1) })),
-      budget: details.budget,
-      settled: booking?.running || isHeld(booking, "flight"),
-    });
-  }
-
   private totalSaid(): string {
-    const costs = this.costs();
+    const costs = summaryOf(this.state);
     return costs.totals.length > 0 ? describeSummary(costs) : "";
   }
 

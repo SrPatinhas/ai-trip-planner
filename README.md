@@ -4,7 +4,7 @@ Plan a trip by chat or voice. An agent collects the details, finds flights, airp
 
 Built on [Cloudflare Agents](https://developers.cloudflare.com/agents/) with TypeScript, React and TanStack Start.
 
-> **Status:** in progress. The steps and their order are in [docs/PLAN.md](docs/PLAN.md#pull-requests).
+> **Status:** every planned step is built. What was checked, and what still needs real accounts, is in [docs/QA.md](docs/QA.md).
 >
 > **Bookings are tests.** The app uses sandbox accounts, so no real flight or room is reserved and no money moves.
 
@@ -27,7 +27,7 @@ Open the address that Vite prints. `npm run dev` uses Workers AI, so it needs a 
 | `npm run dev:demo` | The same, on invented data and without accounts |
 | `npm run typecheck` | Generates the Worker types, then checks all TypeScript |
 | `npm test` | Runs the server tests inside the Workers runtime and the page tests in jsdom |
-| `npm run eval` | Tests the real LLM with thirteen trips. Needs a Cloudflare account |
+| `npm run eval` | Tests the real LLM with fourteen trips. Needs a Cloudflare account |
 | `npm run build` | Builds for production |
 
 ## Documents
@@ -38,6 +38,7 @@ Open the address that Vite prints. `npm run dev` uses Workers AI, so it needs a 
 | [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) | Each external service, how to set it up and its variables |
 | [docs/AUDIT.md](docs/AUDIT.md) | An audit of the code, what was fixed and what is still open |
 | [docs/REDESIGN.md](docs/REDESIGN.md) | The audit and plan for the new interface |
+| [docs/QA.md](docs/QA.md) | The final check, what is still to test and the known limits |
 | [docs/EVALS.md](docs/EVALS.md) | How the planner is tested, and the daily limits |
 | [PROMPTS.md](PROMPTS.md) | Every prompt used to build this project with AI |
 

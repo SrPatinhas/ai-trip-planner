@@ -1,12 +1,9 @@
 import { Fragment } from "react";
 import { SEARCH_AGAIN } from "../agent/replies";
-import { plannedExperiences } from "../agent/experiences";
-import { chosenStays, selected, type TripState } from "../agent/state";
-import { isHeld } from "../domain/booking";
-import { estimate } from "../domain/experiences";
+import { selected, type TripState } from "../agent/state";
+import { summaryOf } from "../agent/summary";
 import { formatEuros, formatMoney } from "../domain/format";
 import type { Money } from "../domain/money";
-import { summarise } from "../domain/summary";
 import { useRenderAt } from "../lib/use-render-at";
 import { Hint, Section } from "./section";
 
@@ -14,13 +11,7 @@ import { Hint, Section } from "./section";
 export function Summary({ trip }: { trip: TripState }) {
   const flight = selected(trip.flights);
   useRenderAt(flight?.expiresAt);
-  const { items, extras, totals, left, expired } = summarise({
-    flight,
-    stays: chosenStays(trip),
-    extras: plannedExperiences(trip).map((one) => ({ key: one.id, title: one.title, price: estimate(one, trip.details.travellers ?? 1) })),
-    budget: trip.details.budget,
-    settled: trip.booking?.running || isHeld(trip.booking, "flight"),
-  });
+  const { items, extras, totals, left, expired } = summaryOf(trip);
   if (items.length + extras.length === 0) return null;
 
   return (
