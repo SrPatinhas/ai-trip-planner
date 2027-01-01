@@ -51,6 +51,52 @@ function Shell({ stage, content }: { stage: Stage; content?: Partial<SidebarCont
 }
 const shell = (stage = idle, content?: Partial<SidebarContent>) => <Shell stage={stage} content={content} />;
 
+it("closes the sheet when the planner leads to the chat", async () => {
+  setWidth(390);
+  const page = (toChat: number) => (
+    <AppShell trip={trip} sidebar={sidebar} moved={false} toChat={toChat} notices={null} onTab={() => {}} chat={() => null} planner={<p>Planner</p>} />
+  );
+  const { rerender } = render(page(0));
+  await userEvent.click(screen.getByRole("button", { name: "Show the trip planner" }));
+  expect(screen.getByRole("dialog", { name: "Trip planner" })).toBeTruthy();
+  rerender(page(1));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Trip planner" })).toBeNull());
+});
+
+describe("a trip without any details", () => {
+  const empty = (isEmpty: boolean) => (
+    <AppShell trip={trip} sidebar={sidebar} moved={false} isEmpty={isEmpty} notices={null} onTab={() => {}} chat={() => null} planner={<p>Planner</p>} />
+  );
+  const planner = () => screen.queryByRole("complementary", { name: "Trip planner" });
+
+  it("keeps the planner closed until there is something in it", () => {
+    const { rerender } = render(empty(true));
+    expect(planner()).toBeNull();
+    rerender(empty(false));
+    expect(planner()).toBeTruthy();
+  });
+
+  it("opens it when the user wants to, and leaves it closed for who closed it before", async () => {
+    const { rerender, unmount } = render(empty(true));
+    await userEvent.click(screen.getByRole("button", { name: "Show the trip planner" }));
+    expect(planner()).toBeTruthy();
+    rerender(empty(false));
+    await userEvent.click(screen.getByRole("button", { name: "Hide the trip planner" }));
+    unmount();
+    render(empty(false));
+    expect(planner()).toBeNull();
+  });
+
+  it("has no experiences to open before there is a destination", () => {
+    const panel = (hasDestination: boolean) => <PlannerPanel stage={idle} hasDestination={hasDestination} overview="" map="" flights="" stays="" experiences="" />;
+    const { rerender } = render(panel(false));
+    const isOff = () => screen.getByRole("tab", { name: /^Experiences/ }).getAttribute("aria-disabled") === "true";
+    expect(isOff()).toBe(true);
+    rerender(panel(true));
+    expect(isOff()).toBe(false);
+  });
+});
+
 describe("the sidebar", () => {
   it("collapses, keeps the conversation reachable by name and remembers the choice", async () => {
     const { unmount } = render(shell());

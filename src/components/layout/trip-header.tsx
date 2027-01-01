@@ -15,13 +15,15 @@ interface TripHeaderProps {
   onMenu?: () => void;
   menuButtonRef?: Ref<HTMLButtonElement>;
   modes?: ReactNode;
+  /** What is left of the daily limits. */
+  usage?: ReactNode;
   /** Left out until the trip is there. */
   planner?: { open: boolean; toggle: () => void; buttonRef: Ref<HTMLButtonElement> };
   /** Whether the user just moved here from another conversation, so that the focus follows. */
   focus: boolean;
 }
 
-export function TripHeader({ trip, onMenu, menuButtonRef, modes, planner, onDates, focus }: TripHeaderProps) {
+export function TripHeader({ trip, onMenu, menuButtonRef, modes, usage, planner, onDates, focus }: TripHeaderProps) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (focus) heading.current?.focus();
@@ -50,7 +52,7 @@ export function TripHeader({ trip, onMenu, menuButtonRef, modes, planner, onDate
           Trip
         </Button>
       )}
-      <ul className="flex basis-full flex-wrap gap-2 text-sm">
+      <ul className="flex basis-full flex-wrap items-center gap-2 text-sm">
         <Fact icon={<CalendarDays aria-hidden />}>{dates ?? "No dates yet"}</Fact>
         {alternatives.length > 0 && (
           <li>
@@ -66,6 +68,7 @@ export function TripHeader({ trip, onMenu, menuButtonRef, modes, planner, onDate
             {demo ? "Demo, test bookings only" : "Test bookings only"}
           </Badge>
         </li>
+        {usage && <li className="-mr-1.5 ml-auto">{usage}</li>}
       </ul>
     </header>
   );

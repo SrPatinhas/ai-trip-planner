@@ -2,8 +2,10 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { type ChatMessage, initialTripState, type TripState } from "../../src/agent/state";
+import { type ChatMessage, initialTripState, type TripState, WELCOME } from "../../src/agent/state";
 import { Chat } from "../../src/components/chat";
+import { TripForm } from "../../src/components/chat/trip-form";
+import { DetailsList } from "../../src/components/details-list";
 import { withoutReceived } from "../../src/lib/unsent";
 
 const nothing = async () => null;
@@ -12,8 +14,8 @@ const empty: TripState = { ...initialTripState, messages: [] };
 const idle = { trip: empty, onChoose: async () => null, onSearch: async () => null, onPlace: async () => null, onPlanner: () => {}, dates: noDates, onView: nothing };
 
 beforeEach(() => {
-  // jsdom has no layout, so it can't scroll.
-  Element.prototype.scrollTo = vi.fn() as unknown as typeof Element.prototype.scrollTo;
+  // jsdom has no layout, so it can't scroll. In new versions of Chrome, this returns a promise.
+  Element.prototype.scrollTo = vi.fn(async () => {}) as unknown as typeof Element.prototype.scrollTo;
 });
 
 const notSent = () => screen.queryByText("Not connected.")?.closest("li") ?? null;
@@ -240,4 +242,54 @@ describe("the copy button", () => {
     await copy(0, async () => Promise.reject(new Error("NotAllowedError")));
     expect(await screen.findByRole("button", { name: "Couldn't copy" })).toBeTruthy();
   });
+});
+
+describe("an empty chat", () => {
+  const chat = (trip: TripState, props = {}) => <Chat conversationId="empty" {...idle} trip={trip} onSend={async () => null} {...props} />;
+
+  it("shows the welcome in the middle and not as a message, until something is said", () => {
+    const { rerender } = render(chat(initialTripState));
+    expect(screen.getByText(WELCOME).closest("li")).toBeNull();
+    rerender(chat({ ...initialTripState, messages: [...initialTripState.messages, { id: "1", role: "user", text: "to Rome" }] }));
+    expect(screen.queryByText(WELCOME)).toBeNull();
+    expect(screen.getByText("to Rome")).toBeTruthy();
+  });
+
+  it("has a way to the form, which takes the place of the welcome", async () => {
+    const onForm = vi.fn();
+    const { rerender } = render(chat(initialTripState, { onForm }));
+    await userEvent.click(screen.getByRole("button", { name: "Fill in a form" }));
+    expect(onForm).toHaveBeenCalledOnce();
+    rerender(chat(initialTripState, { onForm, form: <section data-trip-form>The form</section> }));
+    expect(screen.queryByText(WELCOME)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Fill in a form" })).toBeNull();
+  });
+});
+
+it("keeps what was typed in the form when it closes, and shows the details only to read", async () => {
+  const trip = { ...empty, details: { ...empty.details, destination: "Rome", budget: 900, needsTransport: false } };
+  const onSave = vi.fn(async () => ({ problems: [], refused: [] }));
+  function Page() {
+    const [edits, setEdits] = useState({});
+    const [open, setOpen] = useState(false);
+    return (
+      <>
+        <DetailsList details={trip.details} onChange={() => setOpen(true)} />
+        {open && <TripForm trip={trip} edits={edits} onEdits={setEdits} onSave={onSave} onStop={nothing} onAdd={nothing} onClose={() => setOpen(false)} />}
+      </>
+    );
+  }
+  render(<Page />);
+  const list = within(screen.getByRole("region", { name: "Trip details" }));
+  expect(list.getByText(/^€900/)).toBeTruthy();
+  expect(list.queryByRole("textbox")).toBeNull();
+  const open = () => userEvent.click(screen.getByRole("button", { name: "Fill in the details" }));
+  await open();
+  expect(document.activeElement).toBe(screen.getByRole("region", { name: "Fill in your trip" }));
+  await userEvent.type(screen.getByLabelText("From"), "Lisbon");
+  await userEvent.click(screen.getByRole("button", { name: "Close the form" }));
+  await open();
+  expect(screen.getByLabelText<HTMLInputElement>("From").value).toBe("Lisbon");
+  await userEvent.click(screen.getByRole("button", { name: "Save details" }));
+  expect(onSave).toHaveBeenCalledExactlyOnceWith({ origin: "Lisbon" });
 });

@@ -36,7 +36,7 @@ export interface Reading {
   answer: string | null;
 }
 
-export const REQUESTS = ["cheaper", "change", "about", "costs", "find-experiences", "add-experience", "remove-experience"] as const;
+export const REQUESTS = ["cheaper", "change", "about", "costs", "find-experiences", "add-experience", "remove-experience", "form"] as const;
 
 /** Something to do with the trip as it is, without naming its details again. Code decides whether and how. */
 export interface TripRequest {
@@ -200,7 +200,7 @@ export function isAiUsedUp(error: unknown, depth = 0): boolean {
 /** Tells the user why an action failed, without anything from the error itself. */
 export const explainFailure = (error: unknown): string =>
   isAiUsedUp(error)
-    ? "The free AI allowance for today is used up, so I can't read messages until midnight UTC. Until then, you can fill in the trip details and choose from the lists."
+    ? "The free AI allowance for today is used up, so I can't read messages until midnight UTC. Until then, you can use \"Fill in a form\" below and choose from the lists."
     : "Something went wrong, so that didn't work. Please try again.";
 
 export class LlmAssistant implements Assistant {

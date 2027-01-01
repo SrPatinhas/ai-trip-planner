@@ -70,6 +70,7 @@ Fill "request" only if the latest message asks for one of these. Otherwise use n
 - action "costs": they ask what the trip costs, or to add it up again.
 - action "find-experiences": find tours, activities or things to do at a place of the trip.
 - action "add-experience", "remove-experience": add one of the things to do that were found, or remove one that was added. Put its number in "number" or its name in "name". A thing to do is never a place in "stops".
+- action "form": they want to fill in or type the trip details themselves, in fields or a form.
 For "cheaper" and "change", put "flight" or "stay" in "part". If they name a place of the trip, put it in "name" and not in "changes".
 
 Fill "watch" only if the latest message asks to check flight prices on a schedule. Otherwise use null.

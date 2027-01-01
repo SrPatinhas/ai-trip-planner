@@ -16,7 +16,35 @@ import { Input } from "./ui/input";
 /** Resolves to why nothing was changed, or to null. */
 export type OnStop = (request: StopRequest) => Promise<string | null>;
 
-/** Every place that the trip stays at, in order. The first one keeps the nights that the others leave. */
+/** The places of a trip with more than one, to read. */
+export function StopsList({ trip }: { trip: TripState }) {
+  const { details, stops } = trip;
+  if (!details.destination || stops.length === 0) return null;
+  const crowded = tooManyNights(details, stops);
+  return (
+    <Section title="Places to stay at">
+      <ol className="grid w-full gap-3">
+        <li>
+          <strong className="block">1. {details.destination}</strong>
+          <Hint>{crowded ? "No nights left" : <Nights trip={trip} stay={FIRST_STAY} />}</Hint>
+        </li>
+        {stops.map((stop, index) => (
+          <li key={stop.id}>
+            <strong className="block">{index + 2}. {stop.destination}</strong>
+            <Hint>
+              {details.returnOn ? <Nights trip={trip} stay={stayKey(stop)} /> : plural(stop.nights, "night")}
+              {stop.area !== ANYWHERE && `, ${stop.area}`}
+            </Hint>
+          </li>
+        ))}
+      </ol>
+      {crowded && <p className="text-destructive">{crowded}</p>}
+      <Hint>{stopsNote(details.destination)}</Hint>
+    </Section>
+  );
+}
+
+/** Every place that the trip stays at, in order, as fields. The first one keeps the nights that the others leave. */
 export function Stops({ trip, onStop }: { trip: TripState; onStop: OnStop }) {
   const section = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState("");

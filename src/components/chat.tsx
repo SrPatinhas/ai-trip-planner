@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useRef } from "react";
-import { type Searches, shownList, shownListId, type TripState } from "../agent/state";
+import { type Searches, shownList, shownListId, type TripState, withoutWelcome } from "../agent/state";
 import { quickActions } from "../lib/quick-actions";
 import type { PlannerTab } from "../lib/stage";
 import { type Send, useUnsent } from "../lib/unsent";
@@ -9,6 +9,7 @@ import { Messages } from "./chat/message";
 import { ShownList } from "./chat/shown-list";
 import { QuickActions } from "./chat/quick-actions";
 import { ResearchTasks } from "./chat/research-tasks";
+import { Welcome } from "./chat/welcome";
 import { Working } from "./chat/working";
 import type { DateActions } from "./date-options";
 import type { OnView } from "./list-controls";
@@ -27,12 +28,14 @@ interface ChatProps {
   onPlanner: (tab: PlannerTab) => void;
   /** The call that runs, shown above the message box. */
   children?: ReactNode;
-  /** What is left of the daily limits, shown below the message box. */
-  usage?: ReactNode;
+  /** The trip as a form, while the user fills it in. */
+  form?: ReactNode;
+  onForm?: () => void;
 }
 
-export function Chat({ conversationId, trip, onSend, onChoose, onSearch, onPlace, onPlanner, onView, dates, children, usage }: ChatProps) {
-  const { messages, busy } = trip;
+export function Chat({ conversationId, trip, onSend, onChoose, onSearch, onPlace, onPlanner, onView, dates, children, form, onForm }: ChatProps) {
+  const { busy } = trip;
+  const messages = withoutWelcome(trip.messages);
   const { draft, failed, change: changeUnsent, send, discard, say } = useUnsent(conversationId, onSend, messages);
   const scroller = useRef<HTMLDivElement>(null);
   const lastId = messages.at(-1)?.id;
@@ -40,14 +43,28 @@ export function Chat({ conversationId, trip, onSend, onChoose, onSearch, onPlace
   const hasPlaces = shownList(trip) === "places";
   const working = workingOn(trip);
   const isWorking = working !== null;
+  const hasForm = Boolean(form);
+  const isEmpty = messages.length + failed.length === 0 && !isWorking && !hasForm && !shownList(trip);
 
   useEffect(() => {
     const view = scroller.current;
-    if (!view || !(lastId || failed.length || isWorking)) return;
+    if (!view || !(lastId || failed.length || isWorking || hasForm)) return;
+    const fields = view.querySelector<HTMLElement>("[data-trip-form]");
+    if (fields && !isWorking) {
+      view.scrollTo({ top: fields.offsetTop - 12 });
+      return;
+    }
     // A map with cards can be higher than the chat, so start with the question and not with the buttons below.
     const question = hasPlaces && !isWorking && failed.length === 0 ? view.querySelector<HTMLElement>("ol > li:last-child") : null;
     view.scrollTo({ top: question ? question.offsetTop - 12 : view.scrollHeight });
-  }, [lastId, failed.length, listId, isWorking, hasPlaces]);
+  }, [lastId, failed.length, listId, isWorking, hasPlaces, hasForm]);
+
+  const hadForm = useRef(hasForm);
+  useEffect(() => {
+    // The button that closed it went with it.
+    if (hadForm.current && !hasForm && document.activeElement === document.body) scroller.current?.focus({ preventScroll: true });
+    hadForm.current = hasForm;
+  }, [hasForm]);
 
   async function submit() {
     const text = draft.trim();
@@ -70,6 +87,12 @@ export function Chat({ conversationId, trip, onSend, onChoose, onSearch, onPlace
           <Messages messages={messages} failed={failed} busy={busy} onRetry={send} onDiscard={discard} next={scroller} />
         </ol>
         <Working on={working}>{trip.research?.status === "searching" && <ResearchTasks research={trip.research} />}</Working>
+        {isEmpty && (
+          <div className="absolute inset-0 grid place-items-center overflow-y-auto p-6">
+            <Welcome />
+          </div>
+        )}
+        {form}
         <ShownList trip={trip} onChoose={onChoose} onPlanner={onPlanner} onPlace={onPlace} onView={onView} dates={dates} next={scroller} />
       </div>
       <div className="mx-auto grid w-full max-w-3xl gap-3 px-4 pt-1 pb-4 sm:px-6">
@@ -88,8 +111,8 @@ export function Chat({ conversationId, trip, onSend, onChoose, onSearch, onPlace
           busy={busy}
           onDraft={(text) => changeUnsent((now) => ({ ...now, draft: text }))}
           onSubmit={submit}
+          onForm={hasForm ? undefined : onForm}
         />
-        {usage}
       </div>
     </section>
   );

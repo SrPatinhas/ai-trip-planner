@@ -124,6 +124,8 @@ export interface TripState {
   /** How each list is sorted and filtered. It is kept here, so that a number means the same in the chat, in a call and on the page. */
   views: Record<ListName, ListView>;
   details: TripDetails;
+  /** True while the chat shows the trip as a form to fill in. */
+  filling?: boolean;
   /** The places after the first destination, in the order of the trip. Every date option has the same ones. */
   stops: Stop[];
   flights: Choice<FlightOffer>;
@@ -154,6 +156,12 @@ export const TRIP_DELETED = "trip-deleted";
 export const MAX_MESSAGES = 100;
 export const MAX_MESSAGE_LENGTH = 1000;
 
+/** The first message. An empty chat shows its text in the middle, and no message. */
+const WELCOME_ID = "welcome";
+export const WELCOME =
+  "Tell me about your trip: where you're going, from where, when, how many of you and your budget. I'll ask for anything that's missing.";
+export const withoutWelcome = (messages: ChatMessage[]): ChatMessage[] => messages.filter(({ id }) => id !== WELCOME_ID);
+
 export const initialTripState: TripState = {
   version: 1,
   tripId: "",
@@ -162,9 +170,9 @@ export const initialTripState: TripState = {
   cleared: false,
   messages: [
     {
-      id: "welcome",
+      id: WELCOME_ID,
       role: "assistant",
-      text: "Tell me about your trip: where you're going, from where, when, how many of you and your budget. I'll ask for anything that's missing.",
+      text: WELCOME,
     },
   ],
   place: null,

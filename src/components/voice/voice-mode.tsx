@@ -1,7 +1,7 @@
 import { Hand, Mic, MicOff, PhoneOff, Volume2, VolumeX } from "lucide-react";
 import { Fragment, type ReactNode, useRef } from "react";
 import { cn } from "@/lib/utils";
-import { type Searches, shownList, shownListId, type TripState } from "../../agent/state";
+import { type Searches, shownList, shownListId, type TripState, WELCOME, withoutWelcome } from "../../agent/state";
 import { DAILY_LIMITS, MAX_CALL_MINUTES } from "../../domain/limits";
 import { quickActions } from "../../lib/quick-actions";
 import type { PlannerTab } from "../../lib/stage";
@@ -29,8 +29,8 @@ interface VoiceModeProps {
   onPlanner: (tab: PlannerTab) => void;
   dates: DateActions;
   onView: OnView;
-  /** What is left of the daily limits. */
-  usage?: ReactNode;
+  /** The trip as a form, while the user fills it in. */
+  form?: ReactNode;
 }
 
 /** How many of the last messages are shown. The chat has all of them. Cards need the room on a phone. */
@@ -38,15 +38,16 @@ const LINES = 4;
 const LINES_WITH_CARDS = 1;
 
 /** Talking to the planner. Opening it starts no call, because there are only a few a day. */
-export function VoiceMode({ conversationId, trip, onSend, onChoose, onSearch, onPlace, onPlanner, onView, dates, usage }: VoiceModeProps) {
+export function VoiceMode({ conversationId, trip, onSend, onChoose, onSearch, onPlace, onPlanner, onView, dates, form }: VoiceModeProps) {
   const call = useCall();
   const { failed, send, discard, say } = useUnsent(conversationId, onSend, trip.messages);
   const view = useRef<HTMLDivElement>(null);
   const list = shownList(trip);
+  const messages = withoutWelcome(trip.messages);
   const working = workingOn(trip);
   const actions = { busy: trip.busy, onRetry: send, onDiscard: discard, next: view };
   const unsent = failed.filter(({ id }) => !trip.messages.some((message) => message.id === id));
-  const lines = trip.messages.slice(-(list ? LINES_WITH_CARDS : LINES));
+  const lines = messages.slice(-(list || form ? LINES_WITH_CARDS : LINES));
 
   return (
     <section className="flex min-h-0 flex-1 flex-col" aria-label="Voice">
@@ -59,10 +60,11 @@ export function VoiceMode({ conversationId, trip, onSend, onChoose, onSearch, on
         className="relative flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain py-5 -outline-offset-2"
       >
         <div className="mx-auto my-auto flex w-full max-w-2xl flex-col items-center gap-4 px-4 sm:px-6">
-          <Orb state={call.state} level={call.level} small={list !== null} />
+          <Orb state={call.state} level={call.level} small={Boolean(list || form)} />
           <p role="status" className="text-lg font-semibold">
             {working && !call.inCall ? working : trip.demo ? "Calls are off in demo mode" : describeCall(call, working)}
           </p>
+          {lines.length + unsent.length === 0 && !trip.busy && !form && <p className="max-w-md text-center text-balance text-muted-foreground">{WELCOME}</p>}
           {trip.research?.status === "searching" && <ResearchTasks research={trip.research} />}
           <ol className="grid w-full gap-2 text-center" aria-live="polite" aria-label="Last messages">
             {lines.map((message, index) =>
@@ -90,6 +92,7 @@ export function VoiceMode({ conversationId, trip, onSend, onChoose, onSearch, on
           </ol>
           {call.hearing && <p className="text-center text-muted-foreground italic">{call.hearing}</p>}
         </div>
+        {form && <div className="pt-4">{form}</div>}
         {list && (
           <div className="pt-4">
             <ShownList trip={trip} onChoose={onChoose} onPlanner={onPlanner} onPlace={onPlace} onView={onView} dates={dates} next={view} />
@@ -121,7 +124,6 @@ export function VoiceMode({ conversationId, trip, onSend, onChoose, onSearch, on
             </Hint>
           </>
         )}
-        {usage && <div className="w-full">{usage}</div>}
       </div>
     </section>
   );

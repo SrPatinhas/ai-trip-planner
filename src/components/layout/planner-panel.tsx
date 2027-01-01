@@ -7,6 +7,8 @@ interface PlannerPanelProps {
   stage: Stage;
   /** The tab that the user asked for from outside the planner. Each request is a new object, so that the same tab opens again. */
   asked?: { tab: PlannerTab };
+  /** Whether the trip has a destination. Without one, there is nothing to do there yet. */
+  hasDestination?: boolean;
   /** What each tab shows. */
   overview: ReactNode;
   map: ReactNode;
@@ -24,7 +26,7 @@ const TABS: { value: PlannerTab; label: string }[] = [
 ];
 
 /** The trip next to the chat. It opens the tab that the trip needs next, and the user can open any other. */
-export function PlannerPanel({ stage, asked, ...content }: PlannerPanelProps) {
+export function PlannerPanel({ stage, asked, hasDestination = true, ...content }: PlannerPanelProps) {
   const [tab, setTab] = useState(stage.tab);
   const panel = useRef<HTMLDivElement>(null);
   /** Whether the focus was in a tab that this component is about to hide. */
@@ -56,8 +58,9 @@ export function PlannerPanel({ stage, asked, ...content }: PlannerPanelProps) {
         </h2>
         <TabsList variant="line" className="w-full pb-1 group-data-horizontal/tabs:h-10">
           {TABS.map(({ value, label }) => (
-            <TabsTrigger key={value} value={value}>
+            <TabsTrigger key={value} value={value} disabled={value === "experiences" && !hasDestination}>
               {label}
+              {value === "experiences" && !hasDestination && <span className="sr-only">, once there is a destination</span>}
               {stage.action && stage.tab === value && (
                 <>
                   <span aria-hidden className="size-2 rounded-full bg-primary" />

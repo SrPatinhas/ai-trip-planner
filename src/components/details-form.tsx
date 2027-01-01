@@ -1,4 +1,4 @@
-import { type FormEvent, useState } from "react";
+import { type FormEvent, type ReactNode, useState } from "react";
 import type { SavedDetails } from "../agent/trip-agent";
 import type { BookingItem } from "../domain/booking";
 import {
@@ -14,14 +14,21 @@ import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { NativeSelect, NativeSelectOption } from "./ui/native-select";
 
+export type DetailEdits = Partial<Record<DetailField, string>>;
+
 interface DetailsFormProps {
   details: TripDetails;
   disabled: boolean;
   /** What a booking was made with. These can be read, but not changed. */
   locked?: DetailField[];
   held: BookingItem[];
+  /** Only what the user typed and has not saved. Every other field shows the trip as it is. Kept outside, so that it stays when the form closes. */
+  edits: DetailEdits;
+  onEdits: (change: (edits: DetailEdits) => DetailEdits) => void;
   /** Resolves to null when the changes could not be sent. */
   onSave: (changes: DetailChanges) => Promise<SavedDetails | null>;
+  /** More buttons, next to the one that saves. */
+  children?: ReactNode;
 }
 
 const NUMBERS: readonly DetailField[] = ["travellers", "budget", "nightlyBudget"];
@@ -34,10 +41,7 @@ function read(name: DetailField, text: string): unknown {
   return NUMBERS.includes(name) ? Number(value) : value;
 }
 
-export function DetailsForm({ details, disabled, locked = [], held, onSave }: DetailsFormProps) {
-  /** Only what the user typed and has not saved. Every other field shows the trip as it is. */
-  const [edits, setEdits] = useState<Partial<Record<DetailField, string>>>({});
-
+export function DetailsForm({ details, disabled, locked = [], held, edits, onEdits, onSave, children }: DetailsFormProps) {
   const [result, setResult] = useState<{ ok: boolean; text: string }>();
   const [refused, setRefused] = useState<DetailField[]>([]);
 
@@ -46,7 +50,7 @@ export function DetailsForm({ details, disabled, locked = [], held, onSave }: De
     "aria-invalid": refused.includes(name) || undefined,
     value: (locked.includes(name) ? undefined : edits[name]) ?? String(details[name] ?? ""),
     onChange: ({ target }: { target: { value: string } }) =>
-      setEdits((current) => ({ ...current, [name]: target.value })),
+      onEdits((current) => ({ ...current, [name]: target.value })),
   });
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -62,7 +66,7 @@ export function DetailsForm({ details, disabled, locked = [], held, onSave }: De
     setResult(saved.problems.length > 0 ? { ok: false, text: saved.problems.join(" ") } : { ok: true, text: "Saved." });
 
     // Show what the planner accepted, except where the user has typed again since. What it refused stays to be fixed.
-    setEdits((current) => {
+    onEdits((current) => {
       const left = { ...current };
       for (const [name, text] of sent) {
         if (left[name] === text && !saved.refused.includes(name)) delete left[name];
@@ -125,9 +129,12 @@ export function DetailsForm({ details, disabled, locked = [], held, onSave }: De
         <Field label="Most per night (€)">
           <Input {...field("nightlyBudget")} readOnly={locked.includes("nightlyBudget")} type="number" min={1} step="any" />
         </Field>
-        <Button type="submit" aria-disabled={disabled}>
-          Save details
-        </Button>
+        <div className="col-span-full flex flex-wrap items-center gap-2">
+          <Button type="submit" aria-disabled={disabled}>
+            Save details
+          </Button>
+          {children}
+        </div>
         {result && (
           <Hint className={result.ok ? undefined : "text-destructive"} role={result.ok ? "status" : "alert"}>
             {result.text}

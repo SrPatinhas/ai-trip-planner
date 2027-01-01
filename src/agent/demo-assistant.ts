@@ -322,6 +322,12 @@ function cheapestOf(options: string[]): number {
   return prices.indexOf(Math.min(...prices)) + 1;
 }
 
+const FILL_IN = /\b(?:fill|filling|enter|type|put)\b[^.?!]*\b(?:manually|by hand|myself|ourselves|form|fields?)\b|\b(?:show|open|give|use|want|need|see)\b[^.?!]*\bform\b|\bmanually\b/i;
+const NOT_NOW = /\b(?:don['’]?t|not|no|never|without|close|hide)\b/i;
+
+/** Whether someone only asks to fill in the trip themselves. With a number in it, the message has details of its own. */
+export const asksForForm = (text: string): boolean => text.length <= 120 && !/\d/.test(text) && FILL_IN.test(text) && !NOT_NOW.test(text);
+
 const ASKS_TO_WATCH = /\b(?:check|watch|monitor|track|tell|let me know|notify|alert|warn|drops?|falls?)\b/i;
 const FLIGHT_PRICE = /\b(?:flights?|fares?|tickets?|prices?|it)\b/i;
 const STAY = /\b(?:hotels?|apartments?|hostels?|stays?|rooms?|nights?|nightly)\b/i;

@@ -17,7 +17,7 @@ beforeEach(() => void (call.inCall = false));
 it("shows what is used and left, and opens to the rest", async () => {
   const onRefresh = vi.fn();
   render(<UsageMeter usage={{ ...usage({ read: 30_000, written: 1_000 }), left: { ...left, prices: 1, manualPrices: 0 } }} busy={false} onRefresh={onRefresh} />);
-  expect(line()).toContain("About 1,005 of 10,000 free Neurons used today · 60 messages left");
+  expect(line()).toBe("Daily limits: 1,005 of 10,000 Neurons");
   expect(onRefresh).toHaveBeenCalledTimes(1);
   await userEvent.click(screen.getByRole("button"));
   expect(screen.getByText(/30,000 tokens read, 1,000 written: about 1,005 Neurons/)).toBeTruthy();
@@ -28,9 +28,14 @@ it("shows what is used and left, and opens to the rest", async () => {
   expect(onRefresh).toHaveBeenCalledTimes(2);
 });
 
+it("counts the last messages of the day", () => {
+  render(<UsageMeter usage={{ ...usage({ read: 0 }), left: { ...left, messages: 1 } }} busy={false} onRefresh={() => {}} />);
+  expect(line()).toBe("Daily limits: 0 of 10,000 Neurons · 1 message left");
+});
+
 it("says in words that little or nothing is left", () => {
   const { rerender } = render(<UsageMeter usage={usage({ read: 320_000 })} busy={false} onRefresh={() => {}} />);
-  expect(line()).toContain("Running low: about 8,534 of 10,000");
+  expect(line()).toContain("Running low: 8,534 of 10,000");
   rerender(<UsageMeter usage={usage({ usedUp: true })} busy={false} onRefresh={() => {}} />);
   expect(line()).toMatch(/Free AI used up until \d\d:\d\d/);
 });
