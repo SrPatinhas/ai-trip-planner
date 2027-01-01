@@ -5,7 +5,7 @@ import { WorkersAIFluxSTT } from "agents/voice";
 import { MockLanguageModelV4 } from "ai/test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { meteredSpeech, meteredTranscriber } from "../src/agent/ai-meter";
-import { LlmAssistant } from "../src/agent/assistant";
+import { isAiUsedUp, LlmAssistant } from "../src/agent/assistant";
 import type { TripAgent } from "../src/agent/trip-agent";
 import { type AiUse, neurons, nextReset, noAiUse } from "../src/domain/ai-use";
 import { DAILY_LIMITS } from "../src/domain/limits";
@@ -68,16 +68,37 @@ describe("counting what the AI does", () => {
     expect(onUse).not.toHaveBeenCalled();
   });
 
-  it("measures speech by its length, and not what failed", async () => {
+  it("counts listening time without recounting it when closed again", async () => {
     const used: Partial<AiUse>[] = [];
     const ears = meteredTranscriber({ createSession: () => ({ feed: () => {}, close: () => {} }) }, (use) => used.push(use)).createSession();
     for (let second = 0; second < 12; second++) ears.feed(new ArrayBuffer(32_000));
     ears.close();
     ears.close();
-    const voice = (sound: ArrayBuffer | null) => meteredSpeech({ synthesize: async () => sound }, (use) => used.push(use)).synthesize("Hello");
-    await voice(new ArrayBuffer(8));
-    await voice(null);
-    expect(used).toEqual([{ listened: 10 }, { listened: 2 }, { spoken: 5 }]);
+    expect(used).toEqual([{ listened: 10 }, { listened: 2 }]);
+  });
+
+  it("counts successful speech and detects quota refusals without changing provider outcomes", async () => {
+    const message = "4006: you have used up your daily free allocation";
+    const refusal = new Error(message);
+    const run = vi.fn()
+      .mockResolvedValueOnce(new Response(new ArrayBuffer(8)))
+      .mockRejectedValueOnce(refusal)
+      .mockResolvedValueOnce(Response.json({ errors: [{ message }] }, { status: 429 }))
+      .mockResolvedValueOnce(new Response("Busy", { status: 429 }));
+    const use = vi.fn();
+    const exhausted = vi.fn();
+    const voice = meteredSpeech({ run }, use, (error) => {
+      if (isAiUsedUp(error)) exhausted();
+    });
+
+    expect(await voice.synthesize("Hello")).toHaveProperty("byteLength", 8);
+    await expect(voice.synthesize("Hello")).rejects.toBe(refusal);
+    expect(exhausted).toHaveBeenCalledTimes(1);
+    await expect(voice.synthesize("Hello")).resolves.toBeNull();
+    expect(exhausted).toHaveBeenCalledTimes(2);
+    await expect(voice.synthesize("Hello")).resolves.toBeNull();
+    expect(exhausted).toHaveBeenCalledTimes(2);
+    expect(use).toHaveBeenCalledExactlyOnceWith({ spoken: 5 });
   });
 });
 

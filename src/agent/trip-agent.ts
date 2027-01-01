@@ -4,7 +4,6 @@ import {
   type TTSProvider,
   withVoice,
   WorkersAIFluxSTT,
-  WorkersAITTS,
 } from "agents/voice";
 import {
   type Approval,
@@ -304,11 +303,13 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
   override transcriber: Transcriber | undefined = this.env.AI && meteredTranscriber(
     new WorkersAIFluxSTT(this.env.AI),
     (use) => this.countAi(use),
-    (error) => {
-      if (isAiUsedUp(error)) this.report(() => this.usage.aiUsedUp());
-    },
+    (error) => this.recordAiRefusal(error),
   );
-  override tts: TTSProvider | undefined = this.env.AI && meteredSpeech(new WorkersAITTS(this.env.AI), (use) => this.countAi(use));
+  override tts: TTSProvider | undefined = this.env.AI && meteredSpeech(
+    this.env.AI,
+    (use) => this.countAi(use),
+    (error) => this.recordAiRefusal(error),
+  );
 
   /** The connection that is on a call, and the timer that ends it. */
   private call: { connection: Connection; endsAt?: number; timer?: ReturnType<typeof setTimeout> } | null = null;
@@ -653,6 +654,10 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     if (this.state.cleared) return null;
     const { ai, left } = await this.withUsage(() => this.usage.report(this.owner));
     return { ai: this.state.demo ? null : ai, left };
+  }
+
+  private recordAiRefusal(error: unknown): void {
+    if (isAiUsedUp(error)) this.report(() => this.usage.aiUsedUp());
   }
 
   private countAi(use: Partial<AiUse>): void {
