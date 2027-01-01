@@ -71,7 +71,7 @@ If someone types such details in the chat, the agent removes contacts, document 
 | Transport as links | The transfer APIs reviewed mostly need a partner agreement | Not booked inside the app |
 | Agent storage instead of browser only | Scheduled checks need data on the server | Some trip data leaves the browser |
 | Separate demo mode | Anyone can try the flow, and tests can run, without accounts | Stand-ins to maintain for each service |
-| English voice first | Keeps the first version small | Other languages come later |
+| English voice first | Keeps the first version small | Other languages came with E12 |
 
 The interface must label test flights and live prices clearly, because they come from different sources.
 
