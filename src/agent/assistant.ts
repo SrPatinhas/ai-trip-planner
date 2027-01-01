@@ -227,8 +227,8 @@ const CHANGE_CLAIM = new RegExp(
   "i",
 );
 
-/** Calls have no punctuation, so a question can also start like one. */
-const QUESTION = /[?？]|^(?:(?:and|so|but|ok|okay|well|please|hey|hi|hello)[, ]+)*(?:(?:in|on|at|for|during|by|about|with|if) [^.]{1,40}?[, ]+)?(?:what|when|where|which|who|whose|why|how|is|are|was|were|do|does|did|can|could|should|would|will|has|have|tell me|explain|describe|any (?:tips|ideas|advice))\b/i;
+/** Calls have no punctuation, so a question can also start like one or ask for advice directly. */
+const QUESTION = /[?？]|^(?:(?:and|so|but|ok|okay|well|please|hey|hi|hello)[, ]+)*(?:(?:in|on|at|for|during|by|about|with|if) [^.]{1,40}?[, ]+)?(?:what|when|where|which|who|whose|why|how|is|are|was|were|do|does|did|can|could|should|would|will|has|have|tell me|explain|describe|recommend|suggest|(?:any|give me(?: some)?) (?:tips|ideas|advice))\b/i;
 /** Needs no reply of its own. */
 export const SMALL_TALK =
   /^(?:(?:hi|hello|hey|thanks|thank you|thx|ok|okay|great|perfect|cool|nice|good|there|so much|very much|a lot|for (?:your|the) help)(?:[ ,.!]+|$))+$/i;

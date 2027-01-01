@@ -121,6 +121,11 @@ describe("checkedAnswer", () => {
   it.each(["Is Rome warm in May", "In Rome, is it warm in May", "In Rome is it warm in May", "With two kids, what should we see", "Rome in May?"])("passes on an answer to a question, also from a call: %s", (question) =>
     expect(checkedAnswer(warm, question)).toBe(warm),
   );
+  it.each(["Recommend a neighbourhood in Rome", "Could you recommend a neighbourhood in Rome", "Please suggest somewhere to eat", "Give me some tips for Florence", "Give me advice on visiting Florence"])("answers an information request: %s", (message) => {
+    const answer = "Try walking around the old town.";
+    expect(checkedAnswer(answer, message)).toBe(answer);
+    expect(checkedAnswer("I've moved your stay.", message)).toBeNull();
+  });
   it.each(["Skip Siena", "We want to go in May"])("drops it without one: %s", (message) => expect(checkedAnswer(warm, message)).toBeNull());
 
   it.each(["I removed Siena.", "I've just updated your trip.", "Okay, skipping Siena.", "I'm removing Siena.", "Siena has been removed.", "When we removed Siena, the itinerary became simpler.", "We'll add it."])("drops a claimed change: %s", (answer) =>

@@ -133,7 +133,13 @@ describe("the demo's reader", () => {
 
 it("still clears the filters in the demo, whatever the case", async () => {
   const context = { today: "2027-01-01", details: emptyDetails, asked: null, options: ["a"], history: [], stops: ["Siena, 1 night"] };
-  for (const text of ["Remove filters", "Remove Filters", "Remove All Filters"]) expect((await new DemoAssistant().read(text, context)).view).toMatchObject({ all: true });
+  for (const text of ["Remove filters", "Remove Filters", "Remove All Filters", "Please remove Filters", "Please, remove Filters"]) expect((await new DemoAssistant().read(text, context)).view).toMatchObject({ all: true });
+});
+
+it("keeps trip details when clearing filters", async () => {
+  const context = { today: "2027-01-01", details: emptyDetails, asked: null, options: [], history: [] };
+  const reading = await new DemoAssistant().read("Clear filters and 3 adults", context);
+  expect(reading).toMatchObject({ changes: { travellers: 3 }, view: { all: true } });
 });
 
 it("does not act on a conditional stop removal that mentions filters", async () => {

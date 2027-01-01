@@ -40,11 +40,12 @@ export class DemoAssistant implements Assistant {
     const request = readRequest(text, context);
     if (request) return { ...onlyChanges({}), request };
 
-    if (CLEAR_FILTERS.exec(text)?.index === 0) return { ...onlyChanges({}), view: readView(text) };
-
-    const removed = removedStop(text, context.stops);
-    if (removed) return { ...onlyChanges({}), stops: [removed] };
-    if (REMOVE.test(text)) return onlyChanges({});
+    // A leading filter command isn't a stop name, but can include other details.
+    if (CLEAR_FILTERS.exec(text)?.index !== 0) {
+      const removed = removedStop(text, context.stops);
+      if (removed) return { ...onlyChanges({}), stops: [removed] };
+      if (REMOVE.test(text)) return onlyChanges({});
+    }
 
     const { stops, rest } = readStops(text, context);
     if (stops.length > 0) {
@@ -256,7 +257,7 @@ function namedViewList(text: string): ViewRequest["list"] {
   return flight && (!stay || flight.index < stay.index) ? "flights" : stay ? "stays" : undefined;
 }
 
-const CLEAR_FILTERS = /\b(?:clear|remove) (?:the |all )?filters?\b/i;
+const CLEAR_FILTERS = /\b(?:please,?\s+)?(?:clear|remove) (?:the |all )?filters?\b/i;
 
 /** Understands "show the fastest first", "only direct flights with a bag" and "show all flights". */
 function readView(text: string): ViewRequest | null {
