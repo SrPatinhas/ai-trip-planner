@@ -39,7 +39,7 @@ describe("the experiences", () => {
   it("are only offered once everything is booked", () => {
     const { rerender } = render(<Experiences trip={unbooked} {...actions} />);
     expect(screen.queryByRole("button", { name: /Find things to do/ })).toBeNull();
-    expect(quickActions(booked)).toEqual([{ kind: "planner", label: "Find things to do", tab: "experiences" }]);
+    expect(quickActions(booked)).toContainEqual({ kind: "planner", label: "Find things to do", tab: "experiences" });
     rerender(<Experiences trip={booked} {...actions} />);
     expect(screen.getByRole("button", { name: "Find things to do in Rome" })).toBeTruthy();
     expect(screen.getByText(/Booking on Viator is real and costs money/)).toBeTruthy();

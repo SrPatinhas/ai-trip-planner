@@ -72,7 +72,7 @@ Each row is one pull request. Each appends its prompts to `PROMPTS.md` and ends 
 | **R5** | Review screen, status per item, lock dialog explaining what a change means, cancel | `booking-panel.tsx`, `travellers-form.tsx` |
 | **R6** | Viator search after flights and hotels are booked, filters, add and remove, total | `src/providers/viator.ts`, `src/domain/experiences.ts`, `limits.ts`, `.env.example`, `INTEGRATIONS.md` |
 | **R7** | Activity timeline, price changes per offer, remaining context requests | `src/agent/activity.ts`, `src/domain/price-history.ts`, `prompts.ts`, `demo-assistant.ts` |
-| **R8** | Booked-trip view, itinerary, printable summary, `.ics` file, empty and error states, final QA report | `trip/*`, `src/lib/calendar.ts` |
+| **R8** | Booked-trip view, itinerary, printable summary, `.ics` file, empty and error states, final QA report | `src/agent/itinerary.ts`, `src/components/booked-trip.tsx`, `itinerary.tsx`, `src/lib/calendar.ts`, `docs/QA.md` |
 
 ### Details that matter
 
@@ -90,6 +90,7 @@ Each row is one pull request. Each appends its prompts to `PROMPTS.md` and ends 
 <!-- /coderabbit-ai-generated:v1 -->
 - **Activity:** every change of a trip goes through one method, which compares the trip before and after and writes down what happened. So it makes no difference whether a tap, a message or a call caused it. The latest 60 events are kept. A trip from before this step starts with an empty list.
 - **Requests:** the LLM only names a request, such as "cheaper" or "change the stay". Code runs it. The flight or stay that is chosen now comes back when nothing better is found, and a booked one is never searched for again.
+- **Booked trip:** it only appears when the provider confirmed the flight and every stay, and what is chosen is what was booked. The page, the printout and the calendar file are made from the same itinerary. None of them leaves the browser.
 - **Flags:** SVG files, because Windows does not draw flag emoji. The country comes from the place lookup.
 - **Missing data:** a hotel without a photo or a fare without conditions says so. Nothing is filled in.
 

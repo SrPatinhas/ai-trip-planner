@@ -16,7 +16,7 @@ import {
 import { formatDate, formatDateRange, formatMoney, plural } from "../domain/format";
 import { ActionButton } from "./action-button";
 import { Picture } from "./picture";
-import { Field, FIELDS, Hint, Section, SourceNote } from "./section";
+import { Field, FIELDS, Hint, Searching, Section, SourceNote } from "./section";
 import { NativeSelect, NativeSelectOption } from "./ui/native-select";
 
 export interface ExperienceActions {
@@ -101,7 +101,7 @@ function Finder({ trip, visits, onFind, onAdd }: { trip: TripState; visits: Retu
         Find things to do in {visit.place}
       </ActionButton>
       <div ref={results} role="group" aria-label="What was found" tabIndex={-1} className="grid w-full gap-3 empty:hidden">
-        {found?.status === "searching" && <p role="status">Searching…</p>}
+        {found?.status === "searching" && <Searching />}
         {found?.status === "failed" && <p className="text-destructive">{found.problem}</p>}
         {found?.status === "ready" && (
           <>

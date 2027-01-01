@@ -6,7 +6,7 @@ import { ActionButton } from "./action-button";
 import { type BookingLock, CancelDialog, canCancel, LockNote, lockSaid } from "./booking-lock";
 import { type CompareRow, CompareTable } from "./compare-table";
 import { NothingFits } from "./list-controls";
-import { Hint, Section, SourceNote } from "./section";
+import { Hint, Searching, Section, SourceNote } from "./section";
 import { Button } from "./ui/button";
 
 interface OptionListProps<Option> {
@@ -81,7 +81,7 @@ export function OptionList<Option extends { id: string }>({
     <Section title={title} note={<SourceNote>{note}</SourceNote>} ref={section} tabIndex={-1}>
       {lock && <LockNote>{lockSaid(lock)}</LockNote>}
       {choice.status === "idle" && <p>There is no current list. Search to get one.</p>}
-      {choice.status === "searching" && <p>Searching…</p>}
+      {choice.status === "searching" && <Searching />}
       {choice.status === "failed" && <p className="text-destructive">{choice.problem}</p>}
       {choice.status === "ready" && controls}
       {choice.status === "ready" && shown.length === 0 && <NothingFits list={list} />}

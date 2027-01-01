@@ -76,6 +76,16 @@
   --radius: 0.625rem;
 }
 
+/* The printed trip replaces the app on paper. */
+@media print {
+  body:has(> [data-print]) > :not([data-print]) {
+    display: none !important;
+  }
+  body:has(> [data-print]) {
+    background: #fff;
+  }
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

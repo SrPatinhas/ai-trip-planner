@@ -29,7 +29,9 @@ export function quickActions(trip: WithStays & Pick<TripState, "details" | "flig
     return [{ kind: "planner", label: action, tab }, ...swaps];
   }
   if (trip.booking?.running) return [];
-  if (isTripBooked(trip)) return [{ kind: "planner", label: "Find things to do", tab: "experiences" }];
+  if (isTripBooked(trip)) {
+    return [{ kind: "planner", label: "See the itinerary", tab: "overview" }, { kind: "planner", label: "Find things to do", tab: "experiences" }];
+  }
   // Before a list of stays from an earlier search, because nothing goes on without the flights.
   const unclear = unclearPlace(trip);
   if (unclear) return unclear.choices.map((name) => ({ kind: "place", label: name, field: unclear.field, name }));
