@@ -162,7 +162,9 @@ export function findCity(name: string, matches: CityMatch[]): FoundCity {
 /** Oregon and Maine both have a Portland, and "Portland, United States" would not tell them apart. A region in the name doesn't help, because `choiceName` leaves it out. */
 const isOnlyOne = ({ city, country }: CityMatch, all: CityMatch[]): boolean => {
   const same = all.filter((other) => simple(cityOf(other.city)) === simple(cityOf(city)) && other.country === country);
-  return new Set(same.map(({ code }) => code)).size === 1 || same.some(({ isCity }) => isCity);
+  // A city stands for its own airports, and not for those of its namesake in another region.
+  const isHere = (other: string) => !city.includes(",") || !other.includes(",") || simple(other) === simple(city);
+  return new Set(same.map(({ code }) => code)).size === 1 || same.some((other) => other.isCity && isHere(other.city));
 };
 
 /** What to call a place among others, as "City, Country". "Alajero, La Gomera Island" is only Alajero, because a part between the two reads as a region. Null when nobody says in which country it is. */
