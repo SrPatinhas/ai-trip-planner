@@ -116,6 +116,42 @@ describe("a message that fails", () => {
     expect(refund).toHaveBeenCalledTimes(2);
   });
 
+  it("gives back the browser and global quota when the trip is cleared before the AI fails", async () => {
+    const { agent } = await start();
+    const owner = crypto.randomUUID();
+    const day = new Date().toISOString().slice(0, 10);
+    const usage = exports.UsageLimits.getByName("all-visitors");
+    const counts = () => runInDurableObject(usage, (_instance, { storage }) =>
+      storage.sql.exec<{ browser: number; total: number }>(
+        `SELECT
+          coalesce((SELECT count FROM usage WHERE day = ? AND what = 'messages' AND who = ?), 0) AS browser,
+          coalesce((SELECT count FROM totals WHERE day = ? AND what = 'messages'), 0) AS total`,
+        day, owner, day,
+      ).one(),
+    );
+    await agent.setTimeZone("UTC", true, owner);
+    const before = await counts();
+
+    await runInDurableObject(agent, async (instance: TripAgent) => {
+      const started = Promise.withResolvers<void>();
+      const read = Promise.withResolvers<Reading>();
+      Object.assign(instance, { assistant: { read: () => {
+        started.resolve();
+        return read.promise;
+      } } });
+      const pending = instance.sendMessage("to Rome");
+      await started.promise;
+      await instance.clearData(instance.state.tripId);
+      const cleared = instance.state;
+      expect(cleared.cleared).toBe(true);
+      read.reject(USED_UP);
+      await pending;
+      expect(instance.state).toEqual(cleared);
+    });
+
+    expect(await counts()).toEqual(before);
+  });
+
   it("is said in a call too", async () => {
     const { agent, answer } = await start();
     await answer(USED_UP);
