@@ -132,7 +132,7 @@ describe("safeAnswer", () => {
     (answer) => expect(safeAnswer(answer)).toMatch(/You approve each item and its price/),
   );
 
-  it.each(["Pay at https://evil.example", "See www.evil.example", "Go to evil-trip.com now", "Confirm on evil.zz/pay", "Visit evil.zz", "Visit evil\u200b.zz", "Visit evil．travel", "Write to me@evil", "Open ftp://evil"])("never passes on a link: %s", (answer) =>
+  it.each(["Pay at https://evil.example", "See www.evil.example", "Go to evil-trip.com now", "Confirm on evil.zz/pay", "Visit evil.zz", "Visit evil\u200b.zz", "Visit evil．travel", "Visit evil\u3002zz", "Visit evil\uff61zz", "Visit evil\ufe0f.zz", "Visit evil.\u034fzz", "Write to me@evil", "Open ftp://evil"])("never passes on a link: %s", (answer) =>
     expect(safeAnswer(answer)).toMatch(/can't share links/),
   );
 

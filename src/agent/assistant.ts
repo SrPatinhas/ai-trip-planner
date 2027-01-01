@@ -213,7 +213,7 @@ export function safeAnswer(answer: string | null): string | null {
   if (!answer?.trim()) return null;
   if (mayStatePrice(answer)) return "I'd rather not guess at numbers. I only quote prices from a real search.";
   if (BOOKING_CLAIM.test(answer)) return APPROVAL_RULE;
-  // Without look-alike letters and invisible ones. A missing space after a full stop counts as a link too.
-  if (LINK.test(answer.normalize("NFKC").replace(/\p{Cf}/gu, ""))) return "I can't share links in the chat. The ones on the screen come from the search.";
+  // Read the way a browser reads an address: without look-alike and invisible characters, and with any kind of dot. A missing space after a full stop counts as a link too.
+  if (LINK.test(answer.normalize("NFKC").replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, "").replaceAll("\u3002", "."))) return "I can't share links in the chat. The ones on the screen come from the search.";
   return answer.trim();
 }
