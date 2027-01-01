@@ -154,6 +154,7 @@ export class LivePlaces implements PlaceProvider {
       yield* remaining();
       throw error;
     }
+    signal?.throwIfAborted();
     yield* points(searched, true);
     yield* remaining();
   }

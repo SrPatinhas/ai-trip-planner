@@ -134,6 +134,9 @@ export function stayTown({ problem }: Pick<PlaceQuestion, "problem">, { name, ci
   return known || (isClose && choiceAirportCode(name)) ? `${known ?? city}, ${countryIn(name)}` : name;
 }
 
+/** A grouped option displays an airport count in place of an airport name. */
+const airportName = (airport: string): string | null => /^\d+ airports$/.test(airport) ? null : airport;
+
 /** The option with this name, or null when none or several have it. */
 export function placeNamed(text: string, options: PlaceOption[]): PlaceOption | null {
   const said = simple(text);
@@ -145,7 +148,7 @@ export function placeNamed(text: string, options: PlaceOption[]): PlaceOption | 
   return (
     options.find(({ name }) => simple(name) === said) ??
     isNamed(({ name, city, known, code, airport }) =>
-      [city, known, code, airport, known && `${city} ${known}`, known && `${known}, ${countryIn(name)}`, withoutChoiceAirportCode(name), choiceAirportCode(name)].some((one) => one && simple(one) === said),
+      [city, known, code, airportName(airport), known && `${city} ${known}`, known && `${known}, ${countryIn(name)}`, withoutChoiceAirportCode(name), choiceAirportCode(name)].some((one) => one && simple(one) === said),
     )
   );
 }
@@ -153,7 +156,7 @@ export function placeNamed(text: string, options: PlaceOption[]): PlaceOption | 
 /** Whether a message has one of the names of this option in it. */
 export function mentionsPlace(message: string, { city, known, code, airport }: Pick<PlaceOption, "city" | "known" | "code" | "airport">): boolean {
   const said = ` ${simple(message)} `;
-  if ([city, known, airport].some((name) => name && said.includes(` ${simple(name)} `))) return true;
+  if ([city, known, airportName(airport)].some((name) => name && said.includes(` ${simple(name)} `))) return true;
   if (simple(message) === simple(code)) return true;
   // A code such as CAN can also be an ordinary word in a longer reply.
   const references = message.matchAll(/\(\s*([a-z]{3})\s*\)|\b(?:airport code|iata(?: code)?)\s*:\s*([a-z]{3})\b/gi);

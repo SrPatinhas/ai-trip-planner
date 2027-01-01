@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import { type AiUse, type DailyUsage, noAiUse } from "../domain/ai-use";
 import { DAILY_LIMITS, type Limited, MAX_WATCHES } from "../domain/limits";
 
 /** Counts what all visitors use in a day. There is one instance, so the totals are exact. */
@@ -17,6 +18,9 @@ export class UsageLimits extends DurableObject<Env> {
       "INSERT INTO totals (day, what, count) SELECT day, what, count FROM usage WHERE who = 'everyone' ON CONFLICT DO UPDATE SET count = count + excluded.count",
     );
     ctx.storage.sql.exec("DELETE FROM usage WHERE who = 'everyone'");
+    ctx.storage.sql.exec(
+      "CREATE TABLE IF NOT EXISTS ai (day TEXT PRIMARY KEY, read REAL, written REAL, listened REAL, spoken REAL, used_up INTEGER)",
+    );
     ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS watches (who TEXT PRIMARY KEY, until TEXT)");
     // Added later, to tell a watch from the one that replaced it.
     const columns = ctx.storage.sql.exec<{ name: string }>("SELECT name FROM pragma_table_info('watches')").toArray();
@@ -99,6 +103,46 @@ export class UsageLimits extends DurableObject<Env> {
     );
     sql.exec("INSERT INTO totals VALUES (?, ?, 1) ON CONFLICT DO UPDATE SET count = count + 1", day, what);
     return true;
+  }
+
+  /** Adds what the AI did. Nothing stops here, because Cloudflare has the exact count and stops by itself. */
+  spend(use: Partial<AiUse>, day = new Date().toISOString().slice(0, 10)): void {
+    const { read, written, listened, spoken } = { ...noAiUse, ...use };
+    this.ctx.storage.sql.exec("DELETE FROM ai WHERE day < ?", day);
+    this.ctx.storage.sql.exec(
+      // An answer shows that there is something left after all, for example on the paid plan.
+      `INSERT INTO ai VALUES (?, ?, ?, ?, ?, 0) ON CONFLICT DO UPDATE SET read = read + excluded.read, written = written + excluded.written,
+        listened = listened + excluded.listened, spoken = spoken + excluded.spoken, used_up = CASE WHEN excluded.written > 0 THEN 0 ELSE used_up END`,
+      day,
+      read,
+      written,
+      listened,
+      spoken,
+    );
+  }
+
+  /** Remembers that Cloudflare refused, which also counts what the account used elsewhere. */
+  aiUsedUp(day = new Date().toISOString().slice(0, 10)): void {
+    this.spend({}, day);
+    this.ctx.storage.sql.exec("UPDATE ai SET used_up = 1 WHERE day = ?", day);
+  }
+
+  /** What the AI did today, and what this browser can still do. */
+  report(browserId: string, day = new Date().toISOString().slice(0, 10)): DailyUsage & { ai: object } {
+    const { sql } = this.ctx.storage;
+    const counts = (query: string, ...values: string[]) =>
+      new Map(sql.exec<{ what: string; count: number }>(query, ...values).toArray().map(({ what, count }) => [what, count]));
+    const mine = counts("SELECT what, count FROM usage WHERE day = ? AND who = ?", day, browserId);
+    const all = counts("SELECT what, count FROM totals WHERE day = ?", day);
+    const left = Object.entries(DAILY_LIMITS).map(([what, { browser, total }]) => [
+      what,
+      Math.max(0, Math.min(browser - (mine.get(what) ?? 0), total - (all.get(what) ?? 0))),
+    ]);
+    const [row] = sql
+      .exec<{ read: number; written: number; listened: number; spoken: number; used_up: number }>("SELECT read, written, listened, spoken, used_up FROM ai WHERE day = ?", day)
+      .toArray();
+    const { used_up, ...use } = row ?? { ...noAiUse, used_up: 0 };
+    return { ai: { ...use, usedUp: used_up === 1 }, left: Object.fromEntries(left) as Record<Limited, number> };
   }
 
   /** Returns one unit that was taken on that day for something that never happened. */
