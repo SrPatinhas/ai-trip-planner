@@ -108,7 +108,7 @@ export class DateResearcher extends Agent<Env> {
       if (arriveOn >= returnOn) return report({ departOn, changes: { stays: failed("No night is left after the flight.") } });
       try {
         // The prices are for a comparison, so no limit per night applies.
-        const query = { ...trip, checkIn: arriveOn, checkOut: returnOn, nightlyBudget: 0, country: await countryOnce() };
+        const query = { ...trip, destination: trip.staysIn ?? trip.destination, checkIn: arriveOn, checkOut: returnOn, nightlyBudget: 0, country: await countryOnce() };
         const offers = await patiently(async () => {
           await turn();
           return (stays ??= stayProvider(this.env)).search(query);

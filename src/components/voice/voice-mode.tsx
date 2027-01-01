@@ -78,7 +78,7 @@ export function VoiceMode({ conversationId, trip, onSend, onChoose, onSearch, on
         </div>
         {list && (
           <div className="pt-4">
-            <ShownList trip={trip} onChoose={onChoose} onPlanner={onPlanner} onView={onView} dates={dates} next={view} />
+            <ShownList trip={trip} onChoose={onChoose} onPlanner={onPlanner} onPlace={onPlace} onView={onView} dates={dates} next={view} />
           </div>
         )}
       </div>

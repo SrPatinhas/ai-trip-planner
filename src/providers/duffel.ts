@@ -4,12 +4,20 @@ import type { BookResult } from "../domain/booking";
 import { type Money, samePrice } from "../domain/money";
 import type { Offer, Order, Quote } from "./booking";
 import { messageFor, ProviderError, UnclearPlaceError } from "./errors";
-import { choiceAirportCode, type CityMatch, cityOf, findCity } from "../domain/cities";
+import { choiceAirportCode, type CityMatch, cityOf, countryCode, findCity, type FoundCity, simple } from "../domain/cities";
+import { countryName } from "../domain/format";
+import type { Point } from "../domain/geo";
+import { type PlaceChoices, placeOptions } from "../domain/place-choice";
 import type { FlightProvider } from "./flights";
 import { HttpError, httpsUrl, isRefusal, type RequestOptions, requestJson } from "./http";
 
 const API = "https://api.duffel.com";
 const SUPPLIER_TIMEOUT_MS = 20_000;
+/** Far enough for a whole group of islands. */
+const NEARBY_METRES = 300_000;
+
+/** For "unknown", the options only have a similar name. */
+export type Unclear = Pick<PlaceChoices, "options"> & { problem: "country" | "name" | "unknown" };
 
 /** Airlines can take up to 120 seconds to confirm. */
 const BOOKING_TIMEOUT_MS = 130_000;
@@ -60,7 +68,7 @@ const cancellation = z.object({
   }),
 });
 const suggestions = z.object({
-  data: z.array(z.object({ iata_code: z.string().nullish(), iata_country_code: z.string().nullish(), name: z.string(), city_name: z.string().nullish(), type: z.string().nullish() })),
+  data: z.array(z.object({ iata_code: z.string().nullish(), iata_country_code: z.string().nullish(), name: z.string(), city_name: z.string().nullish(), type: z.string().nullish(), latitude: z.number().nullish(), longitude: z.number().nullish() })),
 });
 
 export class DuffelFlights implements FlightProvider {
@@ -206,24 +214,57 @@ export class DuffelFlights implements FlightProvider {
 
   /** The one place that this name means, or null when there is none. It fails with a question when it isn't clear. */
   private async locate(name: string, signal?: AbortSignal): Promise<CityMatch | null> {
-    const code = choiceAirportCode(name);
-    let found = findCity(name, await this.suggest(code ?? name, signal));
-    // Duffel knows no "Birmingham, UK", but it knows Birmingham.
-    if (!code && found.status !== "found" && name.includes(",")) {
-      const again = findCity(name, await this.suggest(cityOf(name), signal));
-      if (again.status !== "none") found = again;
-    }
+    const { found } = await this.look(name, signal);
     if (found.status === "unsure") throw new UnclearPlaceError(name, found.choices, found.isShared);
     return found.status === "found" ? found.match : null;
   }
 
-  private async suggest(name: string, signal?: AbortSignal): Promise<CityMatch[]> {
+  private async look(name: string, signal?: AbortSignal): Promise<{ found: FoundCity; matches: CityMatch[] }> {
+    const code = choiceAirportCode(name);
+    let matches = await this.suggest(code ?? name, signal);
+    let found = findCity(name, matches);
+    // Duffel knows no "Birmingham, UK", but it knows Birmingham.
+    if (!code && found.status !== "found" && name.includes(",")) {
+      const wider = await this.suggest(cityOf(name), signal);
+      const again = findCity(name, wider);
+      if (again.status !== "none") [found, matches] = [again, wider];
+    }
+    return { found, matches };
+  }
+
+  /** What a name can mean when it is not one clear place, or null when it is. */
+  async unclear(name: string, signal?: AbortSignal): Promise<Unclear | null> {
+    const { found, matches } = await this.look(name, signal);
+    const country = countryCode(name);
+    // "Mexico" is not only Mexico City, but Singapore is a city too.
+    const isCity = found.status === "found" && (!country || simple(found.match.city) === simple(name));
+    if (isCity) return null;
+    if (country) {
+      const named = matches.length > 0 ? matches : await this.suggest(countryName(country), signal);
+      const options = placeOptions(named.filter((match) => match.country === country));
+      if (options.length > 0) return { problem: "country", options };
+    }
+    if (found.status === "found") return null;
+    const options = found.status === "unsure" ? placeOptions(matches).filter((option) => found.choices.includes(option.name)) : [];
+    return { problem: found.status === "unsure" && found.isShared ? "name" : "unknown", options };
+  }
+
+  /** The airports around a point. */
+  async near({ lat, lng }: Point, signal?: AbortSignal): Promise<CityMatch[]> {
+    return this.places({ lat: String(lat), lng: String(lng), rad: String(NEARBY_METRES) }, signal);
+  }
+
+  private suggest(name: string, signal?: AbortSignal): Promise<CityMatch[]> {
+    return this.places({ query: name }, signal);
+  }
+
+  private async places(query: Record<string, string>, signal?: AbortSignal): Promise<CityMatch[]> {
     const url = new URL("/places/suggestions", API);
-    url.searchParams.set("query", name);
+    for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
     const { data } = await this.request(url, suggestions, { signal });
-    return data.flatMap(({ iata_code, iata_country_code, name: title, city_name, type }) =>
+    return data.flatMap(({ iata_code, iata_country_code, name: title, city_name, type, latitude, longitude }) =>
       iata_code
-        ? [{ code: iata_code, country: iata_country_code ?? null, city: city_name || title, name: title, isCity: type === "city" }]
+        ? [{ code: iata_code, country: iata_country_code ?? null, city: city_name || title, name: title, isCity: type === "city", at: latitude != null && longitude != null ? { lat: latitude, lng: longitude } : null }]
         : [],
     );
   }

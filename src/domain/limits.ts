@@ -9,8 +9,11 @@ export const DAILY_LIMITS = {
   stays: { browser: 20, total: 200 },
   /** Each transport search costs AI Gateway credits. */
   transport: { browser: 10, total: 100 },
-  /** Each lookup of a destination asks Duffel once and Wikipedia twice. */
-  places: { browser: 30, total: 300 },
+  /**
+   * A trip looks up its start once and its destination twice. Each asks Duffel once or twice. A photo takes two
+   * questions to Wikipedia, and a place that isn't clear about a dozen to Wikipedia and Wikivoyage.
+   */
+  places: { browser: 60, total: 600 },
   /** Each search asks Viator once. Its lists of places and labels are cached for a week. */
   experiences: { browser: 20, total: 200 },
   /** Each one takes up to 16 searches for flights and 16 for stays, which don't count as searches above. */

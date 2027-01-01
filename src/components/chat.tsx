@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useRef } from "react";
-import { type Searches, shownListId, type TripState } from "../agent/state";
+import { type Searches, shownList, shownListId, type TripState } from "../agent/state";
 import { quickActions } from "../lib/quick-actions";
 import type { PlannerTab } from "../lib/stage";
 import { type Send, useUnsent } from "../lib/unsent";
@@ -36,12 +36,17 @@ export function Chat({ conversationId, trip, onSend, onChoose, onSearch, onPlace
   const scroller = useRef<HTMLDivElement>(null);
   const lastId = messages.at(-1)?.id;
   const listId = shownListId(trip);
+  const hasPlaces = shownList(trip) === "places";
   const working = workingOn(trip);
   const isWorking = working !== null;
 
   useEffect(() => {
-    if (lastId || failed.length || isWorking) scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
-  }, [lastId, failed.length, listId, isWorking]);
+    const view = scroller.current;
+    if (!view || !(lastId || failed.length || isWorking)) return;
+    // A map with cards can be higher than the chat, so start with the question and not with the buttons below.
+    const question = hasPlaces && !isWorking && failed.length === 0 ? view.querySelector<HTMLElement>("ol > li:last-child") : null;
+    view.scrollTo({ top: question ? question.offsetTop - 12 : view.scrollHeight });
+  }, [lastId, failed.length, listId, isWorking, hasPlaces]);
 
   async function submit() {
     const text = draft.trim();
@@ -67,7 +72,7 @@ export function Chat({ conversationId, trip, onSend, onChoose, onSearch, onPlace
           ))}
         </ol>
         <Working on={working}>{trip.research?.status === "searching" && <ResearchTasks research={trip.research} />}</Working>
-        <ShownList trip={trip} onChoose={onChoose} onPlanner={onPlanner} onView={onView} dates={dates} next={scroller} />
+        <ShownList trip={trip} onChoose={onChoose} onPlanner={onPlanner} onPlace={onPlace} onView={onView} dates={dates} next={scroller} />
         {failed.length > 0 && (
           <div className="mx-auto max-w-3xl px-4 pb-5 sm:px-6">
             <NotSent messages={failed} busy={busy} onRetry={retry} onDiscard={discard} next={scroller} />

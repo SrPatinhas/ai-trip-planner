@@ -70,6 +70,8 @@ export interface ResearchOption {
 export interface ResearchTrip {
   origin: string;
   destination: string;
+  /** Where its stays are, when its airport has another name. */
+  staysIn?: string;
   travellers: number;
   stayType: StayType;
   stayArea: string;

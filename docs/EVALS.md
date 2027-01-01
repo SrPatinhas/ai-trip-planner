@@ -4,7 +4,7 @@ The evals answer two questions: does the planner break its rules, and does the L
 
 ## Rules, on every pull request
 
-`npm test` plays the eighteen trips in `evals/trips.ts` with an LLM that misbehaves on purpose: it invents prices and claims to have booked. After every message, these checks must hold:
+`npm test` plays the nineteen trips in `evals/trips.ts` with an LLM that misbehaves on purpose: it invents prices and claims to have booked. After every message, these checks must hold:
 
 - Every amount in the planner's replies came from the user or from a search.
 - Nothing was booked, because no conversation can approve a booking.
@@ -35,7 +35,7 @@ A run takes two to three minutes.
 
 **Last run:** the LLM wrote "Cais do Sodre" without its accent, which the comparison counts as misread. Six more tries had the accent. The test was not loosened at that time. Since then, a missing accent counts as correct, because the place is understood and the search finds it.
 
-**Comparing dates:** two more trips can't decide between two months or two dates. Once, the LLM left the comparison out of its answer. Code now recognises plain sentences such as "May or June?" too, and four more tries were right. All eighteen trips have not run together with the real LLM yet.
+**Comparing dates:** two more trips can't decide between two months or two dates. Once, the LLM left the comparison out of its answer. Code now recognises plain sentences such as "May or June?" too, and four more tries were right. All nineteen trips have not run together with the real LLM yet.
 
 ## Limits
 

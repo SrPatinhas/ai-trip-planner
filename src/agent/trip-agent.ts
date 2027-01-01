@@ -45,6 +45,7 @@ import {
   WHICH_DATES,
 } from "../domain/date-research";
 import { MAX_EXPERIENCES } from "../domain/experiences";
+import { askForPlace, chosenPlace, describeChoice, placeNamed, type PlaceQuestion, stayTown } from "../domain/place-choice";
 import { bestFlights, type FlightOffer } from "../domain/flights";
 import { choiceAirportCode, chosenCity, isChoiceCountry, isCountryReply, simple, withoutChoiceAirportCode } from "../domain/cities";
 import { countryName, formatDate, formatDateRange, formatEuros, formatMoney, forSpeech, plural } from "../domain/format";
@@ -152,6 +153,8 @@ import {
   TRIP_DELETED,
   type TripState,
   unclearPlace,
+  openPlace,
+  staysIn,
   withoutOutdated,
 } from "./state";
 import { activityBetween, MAX_ACTIVITY } from "./activity";
@@ -225,6 +228,8 @@ const END_COMPARISON = /^(?:never ?mind|forget (?:it|about it|the comparison)|(?
 const COMPARE_AGAIN = /^compare (?:the |these |those )?(?:dates|months|them) again[.!]*$/i;
 
 const CLOSED = "Your change needs other prices, so I closed the comparison.";
+/** How long a question about a place waits for better names. */
+const MAX_NAMES_WAIT_MS = 2_500;
 const FINISH_DETAILS = "I need the other details of your trip before I can look up prices.";
 
 /** What the form shows after saving. */
@@ -300,6 +305,8 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
 
   /** The destination that was looked up last, so that one that can't be found isn't looked up again and again. */
   private lookedUp: string | null = null;
+  /** Places that are clear, so that not every message checks them again. */
+  private readonly clearPlaces = new Set<string>();
 
   /** Every price of the stay searches, also of stays over the budget. Only the evals look here. */
   foundStayPrices: Money[] = [];
@@ -360,6 +367,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
         stays: resume(saved.stays),
         moreStays: resumeAll(saved.moreStays),
         research: saved.research?.status === "searching" ? { ...saved.research, status: "stopped" } : saved.research,
+        placeQuestion: saved.placeQuestion && { ...saved.placeQuestion, loading: false },
         experiences: saved.experiences.status === "searching" ? this.initialState.experiences : saved.experiences,
       })),
     );
@@ -442,6 +450,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       const { text: message, removed } = removePrivateDetails(typed, this.tripToday());
       const history = this.state.messages;
       this.say("user", message, id);
+      if (await this.talkAboutPlace(message, removed ? PRIVATE : null, seen)) return;
       if (await this.talkAboutResearch(message, removed ? PRIVATE : null)) return;
       const { changes, pick, pickKind, watch, answer, view, stops, request, compare, dates: asksForDates } = await this.assistant.read(message, {
         today: this.tripToday(),
@@ -483,6 +492,18 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
         }
       }
       const before = this.state;
+      const question = openPlace(before);
+      let unpicked: string | null = null;
+      if (question && question.options.length > 0) {
+        const said = checked.changes[question.field];
+        // "Praia" alone could be another one, but the question is about these.
+        const named = typeof said === "string" ? placeNamed(said, question.options) : null;
+        const isNumber = pick !== null && !pickKind && !named && !compare && !request;
+        if (isNumber && seen !== undefined && seen !== question.id) unpicked = "The options have changed since you chose, so I didn't select one.";
+        else if (isNumber && !question.options[pick - 1]) unpicked = `There is no option ${pick}.`;
+        const option = named ?? (isNumber && !unpicked ? question.options[pick! - 1]! : null);
+        if (option) checked.changes[question.field] = option.name;
+      }
       const tripLengthText = withoutRejectedLengths(withoutStopLengths(message, [...before.stops, ...(stops ?? [])]));
       if (!compare && before.research?.status === "waiting" && needsNights(before.research)) {
         const length = readNights(tripLengthText, this.asksNights());
@@ -525,13 +546,15 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
         delete checked.changes.returnOn;
       }
       const problems = [...checked.problems, ...this.applyDetails(checked.changes)];
+      const settled = this.placeSettled(question);
+      if (settled || unpicked) problems.push((settled ?? unpicked)!);
       for (const request of stops ?? []) {
         const { changes: safe, problems: invented } = withoutInventedPrices({ destination: request.destination }, message);
         problems.push(...(safe.destination ? [this.changeStop(request).text ?? ""] : invented));
       }
       if (taken) return this.useDates(taken, [removed ? PRIVATE : null, answer, ...problems]);
       // A question about an option does not choose it.
-      if (pick !== null && !dates && !request && !compare && shownList(before) !== "research") {
+      if (pick !== null && !dates && !request && !compare && shownList(before) !== "research" && shownList(before) !== "places") {
         if (shownList(before) === "dates") {
           const found = this.pickDates(pick, pickKind, seen, before);
           if (typeof found === "string") picked = found;
@@ -654,8 +677,9 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     const sent = changes ?? {};
     let problems: string[] = [];
     const failure = await this.work(async () => {
+      const question = openPlace(this.state);
       problems = this.applyDetails(sent);
-      await this.continueTrip([...problems]);
+      await this.continueTrip([...problems, this.placeSettled(question)]);
     });
     const { details } = this.state;
     const refused = (Object.keys(details) as DetailField[]).filter((field) => {
@@ -1695,8 +1719,11 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
 
     this.update({ comparing: false });
     const { research } = this.state;
-    if (research?.status === "waiting") return this.compareDates(research, lead);
     if (research?.status === "ready") return reply(WHICH_DATES);
+    // Everything else depends on where the trip goes, so nothing is asked or searched before that is clear.
+    const question = await this.findUnclearPlace();
+    if (question) return reply(askForPlace(question));
+    if (research?.status === "waiting") return this.compareDates(research, lead);
     // A restart cut it off, and the user went on.
     if (research) this.update({ research: null });
     const { details } = this.state;
@@ -1766,6 +1793,91 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
   private totalSaid(): string {
     const costs = summaryOf(this.state);
     return costs.totals.length > 0 ? describeSummary(costs) : "";
+  }
+
+  /** The start or destination that is not one clear place, or null. */
+  private async findUnclearPlace(): Promise<PlaceQuestion | null> {
+    const open = openPlace(this.state);
+    if (open) return open;
+    // Flights that were found are for places that were clear.
+    if (!["idle", "failed"].includes(this.state.flights.status) || this.datesLocked()) return null;
+    for (const field of ["destination", "origin"] as const) {
+      const place = this.state.details[field];
+      if (!place || this.clearPlaces.has(place)) continue;
+      if (!this.state.demo && !(await this.mayUse("places"))) return null;
+      try {
+        const found = await placeProvider(this.env).choices(place, this.searches.signal);
+        if (!found) {
+          this.clearPlaces.add(place);
+          continue;
+        }
+        const question: PlaceQuestion = { ...found, id: crypto.randomUUID(), field, place, loading: !this.state.demo && found.options.length > 0 };
+        this.update({ placeQuestion: question });
+        if (question.loading) await this.describePlaces(question);
+        return openPlace(this.state);
+      } catch (error) {
+        if (this.state.cleared) throw error;
+        // The flight search looks up the place again and says what is wrong.
+        console.warn("Could not check a place", error);
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Adds texts and photos to the cards. It is done once the first texts are there, because they have the names that
+   * travellers know, such as Sal for Espargos. The photos can take longer, and the user can choose meanwhile.
+   */
+  private async describePlaces({ id, options }: PlaceQuestion): Promise<void> {
+    const change = (changes: Partial<PlaceQuestion>) => {
+      const { placeQuestion } = this.state;
+      if (placeQuestion?.id === id) this.update({ placeQuestion: { ...placeQuestion, ...changes } });
+    };
+    const { promise: hasNames, resolve } = Promise.withResolvers<void>();
+    const timer = setTimeout(resolve, MAX_NAMES_WAIT_MS);
+    this.ctx.waitUntil(
+      placeProvider(this.env)
+        .describe(
+          options,
+          (described) => {
+            change({ options: described });
+            resolve();
+          },
+          this.searches.signal,
+        )
+        .catch((error) => {
+          if (!this.state.cleared) console.warn("Could not describe the places", error);
+        })
+        .finally(() => {
+          change({ loading: false });
+          clearTimeout(timer);
+          resolve();
+        }),
+    );
+    await hasNames;
+  }
+
+  /** What to say when the user has just answered this question, or null. */
+  private placeSettled(question: PlaceQuestion | null): string | null {
+    const option = question?.options.find(({ name }) => name === this.state.details[question.field]);
+    if (!question || !option) return null;
+    const isGoal = question.field === "destination";
+    this.update({ placeQuestion: null, ...(isGoal && { stayTown: { destination: option.name, name: stayTown(question, option) } }) });
+    return describeChoice(question, option);
+  }
+
+  /** What a message that only chooses a place needs no LLM for. Returns whether that was all. */
+  private async talkAboutPlace(message: string, lead: string | null, seen: string | null | undefined): Promise<boolean> {
+    const question = openPlace(this.state);
+    const chosen = question && chosenPlace(message, question.options);
+    if (!chosen) return false;
+    if (chosen.isNumber && seen !== undefined && seen !== question.id) {
+      this.refuse([lead, "The options have changed since you chose, so I didn't select one."].filter(Boolean).join(" "));
+      return true;
+    }
+    const problems = this.applyDetails({ [question.field]: chosen.option.name });
+    await this.continueTrip([lead, ...problems, this.placeSettled(question)]);
+    return true;
   }
 
   /** Finds the country and a photo of the destination. The trip never waits for them, or fails without them. */
@@ -2026,6 +2138,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     const trip: ResearchTrip = {
       origin: details.origin!,
       destination: details.destination!,
+      staysIn: staysIn(this.state) ?? undefined,
       travellers: details.travellers!,
       stayType: details.stayType ?? "hotel",
       stayArea: details.stayArea ?? ANYWHERE,
@@ -2192,7 +2305,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     const dates = stayDates(trip, key);
     const stop = stops.find((candidate) => stayKey(candidate) === key);
     if (!hasBasics(details) || !hasStayWishes(details) || !dates) throw new Error("The trip is not ready for a stay search");
-    const wishes = { ...details, ...dates, ...(stop && { destination: stop.destination, stayArea: stop.area }) };
+    const wishes = { ...details, ...dates, destination: staysIn(this.state) ?? details.destination, ...(stop && { destination: stop.destination, stayArea: stop.area }) };
     return this.search("stays", optionId, "The stay search didn't answer.", async () => {
       // The lookup for the flag may still run, or have failed.
       const known = placeOf(this.state)?.country;
@@ -2273,6 +2386,8 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
   /** The detail the user is being asked for, if any. */
   private asked(): DetailField | null {
     const { details, flights, research } = this.state;
+    const question = openPlace(this.state);
+    if (question) return question.field;
     if (research?.status === "waiting") return TO_COMPARE.find((field) => details[field] === null) ?? null;
     if (research?.status === "ready") return null;
     return missingForFlights(details) ?? (selected(flights) ? missingForStay(details) : null);
@@ -2281,6 +2396,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
   /** The open list as text for the LLM. */
   private openOptions(): string[] {
     const open = shownList(this.state);
+    if (open === "places") return openPlace(this.state)!.options.map(({ name }) => name);
     if (open === "research") return this.state.research!.options.map(describeResearch);
     if (open === "dates") return this.describeDates();
     if (open === "flights") return shownFlights(this.state).map(describeFlight);

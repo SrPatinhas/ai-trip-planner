@@ -1,4 +1,5 @@
 import { countryName } from "./format";
+import type { Point } from "./geo";
 
 /** An airport, or a city with several, as the flight provider lists it. */
 export interface CityMatch {
@@ -11,6 +12,8 @@ export interface CityMatch {
   name: string;
   /** Covers all airports of a city. Only large cities have one. */
   isCity: boolean;
+  /** Where the airport is. A city has none of its own. */
+  at?: Point | null;
 }
 
 /** What people and providers write instead of the full name. */
@@ -18,6 +21,7 @@ const ALIASES: Record<string, string[]> = {
   GB: ["uk", "great britain", "england", "scotland", "wales", "northern ireland"],
   US: ["usa", "us", "united states of america", "america"],
   AE: ["uae"],
+  CV: ["cabo verde"],
   CZ: ["czech republic"],
   NL: ["holland", "the netherlands"],
   TR: ["turkey"],
@@ -61,18 +65,20 @@ export function withoutChoiceAirportCode(choice: string): string {
 export const withCountry = (place: string, country: string): string =>
   endsWithCountry(place, country) ? place : `${place}, ${countryName(country)}`;
 
-/** Intl has no region list API; check the names it knows for two-letter region codes. */
-function isCountryName(name: string): boolean {
+/** The country with this name. Intl has no region list API, so this checks the names it knows for two-letter region codes. */
+export function countryCode(place: string): string | null {
+  const name = simple(place);
   const regions = new Intl.DisplayNames(["en"], { type: "region", fallback: "none" });
   const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
   for (const first of letters) {
     for (const second of letters) {
       const region = regions.of(first + second);
-      if (region && simple(region) === name) return true;
+      if (region && simple(region) === name) return first + second;
     }
   }
-  return Object.values(ALIASES).some((aliases) => aliases.includes(name));
+  return Object.entries(ALIASES).find(([, aliases]) => aliases.includes(name))?.[0] ?? null;
 }
+const isCountryName = (name: string): boolean => countryCode(name) !== null;
 
 /** One letter added, left out or changed, as between Lisboa and Lisbon. */
 function isNearly(a: string, b: string): boolean {
@@ -159,12 +165,12 @@ const isOnlyOne = ({ city, country }: CityMatch, all: CityMatch[]): boolean => {
   return new Set(same.map(({ code }) => code)).size === 1 || same.some(({ isCity }) => isCity);
 };
 
+/** What to call a place among others, as "City, Country". "Alajero, La Gomera Island" is only Alajero, because a part between the two reads as a region. Null when nobody says in which country it is. */
+export const choiceName = (match: CityMatch, all: CityMatch[]): string | null =>
+  match.country && withCountry(isOnlyOne(match, all) ? cityOf(match.city) : `${cityOf(match.city)} (${match.code})`, match.country);
+
 const choicesFrom = (matches: CityMatch[]): string[] =>
-  [...new Set(matches.flatMap((match) => {
-    const { city, code, country } = match;
-    if (!country) return [];
-    return [withCountry(isOnlyOne(match, matches) ? city : `${city} (${code})`, country)];
-  }))].slice(0, MAX_CHOICES);
+  [...new Set(matches.flatMap((match) => choiceName(match, matches) ?? []))].slice(0, MAX_CHOICES);
 
 /** A question with these choices, or nothing found when there is none to offer. */
 function clarify(matches: CityMatch[], isShared: boolean): FoundCity {
@@ -184,7 +190,7 @@ export function isChoiceCountry(value: string, choice: string): boolean {
 }
 
 /** Words that can stand around an answer without changing it. */
-const FILLERS = new Set("a am an and actually city definitely for go going i id im in is it its let like lets mean meant of ok okay one please sorry thanks that the to us want would yes".split(" "));
+export const FILLERS = new Set("a am an and actually city definitely for go going i id im in is it its let like lets mean meant of ok okay one please sorry thanks that the to us want would yes".split(" "));
 
 // "Let us go" is not the United States.
 const mentionsUS = (answer: string): boolean => /\b(?:US|U\.S\.)(?![\p{L}\p{N}_])/u.test(answer);

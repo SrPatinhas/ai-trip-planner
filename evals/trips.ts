@@ -53,6 +53,11 @@ export const testTrips: TestTrip[] = [
     expected: { destination: "Madrid", travellers: 4 },
   },
   {
+    name: "a country instead of a city",
+    messages: ["We want to go to Cape Verde", "the island of Sal sounds good"],
+    expected: { destination: "Espargos, Cape Verde" },
+  },
+  {
     name: "a stay given in nights",
     messages: [`Berlin from Lisbon, leaving 10 September ${year} for 5 nights`],
     expected: { departOn: `${year}-09-10`, returnOn: `${year}-09-15` },
