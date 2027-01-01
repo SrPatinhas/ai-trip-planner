@@ -174,6 +174,18 @@ export function readNights(text: string, isAsked = false): number | null {
   return validNights(match[2]?.toLowerCase() === "week" ? count * 7 : count);
 }
 
+/** Leaves the duration of the whole trip available when a message also describes stops. */
+export function withoutStopLengths(text: string, stops: readonly { destination: string }[]): string {
+  for (const { destination } of stops) {
+    const name = destination.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    if (!name) continue;
+    const length = `${COUNT}[ -](?:nights?|days?|weeks?)`;
+    const place = `(?<![\\p{L}\\p{N}])${name}(?![\\p{L}\\p{N}])`;
+    text = text.replace(new RegExp(`\\b${length}\\s+(?:in|at)\\s+${place}|${place}\\s+for\\s+${length}\\b`, "giu"), " ");
+  }
+  return text;
+}
+
 export const validNights = (nights: unknown): number | null =>
   typeof nights === "number" && Number.isInteger(nights) && nights >= 1 && nights <= MAX_COMPARED_NIGHTS ? nights : null;
 

@@ -9,7 +9,7 @@ import type { Reading } from "../src/agent/assistant";
 import { DemoAssistant } from "../src/agent/demo-assistant";
 import { shownList, type TripState } from "../src/agent/state";
 import type { TripAgent } from "../src/agent/trip-agent";
-import { bestDates, type DateResearch, lowestOption, namedDates, noTask, planResearch, rangeOf, readNights, readWishes, type ResearchOption, tally } from "../src/domain/date-research";
+import { bestDates, datesToTake, type DateResearch, lowestOption, namedDates, noTask, planResearch, rangeOf, readNights, readWishes, type ResearchOption, tally } from "../src/domain/date-research";
 import { DAILY_LIMITS } from "../src/domain/limits";
 import { emptyDetails } from "../src/domain/trip";
 import { DemoFlights } from "../src/providers/demo-flights";
@@ -224,7 +224,32 @@ describe("a comparison", () => {
     expect((await say("leave on that one for 3 people")).details).toMatchObject({ departOn, returnOn, travellers: 3 });
   });
 
-  it.each([false, true])("looks up new prices for an expired date option (already current: %s)", async (current) => {
+  it.each([false, true])("validates a numeric pick before applying other edits (stale list: %s)", async (stale) => {
+    const { say, inside } = await start();
+    const { research } = await say(QUESTION);
+    const { departOn, returnOn } = datesToTake(research!.options[0]!)!;
+    const reading: Reading = { changes: { travellers: 3 }, pick: 1, watch: null, answer: null };
+    await inside((instance) => void Object.assign(instance, { assistant: { read: async () => reading } }));
+    const after = await say("take the first one for 3 people", stale ? "old-list" : research!.id);
+    expect(after.details).toMatchObject({ departOn: stale ? null : departOn, returnOn: stale ? null : returnOn, travellers: 3 });
+    if (stale) expect(last(after)).toContain("The options have changed");
+  });
+
+  it.each([false, true])("uses only the trip's duration for research (provided: %s)", async (provided) => {
+    const { say } = await start();
+    const extra = provided ? ", and 5 nights total" : "";
+    const after = await say(`May ${year} or June ${year} from Lisbon to Rome for 2 people and 2 nights in Siena${extra}`);
+    expect(after.stops).toMatchObject([{ destination: "Siena", nights: 2 }]);
+    expect(after.research).toMatchObject({ status: provided ? "ready" : "waiting", nights: provided ? 5 : null });
+    if (!provided) {
+      expect(last(after)).toContain("How many nights would you like to stay?");
+      expect((await say("5 nights")).research).toMatchObject({ status: "ready", nights: 5 });
+    }
+  });
+
+  it.each([
+    [false, false], [true, false], [false, true], [true, true],
+  ])("refreshes a saved search (already current: %s, previously failed: %s)", async (current, failed) => {
     const { agent, say, inside } = await start();
     await agent.updateDetails({ origin: "Lisbon", destination: "Rome", departOn: `${year}-03-02`, returnOn: `${year}-03-06`, travellers: 2, budget: 900, needsTransport: false });
     await agent.addDates({ action: "add", departOn: `${year}-05-12`, returnOn: `${year}-05-16` });
@@ -234,7 +259,9 @@ describe("a comparison", () => {
       const state = instance.state;
       const option = current ? state : state.alternatives[0]!;
       const options = option.flights.options.map((flight) => ({ ...flight, expiresAt: "2020-01-01T00:00:00Z" }));
-      const flights = { ...option.flights, options };
+      const flights = failed
+        ? { ...option.flights, status: "failed" as const, searchId: null, selectedId: null, options: [], problem: "Previous search failed." }
+        : { ...option.flights, options };
       instance.setState({ ...state, ...(current ? { flights } : { alternatives: [{ ...state.alternatives[0]!, flights }] }) });
     });
     const after = await say("the first one");
