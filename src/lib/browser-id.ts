@@ -169,7 +169,8 @@ export async function forgetTrip(id: string, tripId: string): Promise<void> {
         const isOther = conversation.tripId !== undefined && conversation.tripId !== tripId;
         return conversation.id !== id || isOther;
       });
-      last = rest.length === 0;
+      // A chat that nobody has used yet is no trip, also when it is already open.
+      last = rest.every(({ usedAt }) => usedAt === null);
       const removedOpen = openId === id && rest.length < list.length;
       return { list: rest, openId: removedOpen ? latestFirst(rest)[0]?.id : undefined };
     });
