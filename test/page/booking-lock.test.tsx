@@ -1,4 +1,5 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import "fake-indexeddb/auto";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { itemsToBook } from "../../src/agent/booking-items";
@@ -9,6 +10,7 @@ import { DetailsForm } from "../../src/components/details-form";
 import { FlightOptions } from "../../src/components/flight-options";
 import { Stops } from "../../src/components/stops";
 import { heldItems, lockedFields } from "../../src/domain/booking";
+import { describeConversation, forgetTrip, keepTrip, openBrowser, startConversation } from "../../src/lib/browser-id";
 import { saveParty } from "../../src/lib/party";
 
 type Items = NonNullable<TripState["booking"]>["items"];
@@ -40,6 +42,36 @@ beforeEach(() =>
     phone: "+351210000000",
   }),
 );
+
+it("clears the traveller details from a replacement chat that connects before deletion finishes", async () => {
+  const { openId } = await openBrowser();
+  await describeConversation(openId, {
+    destination: "Rome", departOn: null, returnOn: null, lastMessageId: "m1",
+  }, true);
+  await keepTrip(openId, "old-trip");
+  const replacement = (await startConversation(openId))!;
+  await keepTrip(replacement, "replacement-trip");
+
+  const onApprove = vi.fn(nothing);
+  const { rerender } = render(<BookingPanel trip={initialTripState} {...panel} onApprove={onApprove} />);
+  // The new chat's panel is mounted while the old trip is still being deleted.
+  await act(() => forgetTrip(openId, "old-trip"));
+
+  const ready: TripState = {
+    ...trip,
+    booking: {
+      id: "b", running: true,
+      items: [{ ...flightItem, kind: "flight", status: "approval", reference: null, previousPrice: null, providerId: null, problem: null }],
+    },
+  };
+  rerender(<BookingPanel trip={ready} {...panel} onApprove={onApprove} />);
+  expect((screen.getByLabelText("First name") as HTMLInputElement).value).toBe("");
+  expect((screen.getByLabelText("Email") as HTMLInputElement).value).toBe("");
+  const approve = screen.getByRole("button", { name: /Approve/ });
+  expect(approve.getAttribute("aria-disabled")).toBe("true");
+  await userEvent.click(approve);
+  expect(onApprove).not.toHaveBeenCalled();
+});
 
 describe("the review before a booking", () => {
   it("shows each item with its dates, terms and price, and never calls it booked", () => {

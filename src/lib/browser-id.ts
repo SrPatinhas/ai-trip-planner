@@ -1,3 +1,5 @@
+import { clearParty } from "./party";
+
 const DATABASE = "trip-planner";
 const STORE = "browser";
 /** The conversation that was opened last. Versions with one trip per browser kept only this one. */
@@ -5,7 +7,6 @@ const OPEN = "id";
 const OWNER = "owner";
 const CONVERSATIONS = "conversations";
 const PUSH_OWNER = "push-owner";
-const PARTY = "trip-planner:party";
 
 /** Each one is an agent that a page can connect to. Deleting them all has to stay quick. */
 export const MAX_CONVERSATIONS = 20;
@@ -176,7 +177,7 @@ export async function forgetTrip(id: string, tripId: string): Promise<void> {
     });
   } finally {
     // Also when the list can't be read, because the details are the most private part.
-    if (last) localStorage.removeItem(PARTY);
+    if (last) clearParty();
   }
 }
 
@@ -208,6 +209,7 @@ export async function forgetEverything(): Promise<boolean> {
 
 /** Deletes the traveller details and settings. It also works in a browser that can't save trips. */
 export function forgetPreferences(): void {
+  clearParty();
   for (const key of Object.keys(localStorage)) {
     if (key.startsWith("trip-planner:")) localStorage.removeItem(key);
   }
