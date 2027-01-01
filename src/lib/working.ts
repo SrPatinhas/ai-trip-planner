@@ -9,6 +9,7 @@ export function workingOn(trip: TripState): string | null {
   const item = trip.booking?.running && trip.booking.items.find(({ status }) => status === "checking" || status === "booking");
   if (item) return item.status === "checking" ? `Checking the price of the ${itemName(item)}…` : `Booking the ${itemName(item)} (test)…`;
   if (!trip.busy) return null;
+  if (trip.research?.status === "searching") return "Comparing dates…";
   if (isSearching(trip.flights)) return "Searching flights…";
   if (searchesStays(trip)) return "Searching places to stay…";
   if (isSearching(trip.transport)) return "Looking up airport transport…";

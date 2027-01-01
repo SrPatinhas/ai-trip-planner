@@ -97,6 +97,9 @@ const TYPE_NAMES: Record<StayType, RegExp> = {
 };
 
 export class LiteApiStays implements StayProvider {
+  /** Answers about places and types, which stay the same while several dates are searched. */
+  private readonly known = new Map<string, Promise<unknown>>();
+
   constructor(private readonly key: string) {
     if (!/^(sand|sandbox)_/.test(key)) {
       throw new ProviderError("Only LiteAPI sandbox keys are allowed, so stay search is off.");
@@ -199,7 +202,7 @@ export class LiteApiStays implements StayProvider {
     const { stayArea, destination, country, near } = query;
     const name = stayArea === ANYWHERE ? destination : `${stayArea}, ${destination}`;
     const ask = async (textQuery: string) =>
-      (await this.request(`/v3.0/data/places?${new URLSearchParams({ textQuery })}`, places, { signal })).data;
+      (await this.once(`/v3.0/data/places?${new URLSearchParams({ textQuery })}`, places, signal)).data;
     let place: FoundPlace | undefined;
     if (choiceAirportCode(destination)) {
       // An airport code identifies a flight endpoint, but doesn't qualify a LiteAPI city search.
@@ -243,10 +246,18 @@ export class LiteApiStays implements StayProvider {
   }
 
   private async findTypeIds(type: StayType, signal?: AbortSignal): Promise<number[]> {
-    const { data } = await this.request("/v3.0/data/hotelTypes", hotelTypes, { signal });
+    const { data } = await this.once("/v3.0/data/hotelTypes", hotelTypes, signal);
     const ids = data.filter(({ name }) => TYPE_NAMES[type].test(name.trim())).map(({ id }) => id);
     if (!ids.length) throw new ProviderError(`The stay search has no "${type}" type right now.`);
     return ids;
+  }
+
+  private once<T>(path: string, schema: z.ZodType<T>, signal?: AbortSignal): Promise<T> {
+    const asked = (this.known.get(path) as Promise<T> | undefined) ?? this.request(path, schema, { signal });
+    this.known.set(path, asked);
+    // A failure is no answer, so the next search asks again.
+    asked.catch(() => this.known.delete(path));
+    return asked;
   }
 
   private async request<T>(

@@ -8,6 +8,7 @@ import type { PlannerTab } from "../../lib/stage";
 import { type Send, useUnsent } from "../../lib/unsent";
 import { workingOn } from "../../lib/working";
 import { NotSent } from "../chat/not-sent";
+import { ResearchTasks } from "../chat/research-tasks";
 import { ShownList } from "../chat/shown-list";
 import { QuickActions } from "../chat/quick-actions";
 import type { DateActions } from "../date-options";
@@ -60,6 +61,7 @@ export function VoiceMode({ conversationId, trip, onSend, onChoose, onSearch, on
           <p role="status" className="text-lg font-semibold">
             {working && !call.inCall ? working : trip.demo ? "Calls are off in demo mode" : describeCall(call, working)}
           </p>
+          {trip.research?.status === "searching" && <ResearchTasks research={trip.research} />}
           <ol className="grid w-full gap-2 text-center" aria-live="polite" aria-label="Last messages">
             {lines.map(({ id, role, text }, index) => (
               <li

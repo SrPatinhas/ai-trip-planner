@@ -1,4 +1,5 @@
 import { type Booking, isHeld } from "../domain/booking";
+import type { DateResearch } from "../domain/date-research";
 import type { AddedExperience, Experience, Visit } from "../domain/experiences";
 import type { FlightOffer } from "../domain/flights";
 import { arrange, defaultView, type ListName, type ListView } from "../domain/list-view";
@@ -34,10 +35,11 @@ export interface Choice<Option> {
   unclear?: { place: string; choices: string[] } | null;
 }
 
-/** The end of the trip that the flight search asks about, or null. */
-export function unclearPlace({ flights, details }: Pick<TripState, "flights" | "details">): { field: "origin" | "destination"; choices: string[] } | null {
-  if (flights.status !== "failed" || !flights.unclear) return null;
-  const { place, choices } = flights.unclear;
+/** The end of the trip that the flight search or a comparison asks about, or null. */
+export function unclearPlace({ flights, details, research }: Pick<TripState, "flights" | "details"> & Partial<Pick<TripState, "research">>): { field: "origin" | "destination"; choices: string[] } | null {
+  const unclear = research?.status === "waiting" ? research.unclear : flights.status === "failed" ? flights.unclear : null;
+  if (!unclear) return null;
+  const { place, choices } = unclear;
   const field = details.destination === place ? "destination" : details.origin === place ? "origin" : null;
   return field && { field, choices };
 }
@@ -78,6 +80,8 @@ export interface TripState {
   alternatives: DateOption[];
   /** True while the chat shows the date options to choose from. */
   comparing: boolean;
+  /** Months or dates that agents compare, before one of them becomes the dates of the trip. */
+  research: DateResearch | null;
   /** How each list is sorted and filtered. It is kept here, so that a number means the same in the chat, in a call and on the page. */
   views: Record<ListName, ListView>;
   details: TripDetails;
@@ -128,6 +132,7 @@ export const initialTripState: TripState = {
   option: { id: "first", letter: "A" },
   alternatives: [],
   comparing: false,
+  research: null,
   views: { flights: defaultView, stays: defaultView },
   details: emptyDetails,
   stops: [],
@@ -193,12 +198,14 @@ export const shownStays = ({ stays, views }: Pick<TripState, "stays" | "views">)
 
 /** The list that the chat shows, which is what "the second one" is about. */
 export const shownList = (
-  trip: WithStays & Pick<TripState, "flights" | "comparing" | "alternatives">,
-): "dates" | "flights" | "stays" | null => (trip.comparing && trip.alternatives.length > 0 ? "dates" : openList(trip));
+  trip: WithStays & Pick<TripState, "flights" | "comparing" | "alternatives"> & Partial<Pick<TripState, "research">>,
+): "research" | "dates" | "flights" | "stays" | null =>
+  trip.research?.status === "ready" ? "research" : (trip.comparing && trip.alternatives.length > 0 ? "dates" : openList(trip));
 
 /** Names what is in that list, so that a choice from an older one is not mixed up. */
 export function shownListId(trip: TripState): string | null {
   const list = shownList(trip);
+  if (list === "research") return trip.research!.id;
   if (list === "dates") return [trip.option, ...trip.alternatives].map(({ id }) => id).toSorted().join();
   // With everything booked, a number can only be about the things to do.
   if (!list) return foundExperiences(trip)?.searchId ?? null;

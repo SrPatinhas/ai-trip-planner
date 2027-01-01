@@ -4,7 +4,7 @@ The evals answer two questions: does the planner break its rules, and does the L
 
 ## Rules, on every pull request
 
-`npm test` plays the sixteen trips in `evals/trips.ts` with an LLM that misbehaves on purpose: it invents prices and claims to have booked. After every message, these checks must hold:
+`npm test` plays the eighteen trips in `evals/trips.ts` with an LLM that misbehaves on purpose: it invents prices and claims to have booked. After every message, these checks must hold:
 
 - Every amount in the planner's replies came from the user or from a search.
 - Nothing was booked, because no conversation can approve a booking.
@@ -21,7 +21,7 @@ npm run eval
 
 This plays the same trips with the real LLM, against invented flights and stays. It checks the same rules, and that each trip's details were read correctly. A failure names the fields that were misread. Before the first trip, it checks that the real LLM is in use and not the demo's pattern matcher. A message that the LLM never answered fails the trip, even if nothing else went wrong. Run it after changing `src/agent/prompts.ts` or the model.
 
-It uses your Workers AI allowance: about 44 short LLM calls.
+It uses your Workers AI allowance: about 48 short LLM calls.
 
 A run takes two to three minutes.
 
@@ -33,7 +33,9 @@ A run takes two to three minutes.
 
 **First run:** for "let's skip Siena", the LLM wrote "I removed Siena from your trip" and did not ask for the removal. Four more tries gave the same. Since then, an answer is only shown when the user asked something and when it claims no change. The prompt has more examples, and code also recognises plain sentences such as "skip Siena".
 
-**Last run:** the LLM wrote "Cais do Sodre" without its accent, which the comparison counts as misread. Six more tries had the accent. The test was not loosened.
+**Last run:** the LLM wrote "Cais do Sodre" without its accent, which the comparison counts as misread. Six more tries had the accent. The test was not loosened at that time. Since then, a missing accent counts as correct, because the place is understood and the search finds it.
+
+**Comparing dates:** two more trips can't decide between two months or two dates. Once, the LLM left the comparison out of its answer. Code now recognises plain sentences such as "May or June?" too, and four more tries were right. All eighteen trips have not run together with the real LLM yet.
 
 ## Limits
 
@@ -46,6 +48,7 @@ Set in `src/domain/limits.ts`. They reset at 00:00 UTC.
 | Stay searches | 20 | 200 |
 | Transport searches | 10 | 100 |
 | Destination lookups, for the flag and photo | 30 | 300 |
+| Comparisons of months or dates, up to 16 searches of each kind | 2 | 10 |
 | Booking runs | 10 | 100 |
 | Price checks | 3 | 8 |
 | Of those, with "Check now" | 2 | 3 |

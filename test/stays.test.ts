@@ -49,6 +49,19 @@ function stubLiteApi(ratesResponse: () => Response) {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("LiteApiStays", () => {
+  it("looks up the place and the types once for several dates, and again after a failure", async () => {
+    const calls = stubLiteApi(() => Response.json({ data: [], hotels: [], sandbox: true }));
+    const stays = new LiteApiStays("sand_x");
+    const query = { destination: "Rome", travellers: 1, stayType: "hotel", stayArea: "anywhere", nightlyBudget: 0, checkIn: "2027-05-04", checkOut: "2027-05-08" } as const;
+    for (const checkIn of ["2027-05-04", "2027-05-05", "2027-05-06"]) await stays.search({ ...query, checkIn });
+    expect(calls.map(({ url }) => url.pathname.split("/").at(-1)).toSorted()).toEqual(["hotelTypes", "places", "rates", "rates", "rates"]);
+    vi.stubGlobal("fetch", async () => new Response(null, { status: 429 }));
+    const other = new LiteApiStays("sand_x");
+    await expect(other.search(query)).rejects.toThrow("429");
+    stubLiteApi(() => Response.json({ data: [], hotels: [], sandbox: true }));
+    expect(await other.search(query)).toEqual([]);
+  });
+
   it("adds up the rooms and keeps fees paid there apart", async () => {
     const calls = stubLiteApi(() =>
       Response.json({

@@ -9,6 +9,7 @@ import { Message } from "./chat/message";
 import { NotSent } from "./chat/not-sent";
 import { ShownList } from "./chat/shown-list";
 import { QuickActions } from "./chat/quick-actions";
+import { ResearchTasks } from "./chat/research-tasks";
 import { Working } from "./chat/working";
 import type { DateActions } from "./date-options";
 import type { OnView } from "./list-controls";
@@ -65,7 +66,7 @@ export function Chat({ conversationId, trip, onSend, onChoose, onSearch, onPlace
             <Message key={id} role={role} text={text} />
           ))}
         </ol>
-        <Working on={working} />
+        <Working on={working}>{trip.research?.status === "searching" && <ResearchTasks research={trip.research} />}</Working>
         <ShownList trip={trip} onChoose={onChoose} onPlanner={onPlanner} onView={onView} dates={dates} next={scroller} />
         {failed.length > 0 && (
           <div className="mx-auto max-w-3xl px-4 pb-5 sm:px-6">

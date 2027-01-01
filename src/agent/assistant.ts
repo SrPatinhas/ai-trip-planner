@@ -7,8 +7,9 @@ import { MAX_STOPS, type StopRequest } from "../domain/stops";
 import type { DetailChanges, DetailField, TripDetails } from "../domain/trip";
 import { questionFor, STAY_TYPES } from "../domain/trip";
 import { type WatchRequest, watchRequestSchema } from "../domain/watch";
+import { type CompareRequest, NIGHTS_QUESTION } from "../domain/date-research";
 import type { DateRequest } from "./date-options";
-import { removedStop } from "./demo-assistant";
+import { readCompare as readPlainCompare, removedStop } from "./demo-assistant";
 import { oneLine, readMessagePrompt } from "./prompts";
 import type { ChatMessage } from "./state";
 
@@ -20,6 +21,8 @@ export interface Reading {
   pickKind?: "flight" | "stay" | null;
   /** A request about other dates for the trip, if the message has one. */
   dates?: DateRequest | null;
+  /** Months or dates to choose the dates of the trip from, if the message has any. */
+  compare?: CompareRequest | null;
   /** Requests about places to stay at after the first destination, in the order of the trip. */
   stops?: StopRequest[] | null;
   /** A request to sort or filter a list, if the message has one. */
@@ -60,6 +63,8 @@ export interface ReadingContext {
   details: TripDetails;
   /** The detail the planner last asked for. */
   asked: DetailField | null;
+  /** True when it asked for the nights of a comparison instead. */
+  asksNights?: boolean;
   /** The options on screen that the user can pick from, one line each. */
   options: string[];
   /** The date options of the trip, one line each. */
@@ -112,6 +117,12 @@ const readingSchema = z.object({
       letter: z.string().nullish(),
     })
     .nullish(),
+  compare: z
+    .object({
+      options: z.array(z.object({ month: z.string().nullish(), departOn: z.string().nullish(), returnOn: z.string().nullish() })),
+      nights: z.number().int().nullish(),
+    })
+    .nullish(),
   stops: z
     .array(
       z.object({
@@ -153,6 +164,12 @@ function readDates(dates: z.infer<typeof readingSchema>["dates"]): DateRequest |
   return known ? { action, letter: known[1]!.toUpperCase() } : null;
 }
 
+/** One date or month alone is no comparison. */
+function readCompare(compare: z.infer<typeof readingSchema>["compare"]): CompareRequest | null {
+  const options = compare?.options.filter(({ month, departOn }) => month || departOn) ?? [];
+  return options.length > 1 ? { options, nights: compare!.nights } : null;
+}
+
 function readView(view: z.infer<typeof readingSchema>["view"]): ViewRequest | null {
   const { list, sort, only, all } = view ?? {};
   if (!sort && !only?.length && !all) return null;
@@ -179,7 +196,7 @@ export class LlmAssistant implements Assistant {
       system: readMessagePrompt(
         context.today,
         context.details,
-        context.asked && questionFor(context.asked),
+        context.asksNights ? NIGHTS_QUESTION : context.asked && questionFor(context.asked),
         context.options,
         context.dateOptions ?? [],
         context.stops ?? [],
@@ -196,8 +213,10 @@ export class LlmAssistant implements Assistant {
     });
     // The LLM sometimes misses a plain "skip Siena".
     const missed = removedStop(message, context.stops);
+    // And sometimes a plain "May or June?", or it takes that for something else.
+    const compare = readCompare(output.compare) ?? readPlainCompare(message, context.today);
     const stops = output.stops?.length ? output.stops.slice(0, MAX_STOPS * 2) : missed ? [missed] : null;
-    return { ...output, dates: readDates(output.dates), view: readView(output.view), request: readRequest(output.request), stops, answer: checkedAnswer(output.answer, message) };
+    return { ...output, dates: readDates(output.dates), compare: compare && { options: compare.options, nights: output.compare?.nights }, view: readView(output.view), request: readRequest(output.request), stops, answer: checkedAnswer(output.answer, message) };
   }
 }
 

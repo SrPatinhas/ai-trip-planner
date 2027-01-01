@@ -24,7 +24,7 @@ const trip = {
   alternatives: [option],
 } as unknown as TripState;
 
-const actions = () => ({ onAdd: vi.fn(async () => null), onChoose: vi.fn(async () => null), onPrice: vi.fn(async () => null), onRemove: vi.fn(async () => null) });
+const actions = () => ({ onAdd: vi.fn(async () => null), onChoose: vi.fn(async () => null), onPrice: vi.fn(async () => null), onRemove: vi.fn(async () => null), onTake: vi.fn(async () => null) });
 const card = (letter: string) => within(screen.getByRole("listitem", { name: `Option ${letter}` }));
 
 describe("the date options", () => {

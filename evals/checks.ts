@@ -4,6 +4,7 @@ import { summaryOf } from "../src/agent/summary";
 import { PRIVATE } from "../src/agent/trip-agent";
 import { stayDates, stayOf } from "../src/agent/state";
 import type { Money } from "../src/domain/money";
+import { bestDates, lowestOf, rangesOf } from "../src/domain/date-research";
 import { priceChange } from "../src/domain/price-history";
 import { fullPrice } from "../src/domain/stays";
 import { stayKeys } from "../src/domain/stops";
@@ -28,6 +29,12 @@ function knownAmounts(trip: TripState, found: Money[]): number[] {
     ...flights.options.flatMap(({ terms }) => [terms?.refund?.fee ?? [], terms?.change?.fee ?? []].flat()),
     ...trip.experiences.options.map(({ price }) => price),
     ...trip.added.map(({ price }) => price),
+    ...(trip.research?.options ?? []).flatMap((option) => {
+      const { flights, stays } = rangesOf(option);
+      const ranges = [flights, stays].flatMap((range) => (range ? [range.lowest, range.average, range.highest] : []));
+      const singles = option.dates.flatMap((one) => Object.values(lowestOf(one)).filter((price) => price !== null));
+      return [...ranges, ...singles, ...(bestDates(option) ? [bestDates(option)!.total] : [])];
+    }),
     ...found,
     ...totals,
   ].map(({ amount }) => amount);

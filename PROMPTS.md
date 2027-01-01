@@ -3002,3 +3002,16 @@ One commit missed the merge of #28 and is in this pull request: the filter for l
 A plan with three pull requests, E1 to E3 in `docs/PLAN.md`. Two questions were asked first: a month is searched with two departure dates a week, and the status is a centred line in the chat.
 
 E1, this pull request: an answer of the LLM is only shown when the user asked something and when it claims no change. The evals check that, and have two more trips.
+
+## 042: Comparing dates with agents
+
+- **Date:** 2027-01-01
+- **Tool:** Claude Code (Claude Opus 5.6)
+
+**Prompt**
+
+> both PRs merged, count missing accents as correct, start PR 3
+
+**Outcome**
+
+E3, this pull request, from the plan of entry 041: one agent for each month or date, the lowest, average and highest prices, a dropdown with the tasks, and cards to choose from. The evals ignore missing accents.

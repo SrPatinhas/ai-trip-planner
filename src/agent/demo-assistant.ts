@@ -1,3 +1,4 @@
+import type { AskedDates } from "../domain/date-research";
 import { namesOtherCurrency } from "../domain/amounts";
 import { ANYWHERE, type DetailChanges, STAY_TYPES } from "../domain/trip";
 import { simple } from "../domain/cities";
@@ -9,7 +10,7 @@ const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "
 const MONTH =
   "(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\b";
 const DATE = new RegExp(
-  `(\\d{4}-\\d{2}-\\d{2})|(\\d{1,2})(?:st|nd|rd|th)?(?: of)? ${MONTH}(?:,? (\\d{4}))?|${MONTH} (\\d{1,2})(?:st|nd|rd|th)?(?:,? (\\d{4}))?`,
+  `(\\d{4}-\\d{2}-\\d{2})|(\\d{1,2})(?:st|nd|rd|th)?(?: of)? ${MONTH}(?:,? (\\d{4}))?|${MONTH} (\\d{1,2})(?!\\d)(?:st|nd|rd|th)?(?:,? (\\d{4}))?`,
   "gi",
 );
 const NUMBER_WORDS = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
@@ -29,16 +30,16 @@ export class DemoAssistant implements Assistant {
     if (watch) return { changes: {}, pick: null, ...watch };
 
     const changes: DetailChanges = {};
-    // "12 to 16 May" becomes "12 May to 16 May".
-    let text = message
-      .trim()
-      .replace(
-        new RegExp(`\\b(\\d{1,2})(?= ?(?:to|-|–) ?\\d{1,2} ${MONTH})`, "gi"),
-        (_match, day, month) => `${day} ${month}`,
-      );
+    let text = withFullRanges(message.trim());
 
     const request = readRequest(text, context);
     if (request) return { ...onlyChanges({}), request };
+
+    const comparison = readCompare(text, context.today);
+    if (comparison) {
+      const { changes: others, stops } = await this.read(comparison.rest, { ...context, asked: null });
+      return { ...onlyChanges({ ...comparison.route, ...others }), ...(stops && { stops }), compare: { options: comparison.options } };
+    }
 
     // A leading filter command isn't a stop name, but can include other details.
     if (CLEAR_FILTERS.exec(text)?.index !== 0) {
@@ -131,6 +132,46 @@ export class DemoAssistant implements Assistant {
     const pick = choice?.isCheapest ? cheapestOf(list) : (choice?.pick ?? null);
     return { changes, pick, pickKind: choice?.pickKind, watch: null, answer: null };
   }
+}
+
+/** "12 to 16 May" becomes "12 May to 16 May". */
+const withFullRanges = (text: string): string =>
+  text.replace(new RegExp(`\\b(\\d{1,2})(?= ?(?:to|-|–) ?\\d{1,2} ${MONTH})`, "gi"), (_match, day, month) => `${day} ${month}`);
+
+/** What links two options. "12 May, returning 16 May" has two dates and no choice. */
+const JOIN = /^(?:\s|,|;|\b(?:or|vs|versus|and|maybe|rather|in|on|the)\b\.?)+$/i;
+const CHOICE = /\b(?:or|vs|versus)\b/i;
+const COMPARES = /\b(?:better|compare)\b/i;
+/** A month without a day. "May" is only one with its capital, because "we may go" is none. */
+const WHOLE_MONTH = new RegExp(`(?<!\\d(?:st|nd|rd|th)?(?: of)? )\\b${MONTH}(?:,? (20\\d{2}))?(?! \\d)`, "gi");
+
+/** Understands "is May or June better for Rome?" and "12 May or 9 June?". `rest` is the message without the dates. */
+export function readCompare(message: string, today: string): { options: AskedDates[]; rest: string; route: DetailChanges } | null {
+  const text = withFullRanges(message);
+  const found: { at: number; end: number; option: AskedDates }[] = [];
+  const days = [...text.matchAll(DATE)];
+  const dates = readAllDates(text, today);
+  for (let index = 0; index < days.length; index++) {
+    const [day, next] = [days[index]!, days[index + 1]];
+    const isRange = next && /^ ?(?:to|until|till|-|–) ?$/i.test(text.slice(day.index + day[0].length, next.index));
+    const last = isRange ? next : day;
+    found.push({ at: day.index, end: last.index + last[0].length, option: { departOn: dates[index]!, returnOn: isRange ? dates[index + 1]! : null } });
+    if (isRange) index++;
+  }
+  for (const month of text.matchAll(WHOLE_MONTH)) {
+    if (month[1] === "may" || found.some(({ at, end }) => month.index >= at && month.index < end)) continue;
+    const number = String(MONTHS.indexOf(month[1]!.slice(0, 3).toLowerCase()) + 1).padStart(2, "0");
+    const thisYear = Number(today.slice(0, 4));
+    const year = month[2] ?? (`${thisYear}-${number}` >= today.slice(0, 7) ? thisYear : thisYear + 1);
+    found.push({ at: month.index, end: month.index + month[0].length, option: { month: `${year}-${number}` } });
+  }
+  if (found.length < 2) return null;
+  found.sort((a, b) => a.at - b.at);
+  const links = found.slice(1).map(({ at }, index) => text.slice(found[index]!.end, at));
+  if (!links.every((link) => JOIN.test(link)) || !(links.some((link) => CHOICE.test(link)) || COMPARES.test(text))) return null;
+  const rest = found.toReversed().reduce((left, { at, end }) => `${left.slice(0, at)};${left.slice(end)}`, text);
+  const to = new RegExp(`\\b(?:for|in) (?=\\p{Lu})${PLACE}`, "u").exec(rest);
+  return { options: found.map(({ option }) => option), rest, route: to ? { destination: to[1] } : {} };
 }
 
 const onlyChanges = (changes: DetailChanges): Reading => ({

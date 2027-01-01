@@ -271,6 +271,7 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
     onChoose: (option) => attempt(() => agent.stub.chooseDates(option)),
     onPrice: (option) => attempt(() => agent.stub.priceDates(option)),
     onRemove: (option) => attempt(() => agent.stub.removeDates(option)),
+    onTake: (...taken) => attempt(() => agent.stub.takeResearched(...taken)),
   };
   return (
     <CallProvider conversationId={id}>
