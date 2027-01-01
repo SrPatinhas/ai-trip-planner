@@ -11,6 +11,7 @@ import { type DetailChanges, emptyDetails, hasStayWishes, missingForFlights } fr
 import { type Conversation, type ConversationSummary, forgetTrip, keepTrip } from "../lib/browser-id";
 import { subscribeToPush, unsubscribeFromPush } from "../lib/notifications";
 import { type PlannerTab, stageOf } from "../lib/stage";
+import { workingOn } from "../lib/working";
 import { lockOn } from "./booking-lock";
 import { ActivityLog } from "./activity-log";
 import { BookedTrip } from "./booked-trip";
@@ -318,7 +319,7 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
             <VoiceMode {...talk} />
           ) : (
             <Chat {...talk}>
-              <CallBar />
+              <CallBar working={workingOn(trip)} />
             </Chat>
           );
         }}

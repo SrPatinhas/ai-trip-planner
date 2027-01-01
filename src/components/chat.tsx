@@ -3,11 +3,13 @@ import { type Searches, shownListId, type TripState } from "../agent/state";
 import { quickActions } from "../lib/quick-actions";
 import type { PlannerTab } from "../lib/stage";
 import { type Send, useUnsent } from "../lib/unsent";
+import { workingOn } from "../lib/working";
 import { Composer } from "./chat/composer";
-import { Message, Working } from "./chat/message";
+import { Message } from "./chat/message";
 import { NotSent } from "./chat/not-sent";
 import { ShownList } from "./chat/shown-list";
 import { QuickActions } from "./chat/quick-actions";
+import { Working } from "./chat/working";
 import type { DateActions } from "./date-options";
 import type { OnView } from "./list-controls";
 
@@ -33,10 +35,12 @@ export function Chat({ conversationId, trip, onSend, onChoose, onSearch, onPlace
   const scroller = useRef<HTMLDivElement>(null);
   const lastId = messages.at(-1)?.id;
   const listId = shownListId(trip);
+  const working = workingOn(trip);
+  const isWorking = working !== null;
 
   useEffect(() => {
-    if (lastId || failed.length) scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
-  }, [lastId, failed.length, listId]);
+    if (lastId || failed.length || isWorking) scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
+  }, [lastId, failed.length, listId, isWorking]);
 
   async function submit() {
     const text = draft.trim();
@@ -60,8 +64,8 @@ export function Chat({ conversationId, trip, onSend, onChoose, onSearch, onPlace
           {messages.map(({ id, role, text }) => (
             <Message key={id} role={role} text={text} />
           ))}
-          {busy && <Working />}
         </ol>
+        <Working on={working} />
         <ShownList trip={trip} onChoose={onChoose} onPlanner={onPlanner} onView={onView} dates={dates} next={scroller} />
         {failed.length > 0 && (
           <div className="mx-auto max-w-3xl px-4 pb-5 sm:px-6">

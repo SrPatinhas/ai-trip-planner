@@ -27,17 +27,3 @@ export const Message = ({ role, text }: Pick<ChatMessage, "role" | "text">) =>
       {text}
     </FromAgent>
   );
-
-/** Shown while the agent works. The dots stand still for people who asked for less motion. */
-export const Working = () => (
-  <FromAgent>
-    <span className="flex items-center gap-2.5 text-muted-foreground">
-      Working on it…
-      <span aria-hidden className="flex gap-1">
-        {["0ms", "150ms", "300ms"].map((animationDelay) => (
-          <span key={animationDelay} className="size-1.5 animate-bounce rounded-full bg-primary" style={{ animationDelay }} />
-        ))}
-      </span>
-    </span>
-  </FromAgent>
-);
