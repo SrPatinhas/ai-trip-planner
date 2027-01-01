@@ -24,14 +24,25 @@ export interface Conversation {
   lastMessageId: string | null;
   /** When something last happened, or null for a conversation that nobody has used. */
   usedAt: number | null;
+  /** Kept above the others. */
+  pinned?: boolean;
+  /** How far the trip is. Lists from before these were shown don't have them. */
+  hasFlight?: boolean;
+  hasStay?: boolean;
+  hasExperiences?: boolean;
+  isBooked?: boolean;
 }
 
-export type ConversationSummary = Pick<Conversation, "destination" | "country" | "departOn" | "returnOn" | "lastMessageId">;
+export type TripMarks = Pick<Conversation, "hasFlight" | "hasStay" | "hasExperiences" | "isBooked">;
+export type ConversationSummary = Pick<Conversation, "destination" | "country" | "departOn" | "returnOn" | "lastMessageId"> & TripMarks;
+
+/** A change of these counts as use. The others can be looked up, or filled in, long after something happened. */
+const USE: readonly (keyof ConversationSummary)[] = ["destination", "departOn", "returnOn", "lastMessageId"];
 
 export interface Browser {
   /** Shared by all conversations, for the daily limits. */
   owner: string;
-  /** The latest first. */
+  /** The pinned ones, then the others, each with the latest first. */
   conversations: Conversation[];
   openId: string;
   /** False when the browser refused to save anything, so that a refresh loses the trip. */
@@ -50,6 +61,9 @@ const newConversation = (id: string = crypto.randomUUID()): Conversation => ({
 
 const latestFirst = (list: Conversation[]) =>
   list.toSorted((a, b) => (b.usedAt ?? Number.MAX_VALUE) - (a.usedAt ?? Number.MAX_VALUE));
+
+const pinnedFirst = (list: Conversation[]) =>
+  latestFirst(list).sort((a, b) => Number(b.pinned ?? false) - Number(a.pinned ?? false));
 
 /**
  * The conversations of this browser, with at least one in them.
@@ -70,7 +84,7 @@ export async function openBrowser(): Promise<Browser> {
       store.put(owner, OWNER);
       store.put(list, CONVERSATIONS);
       store.put(open.id, OPEN);
-      return { owner, conversations: latestFirst(list), openId: open.id };
+      return { owner, conversations: pinnedFirst(list), openId: open.id };
     });
     return { ...browser, saved: true };
   } catch (error) {
@@ -95,6 +109,11 @@ export async function rememberOpen(id: string): Promise<void> {
   await change((list) => ({ list, openId: list.find((conversation) => conversation.id === id)?.id }));
 }
 
+/** Keeps a conversation above the others, or no longer. */
+export async function pinConversation(id: string, pinned: boolean): Promise<void> {
+  await change((list) => ({ list: list.map((conversation) => (conversation.id === id ? { ...conversation, pinned } : conversation)) }));
+}
+
 /** Updates what the list shows. A new message or another trip counts as use, but not a flag that was looked up. */
 export async function describeConversation(id: string, summary: ConversationSummary, used: boolean): Promise<void> {
   await change((list) => ({
@@ -102,7 +121,7 @@ export async function describeConversation(id: string, summary: ConversationSumm
       if (conversation.id !== id) return conversation;
       const keys = Object.keys(summary) as (keyof ConversationSummary)[];
       const same = keys.every((key) => conversation[key] === summary[key]);
-      const isUse = used && keys.some((key) => key !== "country" && conversation[key] !== summary[key]);
+      const isUse = used && USE.some((key) => conversation[key] !== summary[key]);
       return same ? conversation : { ...conversation, ...summary, usedAt: isUse ? Date.now() : conversation.usedAt };
     }),
   }));

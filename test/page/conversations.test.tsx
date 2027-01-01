@@ -1,6 +1,6 @@
 import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   claimPush,
   describeConversation,
@@ -9,6 +9,7 @@ import {
   keepTrip,
   MAX_CONVERSATIONS,
   openBrowser,
+  pinConversation,
   rememberOpen,
   startConversation,
 } from "../../src/lib/browser-id";
@@ -106,6 +107,33 @@ describe("the conversations of a browser", () => {
     await new Promise((resolve) => setTimeout(resolve, 2));
     await describeConversation(rome, summary("Rome", "m2"), true);
     expect((await openBrowser()).conversations.map(({ id }) => id)).toEqual([rome, paris]);
+  });
+
+  it("keeps pinned ones on top, also after the others are used", async () => {
+    let now = 1;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now++);
+    const rome = await use("Rome");
+    await use("Paris");
+    await pinConversation(rome, true);
+    const oslo = await use("Oslo");
+    const list = async () => (await openBrowser()).conversations.map(({ destination }) => destination);
+    expect(await list()).toEqual(["Rome", "Oslo", "Paris"]);
+    await pinConversation(rome, false);
+    expect((await list())[2]).toBe("Rome");
+    expect((await openBrowser()).openId).toBe(oslo);
+    clock.mockRestore();
+  });
+
+  it("does not count as use what an older list did not have", async () => {
+    let now = 1;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now++);
+    const rome = await use("Rome");
+    await use("Paris");
+    await describeConversation(rome, { ...summary("Rome"), hasFlight: true, isBooked: false }, true);
+    const { conversations } = await openBrowser();
+    expect(conversations.map(({ destination }) => destination)).toEqual(["Paris", "Rome"]);
+    expect(conversations[1]!.hasFlight).toBe(true);
+    clock.mockRestore();
   });
 
   it("does not bring a deleted conversation back when it is opened or described late", async () => {

@@ -103,10 +103,18 @@ export function AppShell({ trip, sidebar, moved, notices, modes, chat, planner, 
             <Sidebar
               expanded
               {...sidebar}
+              // Each of these opens a dialog, which takes the place of the drawer.
               onSettings={() => {
                 setDrawer(false);
                 sidebar.onSettings();
               }}
+              onDelete={
+                sidebar.onDelete &&
+                ((id) => {
+                  setDrawer(false);
+                  sidebar.onDelete?.(id);
+                })
+              }
             />
           </SheetContent>
         </Sheet>

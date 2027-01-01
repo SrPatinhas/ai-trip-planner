@@ -3072,3 +3072,23 @@ E6, this pull request: a line below the message box with the free Neurons used t
 **Outcome**
 
 E7, this pull request: a "Map" tab in the trip planner with the flight as a line, its stops once a flight is chosen, and a map of the places to stay.
+
+## 047: Sidebar, preferences, calmer start, language and currency
+
+- **Date:** 2027-01-01
+- **Tool:** Claude Code (Claude Opus 5.6)
+
+**Prompt**
+
+> #36 is merged, fix the two map points. 
+> Also, allow the user to select the language he wants to speak and write, and also the currency to display. These can be options in the preferences. 
+> Update the preferences to be a popup instead of a sidebar. 
+> When the sidebar is clopased, the existing chats are not showing correctly. When hovering a chat in a colapsed sidebar, the name and dates of the chat should show in a tooltip
+> The first message, when creating a new chat, it could be like a placeholder in the middle of the chat instead of a chat message, showing an icon and then the message below.
+> If there is no information in the chat, the "trip overview" should be closed. The "experiences" should only show after a destination is selected, having the tab disabled. Add an icon for each of the other tabs so the placeholder is not so empty. The overview fields should be read-only, and if the user asks to fulfill the fields manually, then it will show the form in the chat as a AI dynamic component to then send the information.
+> move the ai usage to the top right of the chat, below the buttons of the chat and voice, and in the same line as the dates and "test bookings only"
+> in the sidebar, add a right click menu, to pin or delete a chat, and also add visual items to show if the trip has flights or hotels or experiences selected and if the trip is booked.
+
+**Outcome**
+
+Three steps. E8, this pull request: the sidebar and the settings popup. The two map points were already fixed by the last commit of #36. E9 is the start of a chat and the planner, and E10 the language and the currency.

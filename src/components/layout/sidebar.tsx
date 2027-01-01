@@ -1,10 +1,13 @@
-import { MessageSquareText, PanelLeftClose, PanelLeftOpen, Plane, Plus, Settings } from "lucide-react";
+import { BedDouble, Check, Ellipsis, MessageSquareText, PanelLeftClose, PanelLeftOpen, Pin, PinOff, Plane, Plus, Settings, Ticket, Trash2 } from "lucide-react";
+import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { formatDateRange } from "../../domain/format";
-import { type Conversation, MAX_CONVERSATIONS } from "../../lib/browser-id";
+import { type Conversation, MAX_CONVERSATIONS, type TripMarks } from "../../lib/browser-id";
 import { Flag } from "../flag";
 import { Hint } from "../section";
 import { Button } from "../ui/button";
+import { ContextMenu, ContextMenuTrigger, Menu, MenuContent, MenuGroup, MenuItem, MenuLabel, MenuTrigger } from "../ui/menu";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../ui/tooltip";
 
 export interface SidebarContent {
   conversations: Conversation[];
@@ -14,6 +17,8 @@ export interface SidebarContent {
   /** Both are left out when the open conversation isn't saved, because leaving would lose it. */
   onOpen?: (id: string) => void;
   onStart?: () => void;
+  onPin?: (id: string, pinned: boolean) => void;
+  onDelete?: (id: string) => void;
   onSettings: () => void;
 }
 
@@ -37,10 +42,8 @@ export const Logo = () => (
 );
 
 /** The app's name and the conversations. Collapsed, it is a narrow bar of icons. */
-export function Sidebar({ expanded, onToggle, conversations, openId, name, onOpen, onStart, onSettings }: SidebarProps) {
+export function Sidebar({ expanded, onToggle, conversations, openId, name, onOpen, onStart, onPin, onDelete, onSettings }: SidebarProps) {
   const isFull = conversations.length >= MAX_CONVERSATIONS && !conversations.some(({ usedAt }) => usedAt === null);
-  // Collapsed, the icons would all look the same, so only the open one is shown.
-  const listed = expanded ? conversations : conversations.filter(({ id }) => id === openId);
   return (
     <div className={cn("flex h-full flex-col gap-5 py-4", expanded ? "px-4" : "items-center px-2")}>
       <div className={cn("flex items-center gap-3", !expanded && "flex-col")}>
@@ -73,39 +76,21 @@ export function Sidebar({ expanded, onToggle, conversations, openId, name, onOpe
         {expanded && !onOpen && conversations.some(({ id }) => id !== openId) && (
           <Hint className="block pb-2">The open trip isn't saved. Delete it before you open another one.</Hint>
         )}
-        <ul className="grid gap-1">
-          {listed.map((conversation) => {
-            const isOpen = conversation.id === openId;
-            const title = tripTitle(conversation);
-            return (
-              <li key={conversation.id}>
-                <button
-                  type="button"
-                  aria-current={isOpen ? "page" : undefined}
-                  title={expanded ? undefined : title}
-                  aria-disabled={!isOpen && !onOpen}
-                  onClick={() => !isOpen && onOpen?.(conversation.id)}
-                  className={cn(
-                    "flex items-center gap-3 rounded-lg text-left",
-                    isOpen ? "bg-accent" : onOpen ? "hover:bg-muted" : "cursor-not-allowed",
-                    expanded ? "w-full p-3" : "size-11 justify-center",
-                  )}
-                >
-                  <Flag
-                    country={conversation.country}
-                    fallback={<MessageSquareText aria-hidden className="size-5 shrink-0" />}
-                  />
-                  <span className={cn(expanded ? "grid min-w-0" : "sr-only")}>
-                    <span className="truncate font-medium">{title}</span>
-                    <span className="truncate text-[0.8125rem] text-muted-foreground">
-                      {tripDates(conversation) ?? "No dates yet"}
-                    </span>
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
+        <TooltipProvider>
+          <ul className={cn("grid gap-1", !expanded && "justify-items-center")}>
+            {conversations.map((conversation) => (
+              <Trip
+                key={conversation.id}
+                conversation={conversation}
+                expanded={expanded}
+                isOpen={conversation.id === openId}
+                onOpen={onOpen}
+                onPin={onPin}
+                onDelete={onDelete}
+              />
+            ))}
+          </ul>
+        </TooltipProvider>
       </nav>
       <div className={cn("flex items-center gap-2 border-t pt-3", expanded ? "justify-between" : "flex-col")}>
         {expanded && name.trim() && <span className="min-w-0 truncate font-medium">{name.trim()}</span>}
@@ -117,3 +102,136 @@ export function Sidebar({ expanded, onToggle, conversations, openId, name, onOpe
     </div>
   );
 }
+
+interface TripProps extends Pick<SidebarContent, "onOpen" | "onPin" | "onDelete"> {
+  conversation: Conversation;
+  expanded: boolean;
+  isOpen: boolean;
+}
+
+/** One conversation. Its menu opens with a right click, a long press, the menu key or the button with the dots. */
+function Trip({ conversation, expanded, isOpen, onOpen, onPin, onDelete }: TripProps) {
+  const { id, country, pinned = false } = conversation;
+  const title = tripTitle(conversation);
+  const dates = tripDates(conversation) ?? "No dates yet";
+  const row = {
+    "aria-current": isOpen ? ("page" as const) : undefined,
+    "aria-disabled": !isOpen && !onOpen,
+    onClick: () => !isOpen && onOpen?.(id),
+    className: cn(
+      "flex items-center gap-3 rounded-lg text-left",
+      isOpen ? "bg-accent" : onOpen ? "hover:bg-muted" : "cursor-not-allowed",
+      expanded ? cn("w-full p-3", onPin && "pr-11") : "relative size-11 justify-center",
+    ),
+  };
+  const icon = <Flag country={country} fallback={<MessageSquareText aria-hidden className="size-5 shrink-0" />} />;
+  const menu = onPin && onDelete && (
+    <MenuContent>
+      <MenuGroup>
+        <MenuLabel>{title}</MenuLabel>
+        <MenuItem onClick={() => onPin(id, !pinned)}>
+          {pinned ? <PinOff aria-hidden /> : <Pin aria-hidden />}
+          {pinned ? "Unpin" : "Pin to the top"}
+        </MenuItem>
+        <MenuItem className="text-destructive" onClick={() => onDelete(id)}>
+          <Trash2 aria-hidden />
+          Delete
+        </MenuItem>
+      </MenuGroup>
+    </MenuContent>
+  );
+
+  const item = expanded ? (
+    <>
+      <button type="button" {...row}>
+        {icon}
+        <span className="grid min-w-0 flex-1 gap-0.5">
+          <span className="flex min-w-0 items-center gap-1.5 font-medium">
+            <span className="truncate">{title}</span>
+            {pinned && <Mark icon={<Pin />}>Pinned</Mark>}
+          </span>
+          <span className="text-[0.8125rem] text-muted-foreground">{dates}</span>
+          <Marks trip={conversation} />
+        </span>
+      </button>
+      {menu && (
+        <Menu>
+          <MenuTrigger
+            render={
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={`Options for ${title}`}
+                className="absolute top-2 right-1.5 opacity-0 group-focus-within/trip:opacity-100 group-hover/trip:opacity-100 aria-expanded:opacity-100 pointer-coarse:opacity-100"
+              />
+            }
+          >
+            <Ellipsis />
+          </MenuTrigger>
+          {menu}
+        </Menu>
+      )}
+    </>
+  ) : (
+    <Tooltip>
+      <TooltipTrigger render={<button type="button" {...row} />} delay={200} closeOnClick={false}>
+        {icon}
+        {conversation.isBooked && (
+          <span aria-hidden className="absolute right-0.5 bottom-0.5 grid size-4 place-items-center rounded-full bg-success text-card">
+            <Check className="size-3" />
+          </span>
+        )}
+        {pinned && <Pin aria-hidden className="absolute top-0.5 right-0.5 size-3 fill-current text-primary-strong" />}
+        <span className="sr-only">
+          {title}, {[dates, ...(pinned ? ["pinned"] : []), ...marksOf(conversation).map(({ text }) => text.toLowerCase())].join(", ")}
+        </span>
+      </TooltipTrigger>
+      <TooltipContent side="right" className="grid gap-0.5">
+        <strong className="font-medium">{title}</strong>
+        <span className="text-muted-foreground">{dates}</span>
+        <Marks trip={conversation} />
+      </TooltipContent>
+    </Tooltip>
+  );
+
+  if (!menu) return <li>{item}</li>;
+  return (
+    <ContextMenu>
+      <ContextMenuTrigger render={<li className="group/trip relative" />}>{item}</ContextMenuTrigger>
+      {menu}
+    </ContextMenu>
+  );
+}
+
+/** What is chosen or booked. */
+const marksOf = ({ hasFlight, hasStay, hasExperiences, isBooked }: TripMarks) => [
+  ...(hasFlight ? [{ text: "Flight chosen", icon: <Plane /> }] : []),
+  ...(hasStay ? [{ text: "Stay chosen", icon: <BedDouble /> }] : []),
+  ...(hasExperiences ? [{ text: "Experiences added", icon: <Ticket /> }] : []),
+  ...(isBooked ? [{ text: "Booked", icon: <Check /> }] : []),
+];
+
+const Marks = ({ trip }: { trip: TripMarks }) => {
+  const marks = marksOf(trip).filter(({ text }) => text !== "Booked");
+  if (marks.length === 0 && !trip.isBooked) return null;
+  return (
+    <span className="mt-0.5 flex items-center gap-2 text-primary-strong">
+      {marks.map(({ text, icon }) => (
+        <Mark key={text} icon={icon}>{text}</Mark>
+      ))}
+      {trip.isBooked && (
+        <span className="flex items-center gap-1 rounded-md bg-success-soft px-1.5 text-xs font-medium text-success">
+          <Check aria-hidden className="size-3" />
+          Booked
+        </span>
+      )}
+    </span>
+  );
+};
+
+const Mark = ({ icon, children }: { icon: ReactNode; children: string }) => (
+  <span title={children} className="shrink-0 [&_svg]:size-3.5">
+    <span aria-hidden>{icon}</span>
+    <span className="sr-only">{children}</span>
+  </span>
+);

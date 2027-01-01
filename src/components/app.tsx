@@ -1,14 +1,17 @@
 import { useEffect, useState } from "react";
+import { flushSync } from "react-dom";
 import {
   type Browser,
   describeConversation,
   onConversationsChange,
   openBrowser,
+  pinConversation,
   rememberOpen,
   startConversation,
 } from "../lib/browser-id";
 import { useSavedText } from "../lib/preferences";
 import { DeleteAll } from "./delete-all";
+import { DeleteConversation } from "./delete-conversation";
 import { FullPage } from "./full-page";
 import { Settings } from "./settings";
 import { TripApp } from "./trip-app";
@@ -20,6 +23,7 @@ export function App() {
   const [moved, setMoved] = useState(false);
   const [settings, setSettings] = useState(false);
   const [deletingAll, setDeletingAll] = useState(false);
+  const [deletingId, setDeletingId] = useState<string>();
   const [name, setName] = useSavedText("name", "");
 
   useEffect(() => {
@@ -38,6 +42,8 @@ export function App() {
   const summary = conversations.find(({ id }) => id === openId);
   /** False also when another tab removed the open conversation. A new trip can start in it, and only this tab knows it. */
   const saved = browser.saved && summary !== undefined;
+
+  const deleting = conversations.find(({ id }) => id === deletingId);
 
   function open(id: string) {
     setMoved(true);
@@ -76,9 +82,24 @@ export function App() {
           // Leaving a conversation that isn't saved would lose it.
           onOpen: saved ? open : undefined,
           onStart: saved ? start : undefined,
+          onPin: saved ? (id, pinned) => void pinConversation(id, pinned).catch(console.error) : undefined,
+          onDelete: saved ? setDeletingId : undefined,
           onSettings: () => setSettings(true),
         }}
       />
+      {deleting && (
+        <DeleteConversation
+          conversation={deleting}
+          onClose={() => setDeletingId(undefined)}
+          // The open trip is gone, so the page starts again with the latest of the others.
+          onDeleted={() => {
+            if (deleting.id === openId) return location.reload();
+            flushSync(() => setDeletingId(undefined));
+            // The row with the menu is gone, so the focus goes to the open trip.
+            document.querySelector<HTMLElement>("h1")?.focus();
+          }}
+        />
+      )}
       <Settings
         open={settings}
         onOpenChange={setSettings}

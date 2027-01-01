@@ -55,11 +55,44 @@ describe("the sidebar", () => {
   it("collapses, keeps the conversation reachable by name and remembers the choice", async () => {
     const { unmount } = render(shell());
     await userEvent.click(screen.getByRole("button", { name: "Collapse the sidebar" }));
-    expect(within(screen.getByRole("navigation", { name: "Conversations" })).getByText("Rome")).toBeTruthy();
+    expect(within(screen.getByRole("navigation", { name: "Conversations" })).getByRole("button", { name: /^Rome/ })).toBeTruthy();
     expect(screen.queryByText("TravelAgent AI")).toBeNull();
     unmount();
     render(shell());
     expect(screen.getByRole("button", { name: "Expand the sidebar" })).toBeTruthy();
+  });
+
+  it("keeps every conversation when it is collapsed, with its name and dates in a tooltip", async () => {
+    const conversations = [conversation("a", "Rome"), { ...conversation("b", "Paris"), departOn: "2027-05-12", returnOn: "2027-05-16", hasFlight: true, isBooked: true }];
+    const onOpen = vi.fn();
+    render(shell(idle, { conversations, onOpen }));
+    await userEvent.click(screen.getByRole("button", { name: "Collapse the sidebar" }));
+    const paris = screen.getByRole("button", { name: "Paris, 12 – 16 May 2027, flight chosen, booked" });
+    expect(screen.getByRole("button", { name: /Rome/ }).getAttribute("aria-current")).toBe("page");
+    await userEvent.hover(paris);
+    await waitFor(() => expect(document.querySelector("[data-slot=tooltip-content]")?.textContent).toMatch(/^Paris12 – 16 May 2027.*Booked$/));
+    await userEvent.click(paris);
+    expect(onOpen).toHaveBeenCalledWith("b");
+  });
+
+  it("pins and deletes a chat from the menu of the right button, or of the dots", async () => {
+    const [onPin, onDelete] = [vi.fn(), vi.fn()];
+    render(shell(idle, { conversations: [{ ...conversation("a", "Rome"), pinned: true }, conversation("b", "Paris")], onPin, onDelete }));
+    await userEvent.pointer({ keys: "[MouseRight]", target: screen.getByRole("button", { name: /^Paris/ }) });
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Pin to the top" }));
+    expect(onPin).toHaveBeenLastCalledWith("b", true);
+    await userEvent.click(screen.getByRole("button", { name: "Options for Rome" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Unpin" }));
+    expect(onPin).toHaveBeenLastCalledWith("a", false);
+    await userEvent.click(screen.getByRole("button", { name: "Options for Rome" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+    expect(onDelete).toHaveBeenCalledExactlyOnceWith("a");
+  });
+
+  it("shows what a trip already has", () => {
+    render(shell(idle, { conversations: [{ ...conversation("a", "Rome"), hasFlight: true, hasStay: true, hasExperiences: true, isBooked: true }, conversation("b", "Paris")] }));
+    expect(screen.getByRole("button", { name: /Rome.*Flight chosen.*Stay chosen.*Experiences added.*Booked/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Paris/ }).textContent).not.toMatch(/chosen|Booked/);
   });
 
   it("opens another conversation, and marks the open one", async () => {

@@ -2,6 +2,7 @@ import { useAgent } from "agents/react";
 import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { initialTripState, placeOf, selected, stayOf, TRIP_DELETED, type TripState } from "../agent/state";
+import { isTripBooked, plannedExperiences } from "../agent/experiences";
 import { itineraryOf } from "../agent/itinerary";
 import { stayKeys } from "../domain/stops";
 import type { SavedDetails, TripAgent } from "../agent/trip-agent";
@@ -129,11 +130,17 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
   const departOn = trip?.details.departOn ?? null;
   const returnOn = trip?.details.returnOn ?? null;
   const lastMessageId = trip?.messages.at(-1)?.id ?? null;
+  const hasFlight = trip !== undefined && selected(trip.flights) !== null;
+  const hasStay = trip !== undefined && stayKeys(trip).some((key) => selected(stayOf(trip, key)) !== null);
+  const hasExperiences = trip !== undefined && plannedExperiences(trip).length > 0;
+  const isBooked = trip !== undefined && isTripBooked(trip);
   const used = destination !== null || (trip?.messages.length ?? 0) > 1;
   useEffect(() => {
-    if (openTrip && saved) onDescribe({ destination, country, departOn, returnOn, lastMessageId }, used);
+    if (openTrip && saved) {
+      onDescribe({ destination, country, departOn, returnOn, lastMessageId, hasFlight, hasStay, hasExperiences, isBooked }, used);
+    }
     // Only what the list shows counts, not a new function from the parent.
-  }, [openTrip, saved, destination, country, departOn, returnOn, lastMessageId, used]);
+  }, [openTrip, saved, destination, country, departOn, returnOn, lastMessageId, hasFlight, hasStay, hasExperiences, isBooked, used]);
 
   /** Tells the agent the time zone, and whether this browser can open this trip again. */
   async function reportBrowser(tripId: string) {

@@ -21,6 +21,7 @@ vi.mock("../../src/components/trip-app", () => ({
   ),
 }));
 vi.mock("../../src/lib/all-trips", () => ({ connectTrip: vi.fn() }));
+vi.mock("../../src/lib/notifications", () => ({ unsubscribeFromPush: vi.fn(async () => {}) }));
 vi.mock("../../src/lib/browser-id", async (original) => ({ ...(await original<typeof browser>()) }));
 
 const removed: string[] = [];
@@ -104,6 +105,53 @@ describe("with another tab", () => {
     await userEvent.click(screen.getByRole("button", { name: "Delete everything" }));
     await allForgotten();
     expect(removed).toEqual([first, second]);
+  });
+});
+
+describe("deleting one chat of the list", () => {
+  const open = async () => {
+    render(<App />);
+    const first = await openId();
+    await act(() => use(first, `trip-${first}`));
+    const second = (await browser.startConversation())!;
+    await act(async () => {
+      await browser.describeConversation(second, { ...summary, destination: "Paris" }, true);
+      await browser.keepTrip(second, `trip-${second}`);
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Options for Paris" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+    return { first, second };
+  };
+
+  it("asks first, and leaves the open one alone", async () => {
+    const { first, second } = await open();
+    expect(await screen.findByRole("alertdialog", { name: 'Delete "Paris"?' })).toBeTruthy();
+    expect(removed).toEqual([]);
+    await userEvent.click(await screen.findByRole("button", { name: "Delete it" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(removed).toEqual([second]);
+    expect(await openId()).toBe(first);
+    await waitFor(() => expect(screen.queryByText("Paris")).toBeNull());
+  });
+
+  it("shows the bookings that would stay behind, and names them to the server", async () => {
+    const booking = { running: false, items: [{ kind: "stay", title: "Hotel Lutetia", status: "booked", reference: "R1", approvalId: "ok-1" }] };
+    const remove = vi.fn(async () => {});
+    vi.mocked(connectTrip).mockImplementation(async (id) => ({ id, state: { tripId: `trip-${id}`, booking } as never, delete: remove, close: () => {} }));
+    await open();
+    expect(await screen.findByText("Confirmation code: R1")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Delete it anyway" }));
+    await waitFor(() => expect(remove).toHaveBeenCalledExactlyOnceWith(["ok-1"]));
+  });
+
+  it("keeps the trip on the list when the server can't confirm", async () => {
+    vi.mocked(connectTrip).mockImplementation(async (id) => ({
+      id, state: { tripId: `trip-${id}`, booking: null } as never, close: () => {}, delete: async () => { throw new Error("offline"); },
+    }));
+    const { second } = await open();
+    await userEvent.click(await screen.findByRole("button", { name: "Delete it" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/may not be deleted yet/);
+    expect((await browser.openBrowser()).conversations.map(({ id }) => id)).toContain(second);
   });
 });
 
