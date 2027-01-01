@@ -204,6 +204,8 @@ const BOOKING_CLAIM = /\b(booked|reserved|purchased|paid|cancell?ed)\b/i;
 
 /** The planner never needs a link in an answer. One could come from a provider's text. */
 const LINK = /[a-z][a-z\d+.-]*:\/\/|\b(?:mailto|tel|javascript|data):|@|[\p{L}\p{N}-]+\.\p{L}[\p{L}\p{N}-]+/iu;
+// The ideographic full stop between East Asian characters can end a sentence without a space.
+const DOMAIN_IDEOGRAPHIC_DOT = /(?<![\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}])。|。(?![\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}])/gu;
 
 /**
  * Replaces an answer that has any number, a link or claims a booking. The prompt
@@ -213,7 +215,7 @@ export function safeAnswer(answer: string | null): string | null {
   if (!answer?.trim()) return null;
   if (mayStatePrice(answer)) return "I'd rather not guess at numbers. I only quote prices from a real search.";
   if (BOOKING_CLAIM.test(answer)) return APPROVAL_RULE;
-  // Read the way a browser reads an address: without look-alike and invisible characters, and with any kind of dot. A missing space after a full stop counts as a link too.
-  if (LINK.test(answer.normalize("NFKC").replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, "").replaceAll("\u3002", "."))) return "I can't share links in the chat. The ones on the screen come from the search.";
+  const normalized = answer.normalize("NFKC").replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, "");
+  if (LINK.test(normalized.replace(DOMAIN_IDEOGRAPHIC_DOT, "."))) return "I can't share links in the chat. The ones on the screen come from the search.";
   return answer.trim();
 }

@@ -139,6 +139,8 @@ describe("safeAnswer", () => {
   it("keeps other answers", () => {
     expect(safeAnswer("Leave early, e.g. in the a.m. hours. St. Peter's is busy.")).toBe("Leave early, e.g. in the a.m. hours. St. Peter's is busy.");
     expect(safeAnswer("Rome is warm in May.")).toBe("Rome is warm in May.");
+    expect(safeAnswer("京都は静かです。春がおすすめです。")).toBe("京都は静かです。春がおすすめです。");
+    expect(safeAnswer("京都很安静。推荐春天来。")).toBe("京都很安静。推荐春天来。");
     expect(safeAnswer("  ")).toBeNull();
   });
 });

@@ -6,19 +6,27 @@ const compact = (iso: string): string => iso.replace(/[-:]/g, "");
 const stamp = (date: Date): string => `${compact(date.toISOString().slice(0, 19))}Z`;
 const escaped = (text: string): string => text.replace(/[\\;,]/g, "\\$&").replace(/\r\n?|\n/g, "\\n");
 
-/** The moment of a local time in a time zone, or null when the zone is not known. */
-export function momentIn(local: string, zone: string | null | undefined): Date | null {
-  if (!zone) return null;
+/** The UTC times that actually match this airport's clock. */
+function momentsIn(local: string, zone: string | null | undefined): number[] {
+  if (!zone) return [];
   try {
     const format = new Intl.DateTimeFormat("sv-SE", { timeZone: zone, dateStyle: "short", timeStyle: "medium" });
-    const wanted = Date.parse(`${local.slice(0, 19)}Z`);
-    const offset = (moment: number) => Date.parse(`${format.format(moment).replace(" ", "T")}Z`) - moment;
-    // The second time with the offset that holds then, for a day on which the clock changes.
-    const moment = new Date(wanted - offset(wanted - offset(wanted)));
-    return Number.isNaN(moment.getTime()) ? null : moment;
+    const wanted = Date.parse(local.slice(0, 19) + "Z");
+    if (!Number.isFinite(wanted)) return [];
+    const localAt = (moment: number) => Date.parse(format.format(moment).replace(" ", "T") + "Z");
+    const day = 86_400_000;
+    // Try offsets on both sides of a clock change, then discard times that do not round trip.
+    const candidates = new Set([wanted - day, wanted, wanted + day].map((sample) => wanted - (localAt(sample) - sample)));
+    return [...candidates].filter((moment) => localAt(moment) === wanted);
   } catch {
-    return null;
+    return [];
   }
+}
+
+/** The moment of a local time when the zone and clock identify exactly one. */
+export function momentIn(local: string, zone: string | null | undefined): Date | null {
+  const matches = momentsIn(local, zone);
+  return matches.length === 1 ? new Date(matches[0]!) : null;
 }
 
 /** A line can have 75 bytes. Longer ones go on after a line break and a space. */
@@ -47,8 +55,14 @@ interface Event {
 
 /** Without a time zone, the time stays as it is at the airport, whatever zone the calendar shows. */
 function flightTimes({ departAt, arriveAt, departZone, arriveZone, durationMinutes }: Extract<Step, { kind: "flight" }>["leg"]): string[] {
-  const [start, end] = [momentIn(departAt, departZone), momentIn(arriveAt, arriveZone)];
-  if (start && end && end > start) return [`DTSTART:${stamp(start)}`, `DTEND:${stamp(end)}`];
+  const starts = momentsIn(departAt, departZone);
+  const ends = momentsIn(arriveAt, arriveZone);
+  const repeated = starts.length > 1 || ends.length > 1;
+  const intervals = starts.flatMap((start) => ends
+    .filter((end) => end > start && (!repeated || (durationMinutes !== null && end - start === durationMinutes * 60_000)))
+    .map((end) => ({ start, end })));
+  const [interval] = intervals;
+  if (intervals.length === 1 && interval) return [`DTSTART:${stamp(new Date(interval.start))}`, `DTEND:${stamp(new Date(interval.end))}`];
   return [`DTSTART:${compact(departAt.slice(0, 19))}`, ...(durationMinutes ? [`DURATION:PT${durationMinutes}M`] : [])];
 }
 const wholeDays = (from: string, to: string): string[] => [`DTSTART;VALUE=DATE:${compact(from)}`, `DTEND;VALUE=DATE:${compact(to)}`];

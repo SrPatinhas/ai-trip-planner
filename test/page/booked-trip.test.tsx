@@ -97,6 +97,22 @@ describe("the calendar file", () => {
     expect(file(withLeg({ departZone: "Asia/Tokyo", arriveZone: "America/Los_Angeles", arriveAt: "2027-05-12T00:30:00" }))).toContain("DTSTART:20270511T220000Z\r\nDTEND:20270512T073000Z");
   });
 
+  it("uses the provider duration to identify the repeated departure time", () => {
+    const flight = { from: "JFK", to: "ORD", departZone: "America/New_York", arriveZone: "America/Chicago", durationMinutes: 120 };
+    expect(file(withLeg({ ...flight, departAt: "2027-11-07T01:30:00", arriveAt: "2027-11-07T02:30:00" }))).toContain("DTSTART:20271107T063000Z\r\nDTEND:20271107T083000Z");
+    expect(file(withLeg({ ...flight, departAt: "2027-11-06T01:30:00", arriveAt: "2027-11-06T02:30:00" }))).toContain("DTSTART:20271106T053000Z\r\nDTEND:20271106T073000Z");
+  });
+
+  it("keeps local time if duration cannot resolve repeated hours", () => {
+    const flight = { departZone: "America/New_York", arriveZone: "America/Chicago", departAt: "2027-11-07T01:15:00", arriveAt: "2027-11-07T01:45:00" };
+    for (const durationMinutes of [null, 90, 75]) {
+      const text = file(withLeg({ ...flight, durationMinutes }));
+      expect(text).toContain("DTSTART:20271107T011500\r\n");
+      expect(text).not.toMatch(/^DTEND:20271107T/m);
+      if (durationMinutes) expect(text).toContain("DURATION:PT" + durationMinutes + "M");
+    }
+  });
+
   it("knows on which side of a clock change a time is", () => {
     expect(momentIn("2027-03-28T00:30:00", "Europe/Lisbon")?.toISOString()).toBe("2027-03-28T00:30:00.000Z");
     expect(momentIn("2027-03-28T03:00:00", "Europe/Lisbon")?.toISOString()).toBe("2027-03-28T02:00:00.000Z");
