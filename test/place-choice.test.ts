@@ -220,6 +220,13 @@ describe("what a name can mean", () => {
     expect(await live().choices("asdfgh")).toEqual({ problem: "unknown", at: null, options: [] });
   });
 
+  it("is a question when a city has a namesake in another region", async () => {
+    vi.stubGlobal("fetch", async () => Response.json({ data: [["city", "Springfield, Illinois", "SPI"], ["airport", "Springfield, Missouri", "SGF"]].map(([type, city, code]) => ({ type, name: city, city_name: city, iata_code: code, iata_country_code: "US", latitude: 39, longitude: -90 })) }));
+    const found = await live().choices("Springfield");
+    expect(found!.problem).toBe("name");
+    expect(found!.options.map(({ name }) => name)).toEqual(["Springfield (SPI), United States", "Springfield (SGF), United States"]);
+  });
+
   it("is not guessed while Wikipedia is too busy", async () => {
     vi.useFakeTimers();
     world({ busy: 99 });
