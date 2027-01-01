@@ -222,6 +222,13 @@ const COMPARED = ["origin", "destination", "travellers", "stayType", "stayArea",
 const END_COMPARISON = /^(?:never ?mind|forget (?:it|about it|the comparison)|(?:no |don't |do not |stop |close |end )(?:the )?compar\w*(?: (?:the )?(?:dates|months))?)[.!]*$/i;
 const COMPARE_AGAIN = /^compare (?:the |these |those )?(?:dates|months|them) again[.!]*$/i;
 
+/** Leaves out "2 nights in Siena", so that it isn't taken for the length of the trip. */
+const withoutStopNights = (message: string, stops: StopRequest[]): string =>
+  stops.reduce((text, { destination }) => {
+    const place = destination.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return text.replace(new RegExp(`[\\p{L}\\d]+[ -](?:nights?|days?|weeks?) (?:in|at) ${place}|${place},? for [\\p{L}\\d]+[ -](?:nights?|days?|weeks?)`, "giu"), "");
+  }, message);
+
 const FINISH_DETAILS = "I need the other details of your trip before I can look up prices.";
 
 /** What the form shows after saving. */
@@ -497,7 +504,21 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
         delete checked.changes.returnOn;
       }
       const researched = this.researchedDates(checked.changes);
-      const taken = researched && !compare && !dates ? researched : null;
+      let picked: string | null = null;
+      let taken = researched && !compare && !dates ? researched : null;
+      const isNumbered = pick !== null && !taken && !dates && !request && !compare && shownList(before) === "research";
+      // Before anything changes, because the number is about the list as it is now.
+      if (isNumbered) {
+        const { options, id: shown } = before.research!;
+        const option = options[pick - 1];
+        if (pickKind) picked = "I'm comparing dates now, so I didn't select anything. First choose the dates.";
+        else if (seen !== undefined && seen !== shown) picked = "The options have changed since you chose, so I didn't select one.";
+        else if (!option) picked = `There is no option ${pick}.`;
+        else {
+          taken = datesToTake(option);
+          if (!taken) picked = `I have no price for ${option.label}. Choose another one.`;
+        }
+      }
       if (taken) {
         delete checked.changes.departOn;
         delete checked.changes.returnOn;
@@ -510,16 +531,8 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
         problems.push(...(safe.destination ? [this.changeStop(request).text ?? ""] : invented));
       }
       if (taken) return this.useDates(taken, [removed ? PRIVATE : null, answer, ...problems]);
-      let picked: string | null = null;
       // A question about an option does not choose it.
-      if (pick !== null && !dates && !request && !compare && shownList(before) === "research" && this.state.research === before.research) {
-        const { options, id: shown } = before.research!;
-        const option = options[pick - 1];
-        if (pickKind) picked = `I'm comparing dates now, so I didn't select anything. First choose the dates.`;
-        else if (seen !== undefined && seen !== shown) picked = "The options have changed since you chose, so I didn't select one.";
-        else if (!option) picked = `There is no option ${pick}.`;
-        else return this.takeDates(option.id, null, [removed ? PRIVATE : null, answer, ...problems]);
-      } else if (pick !== null && !dates && !request && !compare && shownList(before) !== "research") {
+      if (pick !== null && !dates && !request && !compare && shownList(before) !== "research") {
         if (shownList(before) === "dates") {
           const found = this.pickDates(pick, pickKind, seen, before);
           if (typeof found === "string") picked = found;
@@ -531,7 +544,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
         answer || pick !== null || view || compare || asksForDates || request || watch || stops?.length || problems.some(Boolean) || Object.values(changes).some((value) => value != null && value !== "") || hasChanged() || SMALL_TALK.test(message);
       const lead = [removed ? PRIVATE : null, ...problems, picked, viewed, !isUnderstood ? UNCHANGED : null];
       if (compare) {
-        const problem = this.askToCompare(compare, message);
+        const problem = this.askToCompare(compare, withoutStopNights(message, stops ?? []));
         return this.continueTrip([...lead, problem]);
       }
       if (dates?.action === "choose") {
@@ -2139,7 +2152,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     }
     const match = find()!;
     // It may have been there for a while.
-    if (costsOf(match).expired) await this.priceOption(match.id);
+    if (match.flights.status !== "ready" || costsOf(match).expired) await this.priceOption(match.id);
     if (match.id === this.state.option.id) {
       this.update({ research: null });
       return this.continueTrip([...lead, `Your trip already has these dates, ${when}.`]);
