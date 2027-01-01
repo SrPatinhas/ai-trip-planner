@@ -1,5 +1,5 @@
 import { isLanguage } from "../domain/language";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import {
   type Browser,
@@ -11,6 +11,7 @@ import {
   rememberOpen,
   renameConversation,
   startConversation,
+  startReplacement,
   undoReplacement,
 } from "../lib/browser-id";
 import { isCurrency } from "../domain/currency";
@@ -32,6 +33,7 @@ export function App() {
   const [settings, setSettings] = useState(false);
   const [deletingAll, setDeletingAll] = useState(false);
   const [deleting, setDeleting] = useState<Conversation>();
+  const replacementId = useRef<string>(undefined);
   const [renamingId, setRenamingId] = useState<string>();
   const [name, setName] = useSavedText("name", "");
   const [savedLanguage, setLanguage] = useSavedText("language", "");
@@ -41,7 +43,7 @@ export function App() {
   const { exchange, failed } = useExchange(currency);
 
   useEffect(() => {
-    void openBrowser().then(setBrowser);
+    void openBrowser({ adoptOpen: true }).then(setBrowser);
     return onConversationsChange(async () => {
       const next = await openBrowser();
       // Another tab may have another conversation open. This one keeps its own.
@@ -67,7 +69,8 @@ export function App() {
 
   /** Shows a new conversation in place of one that is about to be deleted. */
   async function replace(id: string) {
-    const started = await startConversation(id);
+    const { id: started, created } = await startReplacement(id);
+    if (created) replacementId.current = started;
     const next = await openBrowser();
     if (!started || !next.saved) throw new Error("Could not start a conversation");
     // At once, or the page would still show the old trip while it is being deleted.
@@ -77,8 +80,11 @@ export function App() {
   /** Closes the popup of a trip that stays, also after a deletion that failed. */
   async function keep(id: string) {
     setDeleting(undefined);
+    const replacement = replacementId.current;
+    replacementId.current = undefined;
+    if (!replacement) return;
     try {
-      const reopened = await undoReplacement(id);
+      const reopened = await undoReplacement(id, replacement);
       if (reopened) setBrowser({ ...(await openBrowser()), openId: reopened });
     } catch (error) {
       console.error("Could not go back to the trip", error);
@@ -119,7 +125,12 @@ export function App() {
             onStart: saved ? start : undefined,
             onPin: saved ? (id, pinned) => void pinConversation(id, pinned).catch(console.error) : undefined,
             onRename: saved ? setRenamingId : undefined,
-            onDelete: saved ? (id) => setDeleting(conversations.find((conversation) => conversation.id === id)) : undefined,
+            onDelete: saved
+              ? (id) => {
+                  replacementId.current = undefined;
+                  setDeleting(conversations.find((conversation) => conversation.id === id));
+                }
+              : undefined,
             onSettings: () => setSettings(true),
           }}
         />
