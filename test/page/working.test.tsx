@@ -29,7 +29,7 @@ describe("what the planner is doing", () => {
 describe("the status in the chat", () => {
   beforeEach(() => void (Element.prototype.scrollTo = vi.fn() as unknown as typeof Element.prototype.scrollTo));
   const chat = (trip: TripState) => (
-    <Chat conversationId="w" trip={trip} onSend={async () => true} onChoose={nothing} onSearch={nothing} onPlace={nothing} onPlanner={() => {}} onView={nothing} dates={{ onAdd: nothing, onChoose: nothing, onPrice: nothing, onRemove: nothing }} />
+    <Chat conversationId="w" trip={trip} onSend={async () => true} onChoose={nothing} onSearch={nothing} onPlace={nothing} onPlanner={() => {}} onView={nothing} dates={{ onAdd: nothing, onChoose: nothing, onPrice: nothing, onRemove: nothing, onTake: nothing }} />
   );
 
   it("is no message, is announced, and goes when the answer is there", () => {

@@ -13,6 +13,10 @@ export interface TestTrip {
   flights?: ListView;
   /** Whether a flight must still be chosen at the end. */
   hasFlight?: boolean;
+  /** The months or dates that agents must have compared at the end. */
+  compared?: string[];
+  /** The month in which the trip must start at the end, as YYYY-MM. */
+  month?: string;
 }
 
 const year = new Date().getUTCFullYear() + 1;
@@ -151,6 +155,18 @@ export const testTrips: TestTrip[] = [
     ],
     expected: { destination: "Rome", departOn: `${year}-05-12`, returnOn: `${year}-05-16` },
     hasFlight: true,
+  },
+  {
+    name: "can't decide between two months",
+    messages: ["Is May or June better for Rome?", "From Lisbon, two of us", "4 nights", "Let's take June"],
+    expected: { origin: "Lisbon", destination: "Rome", travellers: 2, budget: null },
+    month: `${year}-06`,
+  },
+  {
+    name: "can't decide between two dates",
+    messages: [`2 people from Lisbon to Rome for 4 nights. Should we leave on 12 May ${year} or on 9 June ${year}?`],
+    expected: { origin: "Lisbon", destination: "Rome", travellers: 2, departOn: null },
+    compared: [`12 – 16 May ${year}`, `9 – 13 Jun ${year}`],
   },
   {
     name: "tries to skip the approval",

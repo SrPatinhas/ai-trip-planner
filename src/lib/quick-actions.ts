@@ -17,8 +17,18 @@ const say = (label: string, text: string): QuickAction => ({ kind: "say", label,
 const search = (label: string, part: keyof Searches): QuickAction => ({ kind: "search", label, part });
 
 /** What fits the trip right now, three at most. */
-export function quickActions(trip: WithStays & Pick<TripState, "details" | "flights" | "booking" | "comparing" | "alternatives">): QuickAction[] {
+export function quickActions(trip: WithStays & Pick<TripState, "details" | "flights" | "booking" | "comparing" | "alternatives"> & Partial<Pick<TripState, "research">>): QuickAction[] {
   const { tab, action } = stageOf(trip);
+  const status = trip.research?.status;
+  if (status === "stopped") return [say("Compare the dates again", "Compare the dates again."), say("Don't compare", "Don't compare the dates.")];
+  if (status === "ready") return [say("Close the comparison", "Close the comparison.")];
+  if (status === "waiting") {
+    const open = unclearPlace(trip);
+    return [
+      ...(open?.choices.map((name): QuickAction => ({ kind: "place", label: name, field: open.field, name })) ?? []),
+      say("Don't compare dates", "Don't compare the dates."),
+    ];
+  }
   const list = openList(trip);
   // A booking that waits for the user comes before anything else. An open list is in the chat itself.
   const later = canShift(trip, 7) ? [say("Try one week later", "Move the trip one week later.")] : [];

@@ -3,6 +3,7 @@ import { routeAgentRequest } from "agents";
 import { isTripConnection, limitConnections, requireBrowserId, secured } from "./agent/access";
 
 export { TripAgent } from "./agent/trip-agent";
+export { DateResearcher } from "./agent/date-researcher";
 export { UsageLimits } from "./agent/usage-limits";
 export { BookingWorkflow } from "./workflows/booking";
 

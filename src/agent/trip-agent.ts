@@ -23,6 +23,24 @@ import {
   unconfirmed,
   unresolved,
 } from "../domain/booking";
+import {
+  answered,
+  type CompareRequest,
+  type DateResearch,
+  datesToTake,
+  describeResearch,
+  foundNothing,
+  isDone,
+  namedDates,
+  needsNights,
+  NIGHTS_QUESTION,
+  planResearch,
+  readNights,
+  readWishes,
+  type ResearchTrip,
+  validNights,
+  WHICH_DATES,
+} from "../domain/date-research";
 import { MAX_EXPERIENCES } from "../domain/experiences";
 import { bestFlights, type FlightOffer } from "../domain/flights";
 import { choiceAirportCode, chosenCity, isChoiceCountry, isCountryReply, simple, withoutChoiceAirportCode } from "../domain/cities";
@@ -91,6 +109,7 @@ import {
   viewOf,
   withFreshAlternatives,
 } from "./date-options";
+import { DateResearcher, type Finding } from "./date-researcher";
 import { DemoAssistant } from "./demo-assistant";
 import {
   describeFlight,
@@ -194,6 +213,13 @@ const SETTLE_FIRST = `If it is there, cancel it there first. Then tap "It was no
 const BOOK_FIRST = "I look for things to do once your flight and every stay are booked.";
 
 const UNCHANGED = "I didn't change anything in your trip, because I'm not sure what you meant.";
+
+/** What a comparison needs before it can start, in the order of the questions. */
+const TO_COMPARE = ["destination", "origin", "travellers"] as const;
+/** Anything else that changes makes its prices useless. */
+const COMPARED = ["origin", "destination", "travellers", "stayType", "stayArea", "departOn", "returnOn"] as const;
+const END_COMPARISON = /^(?:never ?mind|forget (?:it|about it|the comparison)|(?:no |don't |do not |stop |close |end )(?:the )?compar\w*(?: (?:the )?(?:dates|months))?)[.!]*$/i;
+const COMPARE_AGAIN = /^compare (?:the |these |those )?(?:dates|months|them) again[.!]*$/i;
 
 const FINISH_DETAILS = "I need the other details of your trip before I can look up prices.";
 
@@ -329,9 +355,11 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
         transport: resume(saved.transport),
         stays: resume(saved.stays),
         moreStays: resumeAll(saved.moreStays),
+        research: saved.research?.status === "searching" ? { ...saved.research, status: "stopped" } : saved.research,
         experiences: saved.experiences.status === "searching" ? this.initialState.experiences : saved.experiences,
       })),
     );
+    await this.dropResearchers();
     const { booking, watch } = this.state;
     if (booking?.running) {
       await this.schedule(REPAIR_DELAY, "repairBooking", booking.id, { idempotent: true });
@@ -410,10 +438,12 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       const { text: message, removed } = removePrivateDetails(typed, this.tripToday());
       const history = this.state.messages;
       this.say("user", message, id);
-      const { changes, pick, pickKind, watch, answer, view, stops, request, dates: asksForDates } = await this.assistant.read(message, {
+      if (await this.talkAboutResearch(message, removed ? PRIVATE : null)) return;
+      const { changes, pick, pickKind, watch, answer, view, stops, request, compare, dates: asksForDates } = await this.assistant.read(message, {
         today: this.tripToday(),
         details: this.state.details,
         asked: this.asked(),
+        asksNights: this.asksNights(),
         options: this.openOptions(),
         dateOptions: this.describeDates(),
         stops: this.state.stops.map(({ destination, nights }) => `${destination}, ${plural(nights, "night")}`),
@@ -460,6 +490,13 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
         delete checked.changes.departOn;
         delete checked.changes.returnOn;
       }
+      if (compare) {
+        dates = null;
+        delete checked.changes.departOn;
+        delete checked.changes.returnOn;
+      }
+      const researched = this.researchedDates(checked.changes);
+      if (researched && !compare && !dates) return this.takeDates(researched.option, researched.departOn, [removed ? PRIVATE : null, answer]);
       const problems = [...checked.problems, ...this.applyDetails(checked.changes)];
       for (const request of stops ?? []) {
         const { changes: safe, problems: invented } = withoutInventedPrices({ destination: request.destination }, message);
@@ -467,7 +504,14 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       }
       let picked: string | null = null;
       // A question about an option does not choose it.
-      if (pick !== null && !dates && !request) {
+      if (pick !== null && !dates && !request && !compare && shownList(before) === "research" && this.state.research === before.research) {
+        const { options, id: shown } = before.research!;
+        const option = options[pick - 1];
+        if (pickKind) picked = `I'm comparing dates now, so I didn't select anything. First choose the dates.`;
+        else if (seen !== undefined && seen !== shown) picked = "The options have changed since you chose, so I didn't select one.";
+        else if (!option) picked = `There is no option ${pick}.`;
+        else return this.takeDates(option.id, null, [removed ? PRIVATE : null, answer, ...problems]);
+      } else if (pick !== null && !dates && !request && !compare && shownList(before) !== "research") {
         if (shownList(before) === "dates") {
           const found = this.pickDates(pick, pickKind, seen, before);
           if (typeof found === "string") picked = found;
@@ -476,8 +520,12 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       }
       const viewed = view ? this.changeView(view) : null;
       const isUnderstood =
-        answer || pick !== null || view || asksForDates || request || watch || stops?.length || problems.some(Boolean) || Object.values(changes).some((value) => value != null && value !== "") || hasChanged() || SMALL_TALK.test(message);
+        answer || pick !== null || view || compare || asksForDates || request || watch || stops?.length || problems.some(Boolean) || Object.values(changes).some((value) => value != null && value !== "") || hasChanged() || SMALL_TALK.test(message);
       const lead = [removed ? PRIVATE : null, ...problems, picked, viewed, !isUnderstood ? UNCHANGED : null];
+      if (compare) {
+        const problem = this.askToCompare(compare, message);
+        return this.continueTrip([...lead, problem]);
+      }
       if (dates?.action === "choose") {
         const { letter } = dates;
         const option = dateOptions(this.state).find((candidate) => candidate.letter === letter);
@@ -615,6 +663,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     if (stay !== undefined && !stayKeys(this.state).includes(stay)) throw new Error("Unknown stay");
     return this.work(async () => {
       // Without a name, it is the one that the chat asks about next.
+      this.update({ research: null });
       const key = stay ?? stayKeys(this.state).find((candidate) => !selected(stayOf(this.state, candidate))) ?? FIRST_STAY;
       const locked = part === "transport" ? null : this.lockedReason(part === "stays" ? key : "flight");
       if (locked) return this.refuse(locked);
@@ -679,6 +728,15 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       if (crowded) return this.refuse(crowded);
       await this.priceOption(id);
       this.say("assistant", `Option ${option.letter}, ${optionDates(option)}: ${describeCosts(this.alternative(id))}`);
+    });
+  }
+
+  /** Takes dates that an agent searched as the dates of the trip. Without a departure, the best ones of the option. */
+  @callable()
+  async takeResearched(researchId: string, option: string, departOn: string | null): Promise<string | null> {
+    return this.work(async () => {
+      if (this.state.research?.status !== "ready" || this.state.research.id !== researchId) return this.refuse("These dates have changed. Look at the chat for the latest ones.");
+      await this.takeDates(option, departOn, []);
     });
   }
 
@@ -904,7 +962,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       // Kept apart from the trip, because clearing the trip forgets its booking.
       await this.ctx.storage.put(RUN_PREFIX + bookingId, true);
       if (this.state.cleared) return;
-      this.update({ booking: { id: bookingId, running: true, items: [...heldItems(booking), ...waiting] } });
+      this.update({ research: null, booking: { id: bookingId, running: true, items: [...heldItems(booking), ...waiting] } });
       this.say("assistant", "I'll check each price and ask you before I book anything.");
 
       const params: BookingParams = {
@@ -1251,6 +1309,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       await this.schedule(Math.min(60 * attempt, 3600), "deleteEverything", attempt + 1, { idempotent: true });
       throw error;
     }
+    await this.dropResearchers();
     await this.ctx.storage.deleteAll();
     await this.ctx.storage.sync();
     this.broadcast(JSON.stringify({ type: TRIP_DELETED }));
@@ -1591,8 +1650,14 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     if (locked) return [locked];
     const { alternatives } = withFreshAlternatives({ ...this.state, details });
     const { moreStays } = withoutOutdated({ ...this.state, details });
+    const { research } = this.state;
+    const hasNewDates = details.departOn && details.returnOn && (details.departOn !== before.departOn || details.returnOn !== before.returnOn);
+    // While it waits, other details are what it waits for. Dates are an answer of their own.
+    const endsResearch = research && (research.status === "waiting" ? hasNewDates : COMPARED.some((field) => before[field] !== details[field]));
+    if (endsResearch && research.status === "ready") problems.push("Your change needs other prices, so I closed the comparison.");
     this.update({
       details,
+      ...(endsResearch && { research: null }),
       alternatives,
       ...(outdated.flights && { flights: noChoice }),
       ...(outdated.transport && { transport: noChoice }),
@@ -1609,6 +1674,11 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       this.say("assistant", [...lead, text].filter(Boolean).join(" "));
 
     this.update({ comparing: false });
+    const { research } = this.state;
+    if (research?.status === "waiting") return this.compareDates(research, lead);
+    if (research?.status === "ready") return reply(WHICH_DATES);
+    // A restart cut it off, and the user went on.
+    if (research) this.update({ research: null });
     const { details } = this.state;
     const missing = missingForFlights(details);
     if (missing || !hasBasics(details)) return reply(questionFor(missing!));
@@ -1802,7 +1872,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
 
     const id = crypto.randomUUID();
     const option: DateOption = { id, letter, ...dates, flights: noChoice, transport: noChoice, stays: noChoice };
-    this.update(withFreshAlternatives({ ...this.state, alternatives: [...this.state.alternatives, option] }));
+    this.update({ ...withFreshAlternatives({ ...this.state, alternatives: [...this.state.alternatives, option] }), research: null });
     await this.priceOption(id);
     const { option: current } = this.state;
     const costs = describeCosts(this.alternative(id));
@@ -1833,7 +1903,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     const locked = this.datesLocked();
     if (locked) return refused(locked);
     if (option.departOn! <= this.tripToday()) return refused(`The dates of option ${option.letter} have passed.`);
-    this.update(swapped(this.state, option));
+    this.update({ ...swapped(this.state, option), research: null });
     return {
       done: true,
       text: `Your trip now uses option ${option.letter}, ${optionDates(option)}. Option ${current.letter} stays in the list.`,
@@ -1853,6 +1923,217 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     if (seen !== undefined && seen !== shownListId(before)) return "The options have changed since you chose, so I didn't select one.";
     const option = dateOptions(before)[number - 1];
     return option ? { action: "choose", letter: option.letter } : `There is no option ${number}.`;
+  }
+
+  /** What a message about the comparison that is open needs no LLM for. Returns whether that was all. */
+  private async talkAboutResearch(message: string, lead: string | null): Promise<boolean> {
+    const { research } = this.state;
+    if (!research) return false;
+    const text = message.trim().replaceAll("’", "'");
+    if (END_COMPARISON.test(text)) {
+      this.update({ research: null });
+      await this.continueTrip([lead, "I closed the comparison."]);
+      return true;
+    }
+    if (research.status === "stopped" && COMPARE_AGAIN.test(text)) {
+      this.update({ research: { ...research, status: "waiting", options: [] } });
+      await this.continueTrip([lead]);
+      return true;
+    }
+    if (research.status === "ready") {
+      const named = namedDates(text, research.options);
+      if (named) await this.takeDates(named.option, named.departOn, [lead]);
+      return Boolean(named);
+    }
+    const asked = this.asksNights();
+    const nights = research.status === "waiting" && needsNights(research) ? readNights(text, asked) : null;
+    if (!nights) return false;
+    this.update({ research: { ...research, nights } });
+    // "4 nights" says no more than that. Anything longer can have other details.
+    if (!asked || text.split(/\s+/).length > 3) return false;
+    await this.continueTrip([lead]);
+    return true;
+  }
+
+  private asksNights(): boolean {
+    const { research } = this.state;
+    return research?.status === "waiting" && !this.asked() && needsNights(research);
+  }
+
+  /** The dates of the comparison that a message means with "let's leave on the 18th". */
+  private researchedDates({ departOn, returnOn }: DetailChanges): { option: string; departOn: string } | null {
+    const { research } = this.state;
+    if (research?.status !== "ready" || typeof departOn !== "string") return null;
+    const matches = research.options.flatMap(({ id, dates }) =>
+      dates.filter((one) => one.departOn === departOn && (!returnOn || one.returnOn === returnOn)).map(() => ({ option: id, departOn })),
+    );
+    return matches.length === 1 ? matches[0]! : null;
+  }
+
+  /** Keeps a comparison until the trip has what it needs. Returns why there is none, or null. */
+  private askToCompare({ options, nights: claimed }: CompareRequest, message: string): string | null {
+    const locked = this.datesLocked();
+    if (locked) return locked;
+    const read = readWishes(options, this.tripToday());
+    if ("problem" in read) return read.problem;
+    const { departOn, returnOn } = this.state.details;
+    // The LLM may fill in nights that nobody said.
+    const said = readNights(message) ?? (/\b(?:nights?|days?|weeks?|weekend)\b/i.test(message) ? validNights(claimed) : null);
+    const own = departOn && returnOn ? validNights(nights({ checkIn: departOn, checkOut: returnOn })) : null;
+    this.update({
+      research: { id: crypto.randomUUID(), status: "waiting", wishes: read.wishes, nights: said ?? own, trip: null, onlyFirst: false, options: [] },
+    });
+    return null;
+  }
+
+  /** Asks for what is missing, or sends an agent after each option and says what they found. */
+  private async compareDates(research: DateResearch, lead: (string | null)[]): Promise<void> {
+    const reply = (...text: (string | null)[]) => this.say("assistant", [...lead, ...text].filter(Boolean).join(" "));
+    const end = (text: string) => {
+      this.update({ research: null });
+      reply(text);
+    };
+    const { details, stops } = this.state;
+    const { unclear } = research;
+    if (unclear && [details.origin, details.destination].includes(unclear.place)) return reply(unclear.problem);
+    const missing = TO_COMPARE.find((field) => details[field] === null);
+    if (missing) return reply(questionFor(missing));
+    if (needsNights(research)) return reply(NIGHTS_QUESTION);
+    const locked = this.datesLocked();
+    if (locked) return end(locked);
+    const today = this.tripToday();
+    // Days can pass until the trip has everything.
+    const still = readWishes(research.wishes, today);
+    if ("problem" in still) return end(still.problem);
+    const day = this.today();
+    if (!(await this.mayUse("comparisons"))) return end(limitMessage("comparisons"));
+
+    const trip: ResearchTrip = {
+      origin: details.origin!,
+      destination: details.destination!,
+      travellers: details.travellers!,
+      stayType: details.stayType ?? "hotel",
+      stayArea: details.stayArea ?? ANYWHERE,
+    };
+    const options = planResearch(still.wishes, research.nights, today);
+    this.update({ research: { ...research, status: "searching", trip, onlyFirst: stops.length > 0, options, unclear: null } });
+    await this.runResearchers(research.id, trip);
+    const done = this.state.research;
+    if (this.state.cleared || !done) return;
+
+    if (done.unclear) {
+      // Nothing was searched, so it was no comparison yet.
+      await this.refund("comparisons", day);
+      this.update({ research: { ...done, status: "waiting", options: [] } });
+      return reply(done.unclear.problem);
+    }
+    if (foundNothing(done)) {
+      const why = done.options.flatMap(({ dates }) => dates.flatMap(({ flights, stays }) => flights.problem ?? stays.problem ?? []))[0];
+      return end(`I found no prices for any of these dates. ${why ?? ""}`.trim());
+    }
+    this.update({ research: { ...done, status: "ready" } });
+    const partly = done.options.filter((option) => answered(option) < option.dates.length);
+    const where = trip.stayArea === ANYWHERE ? `anywhere in ${trip.destination}` : `in ${trip.stayArea}`;
+    reply(
+      `I compared ${new Intl.ListFormat("en").format(done.options.map(({ label }) => label))} for ${plural(trip.travellers, "traveller")} from ${trip.origin} to ${trip.destination}, with ${trip.stayType}s ${where}.`,
+      ...done.options.map(describeResearch),
+      partly.length > 0 ? `Not every date had both prices: ${partly.map((option) => `${answered(option)} of ${option.dates.length} in ${option.label}`).join(", ")}.` : null,
+      done.onlyFirst ? `All nights count as nights in ${trip.destination}, without your other places.` : null,
+      done.options.some(({ isMonth }) => isMonth) ? WHICH_DATES : "Which one would you like?",
+    );
+  }
+
+  /** Runs one agent for each option at the same time, and deletes them afterwards. */
+  private async runResearchers(researchId: string, trip: ResearchTrip): Promise<void> {
+    const country = placeOf(this.state)?.country ?? null;
+    const { signal } = this.searches;
+    const stop = () => void this.dropResearchers();
+    signal.addEventListener("abort", stop, { once: true });
+    try {
+      const runs = await Promise.allSettled(
+        this.state.research!.options.map(async (option) => {
+          const agent = await this.dynamicAgents.get(DateResearcher, `${researchId}-${option.id}`);
+          await agent.research({ trip, option, country }, async (finding: Finding) => this.recordFinding(researchId, option.id, finding));
+        }),
+      );
+      if (this.state.cleared) return;
+      for (const run of runs) if (run.status === "rejected") console.error("An agent that compares dates stopped", run.reason);
+      const { research } = this.state;
+      if (!research || research.unclear) return;
+      // What an agent did not finish has no answer.
+      const settle = (task: DateResearch["options"][number]["dates"][number]["flights"]) =>
+        task.status === "done" || task.status === "failed" ? task : { ...task, status: "failed" as const, problem: "The search stopped." };
+      this.update({
+        research: {
+          ...research,
+          options: research.options.map((option) => ({
+            ...option,
+            dates: option.dates.map((one) => (isDone(one) ? one : { ...one, flights: settle(one.flights), stays: settle(one.stays) })),
+          })),
+        },
+      });
+    } finally {
+      signal.removeEventListener("abort", stop);
+      await this.dropResearchers();
+    }
+  }
+
+  /** Returns whether the agent should go on. */
+  private recordFinding(researchId: string, optionId: string, { departOn, changes, unclear }: Finding): boolean {
+    const { research } = this.state;
+    if (this.state.cleared || research?.id !== researchId || research.status !== "searching" || research.unclear) return false;
+    this.update({
+      research: {
+        ...research,
+        ...(unclear && { unclear }),
+        options: research.options.map((option) =>
+          option.id === optionId ? { ...option, dates: option.dates.map((one) => (one.departOn === departOn ? { ...one, ...changes } : one)) } : option,
+        ),
+      },
+    });
+    return true;
+  }
+
+  /** Deletes the agents of a comparison, with what they stored. */
+  private async dropResearchers(): Promise<void> {
+    try {
+      const agents = this.dynamicAgents.list(DateResearcher);
+      await Promise.all(agents.map(({ name }) => this.dynamicAgents.delete(DateResearcher, name)));
+    } catch (error) {
+      // The trip goes on without this. The next start tries again.
+      if (!this.state.cleared) console.error("Could not delete the agents of a comparison", error);
+    }
+  }
+
+  /** Makes searched dates the ones of the trip. Dates that it had stay as another option. */
+  private async takeDates(optionId: string, departOn: string | null, lead: (string | null)[]): Promise<void> {
+    const { research, details } = this.state;
+    const option = research?.options.find(({ id }) => id === optionId);
+    const dates = option && (departOn ? option.dates.find((one) => one.departOn === departOn) : datesToTake(option));
+    const refuse = (text: string) => this.refuse([...lead, text].filter(Boolean).join(" "));
+    if (!dates) return refuse(option ? `I have no price for ${option.label}. Choose another one.` : "Those dates are no longer there.");
+    const locked = this.datesLocked();
+    if (locked) return refuse(locked);
+    const chosen = { departOn: dates.departOn, returnOn: dates.returnOn };
+    const when = formatDateRange(chosen.departOn, chosen.returnOn);
+    if (!details.departOn || !details.returnOn) {
+      this.update({ research: null });
+      const problems = this.applyDetails(chosen);
+      if (this.state.details.departOn === chosen.departOn) problems.push(`Your trip is now from ${when}.`);
+      return this.continueTrip([...lead, ...problems]);
+    }
+    const find = () => dateOptions(this.state).find((one) => one.departOn === chosen.departOn && one.returnOn === chosen.returnOn);
+    if (!find()) {
+      const { done, text } = await this.addOption({ action: "add", ...chosen });
+      if (!done) return refuse(text);
+    }
+    const match = find()!;
+    if (match.id === this.state.option.id) {
+      this.update({ research: null });
+      return this.continueTrip([...lead, `Your trip already has these dates, ${when}.`]);
+    }
+    const { done, text } = this.chooseOption(match.id);
+    return done ? this.continueTrip([...lead, text]) : refuse(text);
   }
 
   /** `optionId` names the date option to search for. */
@@ -1961,14 +2242,17 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
   }
 
   /** The detail the user is being asked for, if any. */
-  private asked() {
-    const { details, flights } = this.state;
+  private asked(): DetailField | null {
+    const { details, flights, research } = this.state;
+    if (research?.status === "waiting") return TO_COMPARE.find((field) => details[field] === null) ?? null;
+    if (research?.status === "ready") return null;
     return missingForFlights(details) ?? (selected(flights) ? missingForStay(details) : null);
   }
 
   /** The open list as text for the LLM. */
   private openOptions(): string[] {
     const open = shownList(this.state);
+    if (open === "research") return this.state.research!.options.map(describeResearch);
     if (open === "dates") return this.describeDates();
     if (open === "flights") return shownFlights(this.state).map(describeFlight);
     return open === "stays" ? shownStays(atOpenStay(this.state)).map(describeStay) : [];
@@ -2056,7 +2340,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       return refuse("That offer has expired, so I looked for new ones.");
     }
     if (part === "stays") {
-      this.update(this.stayChange(stay, { ...choice, selectedId: id } as Choice<StayOffer>));
+      this.update({ ...this.stayChange(stay, { ...choice, selectedId: id } as Choice<StayOffer>), research: null });
       return `${"name" in option ? option.name : ""} is in your trip.`;
     }
     const flights = { ...this.state.flights, selectedId: id };
@@ -2066,7 +2350,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     if (otherNights && isHeld(this.state.booking, FIRST_STAY)) {
       return refuse("That flight lands on another day than your booked stay starts, so I didn't select it.");
     }
-    this.update({ flights });
+    this.update({ flights, research: null });
     if (otherNights) this.reset("stays");
     // Another flight can leave from another airport.
     if (this.state.transport.inputs !== searchInputs("transport", this.state)) this.reset("transport");

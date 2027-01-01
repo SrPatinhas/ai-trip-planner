@@ -31,7 +31,7 @@ Things to do that were found: ${trip.experiences.length ? trip.experiences.map((
 Things to do that were added: ${trip.added.length ? trip.added.map((line) => `\n- ${quoted(line)}`).join("") : "none"}
 
 Fill "changes" with only what the latest message states or corrects. Use null for everything else.
-- origin, destination: a city or airport, by its English name, such as "Rome" for "Roma". Add the country only if they name it, or if it answers the last question: "Florence, Italy". With several places to stay at, "destination" is the first one.
+- origin, destination: a city or airport, by its English name, such as "Rome" for "Roma", also when they only ask about it: "Is May better for Rome?". Add the country only if they name it, or if it answers the last question: "Florence, Italy". With several places to stay at, "destination" is the first one.
 - departOn, returnOn: YYYY-MM-DD, always after today. Work out relative dates such as "next Friday". For "5 nights", add them to the departure date.
 - travellers: the number of people, including the user. "Me and my wife" is 2.
 - budget: the total in euros for the whole trip and everyone. If the message gives another currency, use null.
@@ -47,6 +47,11 @@ Fill "dates" only if the trip has dates and the latest message asks about other 
 - action "shift": they want to move or try the whole trip earlier or later. Put the number of days in "days", negative for earlier. "One week later" is 7.
 - action "add": they name other dates to try or compare. Put them in "departOn" and "returnOn" here, and use null for both in "changes".
 - action "choose": they choose a date option or go back to it, such as "go back to option A". Put its letter in "letter".
+
+Fill "compare" only if the latest message gives two to four months or dates and wants to know which is better or cheaper, or can't decide between them, such as "May or June?" or "should we go on 12 May or 9 June?". Otherwise use null. With "compare", use null for "dates", "pick", "departOn" and "returnOn".
+- options: one for each month or date, in their order. For a whole month, put YYYY-MM in "month". For an exact date, put it in "departOn", and its return in "returnOn" only if they give one.
+- nights: how many nights they want to stay, only if they say so. Otherwise null.
+One other date next to the dates of the trip is "dates", not "compare". A question about the weather in one month is neither.
 
 Fill "stops" only if the latest message adds, changes or removes places to stay at after the first destination, in the order of the trip. Otherwise use null. Never put the first destination there.
 - action "set": they want to stay there too, or change its nights or area. Put the city in "destination", the number of nights in "nights" or null, and an area in "area" or null.

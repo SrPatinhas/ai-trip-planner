@@ -139,7 +139,8 @@ A working key returns a list of places.
 
 **Good to know**
 
-- The sandbox allows 5 requests a second.
+- The sandbox allows 5 requests a second. A comparison of months runs up to four agents, so each one starts at most one stay search a second, and waits and tries again after "too many requests".
+- A comparison takes up to 16 searches here and 16 at Duffel. It has a daily limit of its own: 2 for each browser and 10 for everyone. Two months from Lisbon to Rome took 15 seconds on 1 January 2027.
 - Sandbox payments use the test card `4242 4242 4242 4242`, any future date and any 3 digits.
 - The place search needs the country, which comes from Duffel's lookup of the destination. "Rome" alone finds the one in Georgia, USA. Hotels in another country are left out.
 - Another place in the same trip is looked up in the country of the first destination, and elsewhere only when no place there has exactly that name. LiteAPI answers "Bratislava, Austria" with an embassy and an outlet, so the first answer is not enough. Duffel can't help here: it has no Siena, and its first Florence is in South Carolina. For the same reason, the flight search asks which place is meant when airports in several countries have the name. It also asks, or finds nothing, when Duffel only has a similar one. `src/domain/cities.ts` decides that.

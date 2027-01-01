@@ -7,10 +7,10 @@ import type { ReactNode } from "react";
  * who asked for less motion.
  */
 export const Working = ({ on, children }: { on: string | null; children?: ReactNode }) => (
-  <div aria-live="polite" className="mx-auto max-w-3xl px-4 text-sm text-muted-foreground sm:px-6">
-    {on && (
-      <div className="flex flex-col items-center gap-2 pb-5">
-        <p data-working className="flex max-w-full items-center gap-2.5 text-center wrap-anywhere">
+  <div className="mx-auto flex max-w-3xl flex-col items-center px-4 text-sm text-muted-foreground sm:px-6">
+    <div aria-live="polite" className="max-w-full">
+      {on && (
+        <p data-working className="flex max-w-full items-center gap-2.5 pb-5 text-center wrap-anywhere">
           {on}
           <span aria-hidden className="flex shrink-0 gap-1">
             {["0ms", "150ms", "300ms"].map((animationDelay) => (
@@ -18,8 +18,9 @@ export const Working = ({ on, children }: { on: string | null; children?: ReactN
             ))}
           </span>
         </p>
-        {children}
-      </div>
-    )}
+      )}
+    </div>
+    {/* Outside of what is announced, because it changes every second. */}
+    {on && children}
   </div>
 );

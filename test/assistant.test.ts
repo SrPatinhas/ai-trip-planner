@@ -33,7 +33,7 @@ describe("LlmAssistant", () => {
       JSON.stringify({ changes: { ...nothing, destination: "Rome" }, pick: null, watch: null, answer: null }),
     );
     const reading = await new LlmAssistant(model).read("Rome please", context);
-    expect(reading).toEqual({ changes: { ...nothing, destination: "Rome" }, dates: null, view: null, stops: null, pick: null, watch: null, answer: null });
+    expect(reading).toEqual({ changes: { ...nothing, destination: "Rome" }, dates: null, compare: null, view: null, stops: null, pick: null, watch: null, answer: null });
 
     const prompt = JSON.stringify(model.doGenerateCalls[0]!.prompt);
     expect(prompt).toContain("Today is 2027-03-01");
@@ -52,6 +52,16 @@ describe("LlmAssistant", () => {
     expect((await silent().read("skip Pisa", { ...context, stops: ["Siena, 1 night"] })).stops).toBeNull();
     expect((await silent().read("Skip Siena, provided the hotel is refundable", { ...context, stops: ["Siena, 1 night"] })).stops).toBeNull();
     expect(JSON.stringify(model.doGenerateCalls[0]!.prompt)).toContain("Siena, 1 night");
+  });
+
+  it("compares two months or dates, but not one alone", async () => {
+    const read = async (...options: object[]) =>
+      (await new LlmAssistant(modelReturning(JSON.stringify({ changes: nothing, compare: { options, nights: 4 }, pick: null, watch: null, answer: null }))).read("May or June?", { ...context, asksNights: true })).compare;
+    expect(await read({ month: "2027-05" }, { month: "2027-06" })).toEqual({ options: [{ month: "2027-05" }, { month: "2027-06" }], nights: 4 });
+    const silent = new LlmAssistant(modelReturning(JSON.stringify({ changes: nothing, pick: null, watch: null, answer: null })));
+    expect((await silent.read("Is May nice?", context)).compare).toBeNull();
+    // The LLM sometimes misses a plain one.
+    expect((await read({ month: "2027-05" }, { month: null }))?.options).toEqual([{ month: "2027-05" }, { month: "2027-06" }]);
   });
 
   it("fails when the LLM does not return the expected data", async () => {

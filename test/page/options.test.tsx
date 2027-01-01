@@ -124,7 +124,7 @@ it("counts the nights at the stay and not the one on the plane", () => {
   const { unmount } = render(<TripOverview trip={overnight} />);
   expect(screen.getByText("3 nights")).toBeTruthy();
   unmount();
-  render(<DateOptions trip={{ ...overnight, alternatives: [{ id: "b", letter: "B", departOn: "2027-05-19", returnOn: "2027-05-23", flights: trip.flights, transport: trip.transport, stays: trip.stays }] } as TripState} onAdd={nothing} onChoose={nothing} onPrice={nothing} onRemove={nothing} />);
+  render(<DateOptions trip={{ ...overnight, alternatives: [{ id: "b", letter: "B", departOn: "2027-05-19", returnOn: "2027-05-23", flights: trip.flights, transport: trip.transport, stays: trip.stays }] } as TripState} onAdd={nothing} onChoose={nothing} onPrice={nothing} onRemove={nothing} onTake={nothing} />);
   expect(within(screen.getByRole("listitem", { name: "Option A" })).getByText("3 nights")).toBeTruthy();
 });
 

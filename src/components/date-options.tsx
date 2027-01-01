@@ -21,6 +21,8 @@ export interface DateActions {
   onChoose: (id: string) => Promise<string | null>;
   onPrice: (id: string) => Promise<string | null>;
   onRemove: (id: string) => Promise<string | null>;
+  /** Takes dates from a comparison. Without a departure, the best ones of the option. */
+  onTake: (researchId: string, option: string, departOn: string | null) => Promise<string | null>;
 }
 
 /** The part of the planner that compares dates and adds others. */
@@ -82,7 +84,7 @@ export function DateOptions({ trip, ...actions }: { trip: TripState } & DateActi
   );
 }
 
-interface DateCardsProps extends Omit<DateActions, "onAdd"> {
+interface DateCardsProps extends Omit<DateActions, "onAdd" | "onTake"> {
   trip: TripState;
   /** Gets the focus when a pressed button goes away. */
   next: RefObject<HTMLElement | null>;

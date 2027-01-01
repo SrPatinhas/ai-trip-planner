@@ -1,0 +1,314 @@
+import { env, runInDurableObject } from "cloudflare:test";
+import { exports } from "cloudflare:workers";
+import { getAgentByName } from "agents";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { inventedPrices } from "../evals/checks";
+import { DateResearcher } from "../src/agent/date-researcher";
+import { dateOptions } from "../src/agent/date-options";
+import { DemoAssistant } from "../src/agent/demo-assistant";
+import { shownList, type TripState } from "../src/agent/state";
+import type { TripAgent } from "../src/agent/trip-agent";
+import { bestDates, type DateResearch, lowestOption, namedDates, noTask, planResearch, rangeOf, readNights, readWishes, type ResearchOption, tally } from "../src/domain/date-research";
+import { DAILY_LIMITS } from "../src/domain/limits";
+import { emptyDetails } from "../src/domain/trip";
+import { DemoFlights } from "../src/providers/demo-flights";
+import { DemoStays } from "../src/providers/demo-stays";
+import { UnclearPlaceError } from "../src/providers/errors";
+import { HttpError } from "../src/providers/http";
+import worker from "../src/server";
+
+const TODAY = "2027-01-01";
+const euros = (...amounts: number[]) => tally(amounts.map((amount) => ({ amount, currency: "EUR" })));
+const done = (...amounts: number[]) => ({ status: "done" as const, prices: euros(...amounts), problem: null });
+
+describe("the dates to search", () => {
+  const departures = (...months: string[]) => planResearch(months.map((month) => ({ month })), 4, TODAY).map(({ dates }) => dates.map(({ departOn }) => departOn));
+
+  it("takes Tuesdays and Fridays, spread over the month", () => {
+    const [february] = departures("2027-02", "2027-06");
+    expect(february).toEqual(["2027-02-02", "2027-02-05", "2027-02-09", "2027-02-12", "2027-02-16", "2027-02-19", "2027-02-23", "2027-02-26"]);
+    // October has nine of them. The first and last stay.
+    const [october] = departures("2027-10", "2027-06");
+    expect(october).toHaveLength(8);
+    expect([october![0], october!.at(-1)]).toEqual(["2027-10-01", "2027-10-29"]);
+  });
+
+  it("never searches more than 16 dates", () => {
+    const all = (...months: string[]) => departures(...months).map((days) => days.length);
+    expect(all("2027-05", "2027-06")).toEqual([8, 8]);
+    expect(all("2027-05", "2027-06", "2027-07")).toEqual([5, 5, 5]);
+    expect(all("2027-05", "2027-06", "2027-07", "2027-08")).toEqual([4, 4, 4, 4]);
+  });
+
+  it("leaves out the days of this month that have passed", () => {
+    const [option] = planResearch([{ month: "2027-01" }, { month: "2027-02" }], 2, "2027-01-20");
+    expect(option!.dates.map(({ departOn, returnOn }) => [departOn, returnOn])).toEqual([["2027-01-22", "2027-01-24"], ["2027-01-26", "2027-01-28"], ["2027-01-29", "2027-01-31"]]);
+    expect(readWishes([{ month: "2027-01" }, { month: "2027-02" }], "2027-01-29")).toEqual({ problem: "There is no day left to leave in January 2027." });
+  });
+
+  it("keeps the return date of an exact date", () => {
+    const [exact, open] = planResearch([{ departOn: "2027-05-12", returnOn: "2027-05-20" }, { departOn: "2027-06-28", returnOn: null }], 4, TODAY);
+    expect([exact!.label, open!.label]).toEqual(["12 – 20 May 2027", "28 Jun – 2 Jul 2027"]);
+  });
+
+  it("refuses what it can't compare", () => {
+    const problem = (...options: Parameters<typeof readWishes>[0]) => (readWishes(options, TODAY) as { problem?: string }).problem;
+    expect(problem({ month: "2027-05" }, { month: "2027-05" })).toMatch(/at least two/);
+    expect(problem({ month: "2026-05" }, { month: "2027-06" })).toMatch(/no day left/);
+    expect(problem({ departOn: "2026-12-30" }, { month: "2027-06" })).toMatch(/after today/);
+    expect(problem({ departOn: "2027-05-12", returnOn: "2027-05-10" }, { month: "2027-06" })).toMatch(/after the departure/);
+    expect(problem({ month: "2027-13" }, { departOn: "2027-02-30" }, { month: "soon" })).toMatch(/at least two/);
+    expect(problem(...["05", "06", "07", "08", "09"].map((month) => ({ month: `2027-${month}` })))).toMatch(/^I can compare 4/);
+  });
+
+  it.each<[string, boolean, number | null]>([
+    ["4 nights", false, 4], ["for a week in May", false, 7], ["two weeks", false, 14], ["a 3-night trip", false, 3],
+    ["four", true, 4], ["4", true, 4], ["4", false, null], ["May or June", true, null], ["0 nights", false, null], ["99 nights", false, null],
+  ])("reads the nights in %s", (text, asked, nights) => expect(readNights(text, asked)).toBe(nights));
+});
+
+describe("the prices", () => {
+  const date = (departOn: string, flights: number[], stays: number[]) => ({ departOn, returnOn: `${departOn.slice(0, 8)}28`, flights: done(...flights), stays: done(...stays) });
+  const option = (id: string, ...dates: ResearchOption["dates"]): ResearchOption => ({ id, label: id, isMonth: true, dates });
+
+  it("gives the lowest, average and highest of everything that was found", () => {
+    expect(rangeOf([...euros(100, 200), ...euros(60, 340.02)])).toEqual({
+      lowest: { amount: 60, currency: "EUR" }, average: { amount: 175.01, currency: "EUR" }, highest: { amount: 340.02, currency: "EUR" }, count: 4, left: 0,
+    });
+    expect(rangeOf([])).toBeNull();
+  });
+
+  it("never adds up two currencies, and says what was left out", () => {
+    const range = rangeOf(tally([{ amount: 10, currency: "USD" }, { amount: 100, currency: "EUR" }, { amount: 200, currency: "EUR" }]));
+    expect(range).toMatchObject({ lowest: { amount: 100, currency: "EUR" }, count: 2, left: 1 });
+  });
+
+  it("finds the dates with the lowest flight and stay together", () => {
+    const may = option("May", date("2027-05-04", [100], [300]), date("2027-05-07", [150], [200, 900]), { ...date("2027-05-11", [1], []), stays: { ...noTask, status: "failed" } });
+    expect(bestDates(may)).toMatchObject({ dates: { departOn: "2027-05-07" }, total: { amount: 350 } });
+    const june = option("June", date("2027-06-04", [100], [100]));
+    expect(lowestOption([may, june])).toBe("June");
+    expect(lowestOption([june, option("July", date("2027-07-02", [100], [100]))])).toBeNull();
+    // A missing price could be lower than all others.
+    expect(lowestOption([june, option("July")])).toBeNull();
+  });
+});
+
+describe("naming one of them", () => {
+  const options = planResearch([{ month: "2027-05" }, { month: "2027-06" }], 4, TODAY);
+  it.each<[string, string | null, string | null]>([
+    ["May", "1", null], ["Let's take June!", "2", null], ["I'll go with june 2027 please", "2", null], ["in May", "1", null], ["go for May then", "1", null],
+    ["18 May", "1", "2027-05-18"], ["let's leave on Tuesday 18 May", null, null], ["the 18th of May", "1", "2027-05-18"], ["June 4th, please", "2", "2027-06-04"],
+    ["19 May", null, null], ["Is May warmer?", null, null], ["not May", null, null], ["May or June", null, null], ["", null, null],
+  ])("understands %s", (text, option, departOn) => expect(namedDates(text, options)).toEqual(option && { option, departOn }));
+
+  it("needs more than the month when two dates are in it", () => {
+    const exact = planResearch([{ departOn: "2027-05-12", returnOn: null }, { departOn: "2027-05-18", returnOn: null }], 4, TODAY);
+    expect(namedDates("May", exact)).toBeNull();
+    expect(namedDates("12 May", exact)).toEqual({ option: "1", departOn: "2027-05-12" });
+  });
+});
+
+describe("the demo's reader", () => {
+  const read = (text: string) => new DemoAssistant().read(text, { today: TODAY, details: emptyDetails, asked: null, options: [], history: [] });
+  it.each<[string, unknown]>([
+    ["Is May or June better for Rome?", [{ month: "2027-05" }, { month: "2027-06" }]],
+    ["Should we go on 12 May or 9 June?", [{ departOn: "2027-05-12", returnOn: null }, { departOn: "2027-06-09", returnOn: null }]],
+    ["12 to 16 May or June 2028?", [{ departOn: "2027-05-12", returnOn: "2027-05-16" }, { month: "2028-06" }]],
+    ["Compare May and June", [{ month: "2027-05" }, { month: "2027-06" }]],
+    ["we may go in July, August or September", [{ month: "2027-07" }, { month: "2027-08" }, { month: "2027-09" }]],
+  ])("compares in %s", async (text, options) => expect((await read(text)).compare?.options).toEqual(options));
+
+  it("reads the rest of the sentence too", async () => {
+    expect(await read("Is May or June better for Rome from Lisbon for 2 people?")).toMatchObject({ changes: { origin: "Lisbon", destination: "Rome", travellers: 2 } });
+  });
+  it.each(["Lisbon to Rome, 12 to 16 May", "Lisbon to Rome in May", "the best hotel from 12 May to 16 May", "Lisbon to Rome on 12 May, returning on 16 May, the cheapest", "leave 12 May and come back 16 May or so", "hotel or apartment in May"])("does not compare in %s", async (text) =>
+    expect((await read(text)).compare).toBeUndefined(),
+  );
+});
+
+const year = new Date().getUTCFullYear() + 1;
+const QUESTION = `Is May ${year} or June ${year} better for Rome from Lisbon for 2 people, 4 nights?`;
+
+async function start() {
+  const agent = await getAgentByName(exports.TripAgent, crypto.randomUUID());
+  const inside = <Result>(action: (instance: TripAgent) => Result | Promise<Result>) => runInDurableObject(agent, action);
+  await agent.setTimeZone("UTC", true);
+  const state = () => inside((instance) => instance.state);
+  const say = async (text: string, seen?: string) => {
+    expect(await agent.sendMessage(text, seen)).toBeNull();
+    const now = await state();
+    expect(inventedPrices(now)).toEqual([]);
+    return now;
+  };
+  /** The agents that are left inside the trip. */
+  const left = () => inside((instance) => instance.dynamicAgents.list(DateResearcher).length);
+  return { agent, inside, state, say, left };
+}
+const last = ({ messages }: TripState) => messages.at(-1)!.text;
+
+describe("a comparison", () => {
+  beforeEach(async () => {
+    vi.restoreAllMocks();
+    await runInDurableObject(exports.UsageLimits.getByName("all-visitors"), (_instance, { storage }) => {
+      for (const table of ["usage", "totals"]) storage.sql.exec(`DELETE FROM ${table}`);
+    });
+  });
+
+  it("asks for what is missing, then sends an agent after each month", async () => {
+    const { say, left } = await start();
+    expect(last(await say(`Is May ${year} or June ${year} better for Rome?`))).toBe("Where are you travelling from?");
+    expect(last(await say("Lisbon"))).toMatch(/^How many adults/);
+    expect(last(await say("2"))).toBe("How many nights would you like to stay?");
+    const after = await say("4");
+    expect(after.research).toMatchObject({ status: "ready", nights: 4, trip: { origin: "Lisbon", destination: "Rome", travellers: 2, stayType: "hotel" } });
+    expect(after.research!.options.map(({ dates }) => dates.length)).toEqual([8, 8]);
+    expect(after.research!.options.every(({ dates }) => dates.every(({ flights, stays }) => flights.status === "done" && stays.status === "done"))).toBe(true);
+    expect(last(after)).toMatch(new RegExp(`^I compared May ${year} and June ${year} for 2 travellers from Lisbon to Rome, with hotels anywhere in Rome\\. May ${year}: flights from €.*Which one would you like\\?`));
+    expect(shownList(after)).toBe("research");
+    // The budget was not needed for it, and no search of the trip was used.
+    expect(after.details.budget).toBeNull();
+    expect(after.flights.status).toBe("idle");
+    expect(await left()).toBe(0);
+  });
+
+  it.each([["let's take June", "06"], ["the second one", "06"], ["May", "05"]])("goes on with %s", async (text, month) => {
+    const { say } = await start();
+    await say(QUESTION);
+    const after = await say(text);
+    expect(after.details.departOn).toMatch(new RegExp(`^${year}-${month}-`));
+    expect(after.research).toBeNull();
+    expect(last(after)).toMatch(/^Your trip is now from .*What is your total budget/);
+  });
+
+  it("takes any of the searched dates by tap, and only from the comparison on screen", async () => {
+    const { agent, say, state } = await start();
+    const { research } = await say(QUESTION);
+    const { departOn, returnOn } = research!.options[1]!.dates[3]!;
+    expect(await agent.takeResearched("another", "2", departOn)).toMatch(/have changed/);
+    expect(await agent.takeResearched(research!.id, "2", "2020-01-01")).toMatch(/no price/);
+    expect((await state()).details.departOn).toBeNull();
+    expect(await agent.takeResearched(research!.id, "2", departOn)).toBeNull();
+    expect((await state()).details).toMatchObject({ departOn, returnOn });
+  });
+
+  it("keeps the dates of a trip that had some as another option, and looks up fresh prices", async () => {
+    const { agent, say } = await start();
+    await agent.updateDetails({ origin: "Lisbon", destination: "Rome", departOn: `${year}-03-02`, returnOn: `${year}-03-09`, travellers: 2, budget: 900, needsTransport: false });
+    const compared = await say(`Is May ${year} or June ${year} better?`);
+    // The nights are the ones of the trip.
+    expect(compared.research).toMatchObject({ status: "ready", nights: 7 });
+    expect(compared.details.departOn).toBe(`${year}-03-02`);
+    const after = await say("May");
+    expect(dateOptions(after).map(({ letter, departOn }) => `${letter} ${departOn}`)).toEqual([`A ${year}-03-02`, `B ${after.details.departOn}`]);
+    expect(after.option.letter).toBe("B");
+    expect(after.flights).toMatchObject({ status: "ready" });
+    expect(after.flights.options[0]!.outbound.departAt).toContain(after.details.departOn);
+  });
+
+  it("goes on without a date that can't be searched, and says so", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const real = DemoFlights.prototype.search;
+    vi.spyOn(DemoFlights.prototype, "search").mockImplementation(function (this: DemoFlights, query) {
+      return query.departOn.endsWith("-14") ? Promise.reject(new Error("down")) : real.call(this, query);
+    });
+    const { say } = await start();
+    const after = await say(`Should we leave on 14 May ${year} or 9 June ${year} from Lisbon to Rome for 1 person, 4 nights?`);
+    expect(after.research!.options[0]!.dates[0]).toMatchObject({ flights: { status: "failed", problem: "The flight search didn't answer." }, stays: { status: "done" } });
+    expect(after.research!.options[1]!.dates[0]!.flights.status).toBe("done");
+    expect(last(after)).toContain("Not every date had both prices: 0 of 1 in 14 – 18 May");
+  });
+
+  it("tries twice more when the provider is too busy", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(-0.99);
+    const real = DemoStays.prototype.search;
+    let refused = 0;
+    vi.spyOn(DemoStays.prototype, "search").mockImplementation(function (this: DemoStays, query) {
+      return refused++ < 2 ? Promise.reject(new HttpError("x", 429, null)) : real.call(this, query);
+    });
+    const { say } = await start();
+    const after = await say(`14 May ${year} or 9 June ${year} from Lisbon to Rome for 1 person, 4 nights?`);
+    expect(after.research!.options.every(({ dates }) => dates[0]!.stays.status === "done")).toBe(true);
+    expect(refused).toBe(4);
+  });
+
+  it("asks which place is meant, and that costs no comparison", async () => {
+    const real = DemoFlights.prototype.search;
+    vi.spyOn(DemoFlights.prototype, "search").mockImplementation(function (this: DemoFlights, query) {
+      return query.destination === "Rome" ? Promise.reject(new UnclearPlaceError("Rome", ["Rome, Italy", "Rome, United States"], true)) : real.call(this, query);
+    });
+    const { agent, say, state } = await start();
+    const unclear = await say(QUESTION);
+    expect(last(unclear)).toBe("There is more than one Rome. Do you mean “Rome, Italy” or “Rome, United States”?");
+    expect(unclear.research).toMatchObject({ status: "waiting", options: [] });
+    await agent.updateDetails({ destination: "Rome, Italy" });
+    expect((await state()).research).toMatchObject({ status: "ready", trip: { destination: "Rome, Italy" } });
+    const counts = await runInDurableObject(exports.UsageLimits.getByName("all-visitors"), (_instance, { storage }) => storage.sql.exec("SELECT count FROM totals WHERE what = 'comparisons'").toArray());
+    expect(counts).toEqual([{ count: 1 }]);
+  });
+
+  it("stops at its daily limit, and the trip goes on", async () => {
+    const { agent, say } = await start();
+    for (let used = 0; used < DAILY_LIMITS.comparisons.browser; used++) expect((await say(QUESTION)).research?.status).toBe("ready");
+    const after = await say(QUESTION);
+    expect(last(after)).toMatch(/daily limit for date comparisons/);
+    expect(after.research).toBeNull();
+    await agent.updateDetails({ departOn: `${year}-05-12`, returnOn: `${year}-05-16`, budget: 900, needsTransport: false });
+    expect((await say("hello")).flights.status).toBe("ready");
+  });
+
+  it("closes when asked, and when the trip changes around it", async () => {
+    const { agent, say, state } = await start();
+    await say(QUESTION);
+    expect(last(await say("Close the comparison."))).toMatch(/^I closed the comparison\. What day do you want to leave/);
+    await say(QUESTION);
+    await agent.updateDetails({ travellers: 3 });
+    const after = await state();
+    expect(after.research).toBeNull();
+    expect(last(after)).toMatch(/so I closed the comparison/);
+  });
+
+  it("is marked as stopped after a restart, and can start again", async () => {
+    const { inside, say, left, state } = await start();
+    const { research } = await say(QUESTION);
+    await inside(async (instance) => {
+      await instance.dynamicAgents.get(DateResearcher, "left-over");
+      instance.setState({ ...instance.state, research: { ...(research as DateResearch), status: "searching" } });
+      await instance.onStart();
+    });
+    expect((await state()).research?.status).toBe("stopped");
+    expect(await left()).toBe(0);
+    expect((await say("Compare the dates again.")).research).toMatchObject({ status: "ready", nights: 4 });
+  });
+
+  it("leaves nothing behind when the trip is deleted during the search", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    let calls = 0;
+    let release = () => {};
+    const wait = new Promise<void>((resolve) => (release = resolve));
+    vi.spyOn(DemoFlights.prototype, "search").mockImplementation(async () => {
+      calls++;
+      await wait;
+      return [];
+    });
+    const { agent, state } = await start();
+    const sent = Promise.resolve(agent.sendMessage(QUESTION)).catch(() => null);
+    await vi.waitFor(() => expect(calls).toBe(8));
+    await agent.clearData((await state()).tripId);
+    release();
+    await sent;
+    expect(calls).toBe(8);
+    await vi.waitFor(async () => {
+      const again = await getAgentByName(exports.TripAgent, agent.name!);
+      expect(await runInDurableObject(again, (instance: TripAgent) => [instance.state.research, instance.dynamicAgents.list(DateResearcher).length])).toEqual([null, 0]);
+    });
+  });
+
+  it("can't be reached from outside", async () => {
+    const id = crypto.randomUUID();
+    for (const path of [`/agents/date-researcher/${id}`, `/agents/trip-agent/${id}/sub/date-researcher/x`]) {
+      const response = await worker.fetch(new Request(`https://example.com${path}`, { headers: { Upgrade: "websocket" } }), env as Env);
+      expect(response.status, path).not.toBe(101);
+    }
+  });
+});

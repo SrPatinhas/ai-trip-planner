@@ -61,6 +61,8 @@ export default defineConfig((ctx) => ({
     exports: {
       TripAgent: exports.durableObject({ storage: "sqlite" }),
       UsageLimits: exports.durableObject({ storage: "sqlite" }),
+      // A trip starts these inside itself, which needs no storage of their own. Only the test runner asks for it.
+      ...((ctx.mode === "test" || ctx.mode === "eval") && { DateResearcher: exports.durableObject({ storage: "sqlite" }) }),
       BookingWorkflow: exports.workflow({ name: "trip-booking" }),
     },
   },

@@ -3,6 +3,7 @@ import { shownList } from "../../agent/state";
 import type { PlannerTab } from "../../lib/stage";
 import { type DateActions, DateCards } from "../date-options";
 import { OptionCards } from "./option-cards";
+import { ResearchCards } from "./research-cards";
 
 interface ShownListProps extends Pick<ComponentProps<typeof OptionCards>, "trip" | "onChoose" | "onView" | "next"> {
   onPlanner: (tab: PlannerTab) => void;
@@ -13,6 +14,7 @@ interface ShownListProps extends Pick<ComponentProps<typeof OptionCards>, "trip"
 export function ShownList({ trip, onChoose, onPlanner, onView, dates, next }: ShownListProps) {
   const list = shownList(trip);
   if (!list) return null;
+  if (list === "research") return <ResearchCards research={trip.research!} busy={trip.busy} onTake={dates.onTake} next={next} />;
   if (list !== "dates") return <OptionCards trip={trip} list={list} onChoose={onChoose} onDetails={() => onPlanner(list)} onView={onView} next={next} />;
   return (
     <section aria-label="Dates to choose from">
