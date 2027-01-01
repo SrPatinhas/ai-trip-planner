@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { type BookingItem, CLEAR_PROBLEMS, unresolved } from "../domain/booking";
 import { type ConnectedTrip, connectTrip } from "../lib/all-trips";
 import { type Conversation, forgetTrip } from "../lib/browser-id";
@@ -18,15 +18,18 @@ interface DeleteConversationProps {
   conversation: Conversation;
   /** Also runs when the user keeps it. */
   onClose: () => void;
+  /** Runs before anything is deleted, so that the page can leave the trip. */
+  onDelete: () => Promise<void>;
   /** Once the server and this browser have nothing left of it. */
   onDeleted: () => void;
 }
 
 /** Asks before it deletes one trip of the list, which may not be the open one. It first looks for bookings that would be left behind. */
-export function DeleteConversation({ conversation, onClose, onDeleted }: DeleteConversationProps) {
+export function DeleteConversation({ conversation, onClose, onDelete, onDeleted }: DeleteConversationProps) {
   const { id, tripId: savedTrip } = conversation;
   const [step, setStep] = useState<Step>({ name: "checking" });
   const [attempt, setAttempt] = useState(1);
+  const deleted = useRef(false);
 
   useEffect(() => {
     let current = true;
@@ -57,6 +60,7 @@ export function DeleteConversation({ conversation, onClose, onDeleted }: DeleteC
     setStep({ name: "deleting" });
     const { tripId } = trip.state;
     try {
+      await onDelete();
       await trip.delete(bookings.map(({ approvalId }) => approvalId!));
       // When another trip answered, the saved one is gone: its deletion finished after an earlier try gave up.
       const gone = savedTrip && savedTrip !== tripId ? [tripId, savedTrip] : [tripId];
@@ -64,6 +68,7 @@ export function DeleteConversation({ conversation, onClose, onDeleted }: DeleteC
         await unsubscribeFromPush(one);
         await forgetTrip(id, one);
       }
+      deleted.current = true;
       onDeleted();
     } catch (error) {
       console.error(error);
@@ -75,7 +80,8 @@ export function DeleteConversation({ conversation, onClose, onDeleted }: DeleteC
   return (
     // While it is being deleted, closing would hide whether it worked.
     <AlertDialog open onOpenChange={(open) => !open && step.name !== "deleting" && onClose()}>
-      <AlertDialogContent>
+      {/* After a deletion, what opened this is gone, so the focus goes to the open trip. */}
+      <AlertDialogContent finalFocus={() => (deleted.current ? document.querySelector<HTMLElement>("h1") : true)}>
         <AlertDialogTitle>
           {step.name === "asking" && step.bookings.length > 0 ? `"${title}" still has bookings` : `Delete "${title}"?`}
         </AlertDialogTitle>

@@ -130,6 +130,20 @@ it("renames a chat in a popup that starts with its name, and goes back to the de
   expect(await screen.findByRole("button", { name: /^Paris/ })).toBeTruthy();
 });
 
+it("lists a new chat once something happened in it", async () => {
+  render(<App />);
+  const first = await openId();
+  expect(screen.getByText(/appears here with your first message/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /^New trip/ })).toBeNull();
+  await act(() => use(first, `trip-${first}`));
+  await userEvent.click(screen.getByRole("button", { name: "New chat" }));
+  await waitFor(async () => expect(await openId()).not.toBe(first));
+  expect(screen.queryByRole("button", { name: /^New trip/ })).toBeNull();
+  const second = await openId();
+  await act(() => browser.describeConversation(second, { destination: null, departOn: null, returnOn: null, lastMessageId: "m2" }, true));
+  expect(await screen.findByRole("button", { name: /^New trip/ })).toBeTruthy();
+});
+
 describe("deleting one chat of the list", () => {
   const open = async () => {
     render(<App />);
@@ -154,6 +168,27 @@ describe("deleting one chat of the list", () => {
     expect(removed).toEqual([second]);
     expect(await openId()).toBe(first);
     await waitFor(() => expect(screen.queryByText("Paris")).toBeNull());
+  });
+
+  it("opens a new chat behind the popup when the open one goes, without loading the page again", async () => {
+    render(<App />);
+    const first = await openId();
+    await act(() => use(first, `trip-${first}`));
+    const order: string[] = [];
+    vi.mocked(connectTrip).mockImplementation(async (id) => ({
+      id, state: { tripId: `trip-${id}`, booking: null } as never, close: () => {},
+      delete: async () => void order.push(id, screen.getByTestId("open").textContent!),
+    }));
+    await userEvent.click(await screen.findByRole("button", { name: "Options for Rome" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Delete it" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    const now = await openId();
+    expect(now).not.toBe(first);
+    // The page had left the trip before anything was deleted.
+    expect(order).toEqual([first, now]);
+    expect((await browser.openBrowser())).toMatchObject({ openId: now, conversations: [{ id: now }] });
+    expect(screen.queryByText("Rome")).toBeNull();
   });
 
   it("shows the bookings that would stay behind, and names them to the server", async () => {

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import {
   type Browser,
+  type Conversation,
   describeConversation,
   onConversationsChange,
   openBrowser,
@@ -25,7 +26,7 @@ export function App() {
   const [moved, setMoved] = useState(false);
   const [settings, setSettings] = useState(false);
   const [deletingAll, setDeletingAll] = useState(false);
-  const [deletingId, setDeletingId] = useState<string>();
+  const [deleting, setDeleting] = useState<Conversation>();
   const [renamingId, setRenamingId] = useState<string>();
   const [name, setName] = useSavedText("name", "");
 
@@ -47,12 +48,20 @@ export function App() {
   const saved = browser.saved && summary !== undefined;
 
   const renaming = conversations.find(({ id }) => id === renamingId);
-  const deleting = conversations.find(({ id }) => id === deletingId);
 
   function open(id: string) {
     setMoved(true);
     setBrowser({ ...browser!, openId: id });
     void rememberOpen(id).catch(console.error);
+  }
+
+  /** Shows a new conversation in place of one that is about to be deleted. */
+  async function replace(id: string) {
+    const started = await startConversation(id);
+    const next = await openBrowser();
+    if (!started || !next.saved) throw new Error("Could not start a conversation");
+    // At once, or the page would still show the old trip while it is being deleted.
+    flushSync(() => setBrowser({ ...next, openId: started }));
   }
 
   async function start() {
@@ -88,7 +97,7 @@ export function App() {
           onStart: saved ? start : undefined,
           onPin: saved ? (id, pinned) => void pinConversation(id, pinned).catch(console.error) : undefined,
           onRename: saved ? setRenamingId : undefined,
-          onDelete: saved ? setDeletingId : undefined,
+          onDelete: saved ? (id) => setDeleting(conversations.find((conversation) => conversation.id === id)) : undefined,
           onSettings: () => setSettings(true),
         }}
       />
@@ -102,14 +111,11 @@ export function App() {
       {deleting && (
         <DeleteConversation
           conversation={deleting}
-          onClose={() => setDeletingId(undefined)}
-          // The open trip is gone, so the page starts again with the latest of the others.
-          onDeleted={() => {
-            if (deleting.id === openId) return location.reload();
-            flushSync(() => setDeletingId(undefined));
-            // The row with the menu is gone, so the focus goes to the open trip.
-            document.querySelector<HTMLElement>("h1")?.focus();
+          onClose={() => setDeleting(undefined)}
+          onDelete={async () => {
+            if (deleting.id === openId) await replace(openId);
           }}
+          onDeleted={() => setDeleting(undefined)}
         />
       )}
       <Settings

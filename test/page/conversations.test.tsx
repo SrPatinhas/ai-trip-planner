@@ -80,6 +80,15 @@ describe("the conversations of a browser", () => {
     expect(after.conversations).toHaveLength(2);
   });
 
+  it("makes room for a new one in place of one that is deleted, also at the limit", async () => {
+    let last = "";
+    for (let count = 0; count < MAX_CONVERSATIONS; count++) last = await use("Rome");
+    expect(await startConversation()).toBeUndefined();
+    const started = await startConversation(last);
+    expect(started).toBeTruthy();
+    expect(started).not.toBe(last);
+  });
+
   it("stops at the limit", async () => {
     for (let n = 0; n < MAX_CONVERSATIONS; n++) await use(`Place ${n}`);
     await startConversation();
