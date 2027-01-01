@@ -462,6 +462,8 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       return null;
     }
 
+    // Not `lastFailure`, because the next message can start before this one goes on.
+    let failure: unknown = null;
     await this.work(async () => {
       // From here on, only the cleaned message is stored and sent to the LLM.
       const { text: message, removed } = removePrivateDetails(typed, this.tripToday());
@@ -615,9 +617,9 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       if (changed || picked) await this.continueTrip(lead);
       const { text: reply } = await this.setWatch(watch);
       this.say("assistant", changed || picked ? reply : [...lead, reply].filter(Boolean).join(" "));
-    });
+    }, (error) => (failure = error));
     // It cost nothing, so the user doesn't lose one of the messages of the day.
-    if (isAiUsedUp(this.lastFailure) && !this.state.cleared) await this.refund("messages", day);
+    if (isAiUsedUp(failure) && !this.state.cleared) await this.refund("messages", day);
     return null;
   }
 
@@ -1652,13 +1654,13 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
    * Runs one action at a time, so two of them can never change the trip at once.
    * Returns why it did not do what was asked, or null.
    */
-  private async work(action: () => Promise<void>): Promise<string | null> {
+  private async work(action: () => Promise<void>, onFailure?: (error: unknown) => void): Promise<string | null> {
     this.assertReady();
     this.update({ busy: true });
     this.lastFailure = null;
     this.refusal = null;
     let refusal: string | null = null;
-    this.current = this.finish(action).then(() => {
+    this.current = this.finish(action, onFailure).then(() => {
       refusal = this.refusal;
     });
     await this.current;
@@ -1671,11 +1673,12 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     this.say("assistant", text);
   }
 
-  private async finish(action: () => Promise<void>): Promise<void> {
+  private async finish(action: () => Promise<void>, onFailure?: (error: unknown) => void): Promise<void> {
     try {
       await action();
     } catch (error) {
       this.lastFailure = error;
+      onFailure?.(error);
       if (this.state.cleared) return;
       console.error("An action failed", error);
       const text = explainFailure(error);

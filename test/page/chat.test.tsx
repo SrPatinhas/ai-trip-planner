@@ -159,10 +159,16 @@ it("takes away a failed message that the agent has after all, and keeps what was
 });
 
 it("knows which failed messages the agent has", () => {
-  const failed = ["a", "b"].map((id) => ({ id, text: id, listId: null, problem: "No." }));
+  const failed = ["a", "b"].map((id) => ({ id, text: id, listId: null, problem: "No.", after: null }));
   const now = { draft: "for three", failed };
-  expect(withoutReceived(now, new Set(["a"]))).toEqual({ draft: "for three", failed: [failed[1]] });
-  expect(withoutReceived(now, new Set())).toBe(now);
+  const a: ChatMessage = { id: "a", role: "user", text: "a" };
+  const error = (id: string): ChatMessage => ({ id, role: "assistant", text: "Used up.", error: { messageId: "a", seen: null } });
+  expect(withoutReceived(now, [a])).toEqual({ draft: "for three", failed: [failed[1]] });
+  expect(withoutReceived(now, [])).toBe(now);
+  // Another tab can try again meanwhile, and then the planner's new error counts.
+  const again = { draft: "", failed: [{ ...failed[0]!, after: "e1" }] };
+  expect(withoutReceived(again, [a, error("e1")])).toBe(again);
+  expect(withoutReceived(again, [a, error("e2")]).failed).toEqual([]);
 });
 
 describe("a message that got no answer", () => {

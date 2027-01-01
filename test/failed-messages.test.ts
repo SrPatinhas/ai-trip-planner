@@ -101,6 +101,21 @@ describe("a message that fails", () => {
     expect(refund).toHaveBeenCalledExactlyOnceWith("messages", expect.any(String));
   });
 
+  it("gives back the message of the day when the next one starts right away", async () => {
+    const { agent, refunds } = await start();
+    const refund = await refunds();
+    // The second one has to wait for the first, so the answer takes a moment.
+    await runInDurableObject(agent, (instance: TripAgent) => {
+      const read = async () => {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        throw USED_UP;
+      };
+      Object.assign(instance, { assistant: { read } });
+      return Promise.all([instance.sendMessage("to Rome"), instance.sendMessage("to Paris")]);
+    });
+    expect(refund).toHaveBeenCalledTimes(2);
+  });
+
   it("is said in a call too", async () => {
     const { agent, answer } = await start();
     await answer(USED_UP);
