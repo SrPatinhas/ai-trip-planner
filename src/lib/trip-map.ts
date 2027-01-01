@@ -1,4 +1,4 @@
-import { openPlace, selected, spotOf, type TripState } from "../agent/state";
+import { openPlace, selected, spotOf, staysIn, stopMapName, type TripState } from "../agent/state";
 import { cityOf } from "../domain/cities";
 import type { FlightOffer } from "../domain/flights";
 import { kmBetween, type Point } from "../domain/geo";
@@ -41,11 +41,12 @@ export function flightRoute(trip: MapTrip): FlightRoute | null {
 }
 
 /** Where the user stays, in the order of the trip. The middle of a city is better to see than its airport. */
-export function stayPlaces(trip: MapTrip): MapPlace[] {
-  const { destination } = trip.details;
+export function stayPlaces(trip: MapTrip & Pick<TripState, "stayTown" | "stopMapLocations" | "demo">): MapPlace[] {
+  const destination = staysIn(trip);
   if (!destination || openPlace(trip)) return [];
   const middle = trip.place?.name === destination ? trip.place.at : null;
-  return [destination, ...trip.stops.map((stop) => stop.destination)].flatMap((name, index) => {
+  return [destination, ...trip.stops.map((stop) => stopMapName(trip, stop))].flatMap((name, index) => {
+    if (!name) return [];
     const spot = spotOf(trip, name);
     const at = (index === 0 && middle) || spot?.at;
     return at ? [{ name: cityOf(name), code: spot?.code ?? null, at }] : [];

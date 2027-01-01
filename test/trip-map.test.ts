@@ -2,7 +2,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
 import { getAgentByName } from "agents";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { initialTripState, type TripState } from "../src/agent/state";
+import { initialTripState, stopMapContext, type TripState } from "../src/agent/state";
 import type { TripAgent } from "../src/agent/trip-agent";
 import type { FlightOffer } from "../src/domain/flights";
 import { fitMap, kmBetween, shortestWay } from "../src/domain/geo";
@@ -30,6 +30,13 @@ describe("the line of a flight", () => {
     const length = way.slice(1).reduce((sum, point, index) => sum + kmBetween(way[index]!, point), 0);
     expect(length).toBeCloseTo(kmBetween(LISBON, NEW_YORK), 0);
     expect(shortestWay(ROME, ROME)).toEqual([ROME, ROME]);
+  });
+
+  it("zooms out far enough to fit a polar route", () => {
+    const route = shortestWay({ lat: -43.5, lng: 172.5 }, { lat: 78.25, lng: 15.46 });
+    const { zoom, pins } = fitMap(route, { width: 400, height: 300, margin: 48, isRoute: true });
+    expect(zoom).toBe(0);
+    expect(pins.every(({ left, top }) => left >= 0 && left <= 400 && top >= 0 && top <= 300)).toBe(true);
   });
 
   it("goes on over the edge of the map, and doesn't jump back", () => {
@@ -84,11 +91,27 @@ describe("what the map shows", () => {
   it("shows the middle of the city and not its airport, and then the stops", () => {
     const middle = { lat: 41.89, lng: 12.48 };
     const at = { lat: 43.77, lng: 11.26 };
-    const stops = [{ id: "a", destination: "Florence", area: "anywhere", nights: 2 }, { id: "b", destination: "Nowhere", area: "anywhere", nights: 1 }];
-    const full = { ...trip, stops, place: { name: "Rome, Italy", country: "IT", photo: null, at: middle }, spots: [...trip.spots, { name: "Florence", code: null, at }] };
+    const stops = [{ id: "a", destination: "Florence, Italy", area: "anywhere", nights: 2 }, { id: "b", destination: "Nowhere", area: "anywhere", nights: 1 }];
+    const full = { ...trip, stops, place: { name: "Rome, Italy", country: "IT", photo: null, at: middle }, spots: [...trip.spots, { name: "Florence, Italy", code: null, at }] };
     expect(stayPlaces(full)).toEqual([{ name: "Rome", code: "ROM", at: middle }, { name: "Florence", code: null, at }]);
     expect(stayPlaces({ ...full, place: null })[0]!.at).toEqual(ROME);
   });
+});
+
+it("uses only the current stay search's country for a bare stop", () => {
+  const stop = { id: "p", destination: "Perth", area: "anywhere", nights: 1 };
+  const context = stopMapContext(trip.details.destination, stop);
+  const australia = { lat: -31.95, lng: 115.86 };
+  const scotland = { lat: 56.4, lng: -3.43 };
+  const spots = [...trip.spots, { name: "Perth", code: "PER", at: australia }, { name: "Perth, Australia", code: "PER", at: australia }];
+  const state = { ...trip, stops: [stop], spots };
+  const resolve = (name: string) => ({ ...state, stopMapLocations: { p: { context, name } } });
+  expect(stayPlaces(state).map(({ name }) => name)).toEqual(["Rome"]);
+  expect(stayPlaces(resolve("Perth, Australia")).at(-1)?.at).toEqual(australia);
+  const uk = resolve("Perth, United Kingdom");
+  expect(stayPlaces(uk).map(({ name }) => name)).toEqual(["Rome"]);
+  expect(stayPlaces({ ...uk, spots: [...spots, { name: "Perth, United Kingdom", code: null, at: scotland }] }).at(-1)?.at).toEqual(scotland);
+  expect(stayPlaces({ ...resolve("Perth, Australia"), details: { ...trip.details, destination: "London" } })).toEqual([]);
 });
 
 /** Answers as Duffel and Wikipedia do. */
@@ -129,6 +152,11 @@ describe("finding a place on the map", () => {
     expect(await duffel.spot(heathrow.name)).toEqual({ code: "LHR", at: { lat: 51.47, lng: -0.45 } });
     world([{ ...heathrow, latitude: null }, stansted]);
     expect(await duffel.spot(heathrow.name)).toBeNull();
+  });
+
+  it("finds a country-qualified town when Duffel only knows a namesake abroad", async () => {
+    world([airport("PER", "Perth", "AU", -31.95, 115.86)], [{ title: "Perth", coordinates: [{ lat: 56.4, lon: -3.43, country: "GB" }] }]);
+    expect(await live().spot("Perth, United Kingdom")).toMatchObject({ code: null, at: { lat: 56.4, lng: -3.43 } });
   });
 
   it("asks Wikipedia about a town without an airport", async () => {

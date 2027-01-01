@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { choiceAirportCode, cityOf, endsWithCountry, withCountry, withoutChoiceAirportCode } from "../domain/cities";
+import { choiceAirportCode, cityOf, countryCode, endsWithCountry, withCountry, withoutChoiceAirportCode } from "../domain/cities";
 import { addUp, type Money } from "../domain/money";
 import type { StayOffer, StayQuery } from "../domain/stays";
 import { ANYWHERE, type StayType } from "../domain/trip";
@@ -106,9 +106,16 @@ export class LiteApiStays implements StayProvider {
     }
   }
 
-  async search(query: StayQuery, signal?: AbortSignal): Promise<StayOffer[]> {
+  async search(query: StayQuery, signal?: AbortSignal, onPlaceCountry?: (country: string | null) => void): Promise<StayOffer[]> {
     const [placeId, hotelTypeIds] = await Promise.all([
-      this.findPlace(query, signal),
+      this.findPlace(query, signal).then((place) => {
+        signal?.throwIfAborted();
+        if (onPlaceCountry) {
+          const land = place.formattedAddress?.split(",").at(-1)?.trim();
+          onPlaceCountry(land ? countryCode(land) : null);
+        }
+        return place.placeId;
+      }),
       this.findTypeIds(query.stayType, signal),
     ]);
     const found = await this.request("/v3.0/hotels/rates", rates, {
@@ -198,7 +205,7 @@ export class LiteApiStays implements StayProvider {
     return amount != null && currency ? { amount, currency } : null;
   }
 
-  private async findPlace(query: StayQuery, signal?: AbortSignal): Promise<string> {
+  private async findPlace(query: StayQuery, signal?: AbortSignal): Promise<FoundPlace> {
     const { stayArea, destination, country, near } = query;
     const name = stayArea === ANYWHERE ? destination : `${stayArea}, ${destination}`;
     const ask = async (textQuery: string) =>
@@ -242,7 +249,7 @@ export class LiteApiStays implements StayProvider {
       [place] = await ask(country ? withCountry(name, country) : name);
     }
     if (!place) throw new ProviderError(`I couldn't find "${name}" to search for stays. Try another area.`);
-    return place.placeId;
+    return place;
   }
 
   private async findTypeIds(type: StayType, signal?: AbortSignal): Promise<number[]> {

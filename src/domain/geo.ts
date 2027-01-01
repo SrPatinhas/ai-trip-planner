@@ -84,7 +84,7 @@ export function fitMap(points: Point[], { width, height, margin, maxZoom = MAX_Z
   const [left, right, top, bottom] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
   let zoom = maxZoom;
   const isTooWide = () => (right - left) * TILE * 2 ** zoom > width - 2 * margin || (bottom - top) * TILE * 2 ** zoom > height - 2 * margin;
-  while (zoom > 1 && isTooWide()) zoom--;
+  while (zoom > (isRoute ? 0 : 1) && isTooWide()) zoom--;
 
   const count = 2 ** zoom;
   const size = TILE * count;

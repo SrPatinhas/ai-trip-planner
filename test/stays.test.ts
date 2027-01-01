@@ -170,8 +170,9 @@ describe("LiteApiStays", () => {
       searched.push(JSON.parse(init.body as string).placeId);
       return Response.json({ data: [{ hotelId: "h", roomTypes: [{ offerId: "o", rates: [rate(50)] }] }], hotels: [{ id: "h", name: "Test", country_code: "sk" }] });
     });
+    const resolved: (string | null)[] = [];
     const find = (destination: string, near: string, stayArea = "anywhere") =>
-      new LiteApiStays("sand_example").search({ ...query, destination, stayArea, near });
+      new LiteApiStays("sand_example").search({ ...query, destination, stayArea, near }, undefined, (country) => resolved.push(country));
     await find("Siena", "IT");
     await find("Valencia", "ES");
     await find("Santa Croce", "IT").catch(() => {});
@@ -189,6 +190,7 @@ describe("LiteApiStays", () => {
     expect(await find("Bratislava", "AT")).toMatchObject([{ country: "SK" }]);
     expect(searched).toEqual(["siena", "valencia", "croce", "duomo", "pisa-fallback", "pisa-locality", "cambridge", "cambridge-centre", "right-rome", "mile-house", "luxembourg-city", "bratislava"]);
     expect(asked.slice(-2)).toEqual(["Bratislava, Austria", "Bratislava"]);
+    expect(resolved.slice(-4)).toEqual(["US", "CA", "LU", "SK"]);
   });
 
   it("searches in the country that the flights go to, and drops hotels from another one", async () => {

@@ -35,8 +35,8 @@ it("shows the stops of the chosen flight", async () => {
 });
 
 it("numbers the places of a trip with stops", () => {
-  const stops = [{ id: "a", destination: "Florence", area: "anywhere", nights: 2 }];
-  render(<TripMap trip={{ ...trip, stops, spots: [...trip.spots, { name: "Florence", code: null, at: { lat: 43.77, lng: 11.26 } }] }} />);
+  const stops = [{ id: "a", destination: "Florence, Italy", area: "anywhere", nights: 2 }];
+  render(<TripMap trip={{ ...trip, stops, spots: [...trip.spots, { name: "Florence, Italy", code: null, at: { lat: 43.77, lng: 11.26 } }] }} />);
   expect(section("Where you stay").getAllByRole("listitem").map((item) => item.textContent)).toEqual([
     expect.stringMatching(/^1\. Rome: /),
     expect.stringMatching(/^2\. Florence, about 2\d0 km from Rome: /),

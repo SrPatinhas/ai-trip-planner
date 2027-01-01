@@ -46,7 +46,7 @@ import {
 import { MAX_EXPERIENCES } from "../domain/experiences";
 import { askForPlace, chosenPlace, describeChoice, mentionsPlace, placeNamed, type PlaceOption, type PlaceQuestion, stayTown } from "../domain/place-choice";
 import { bestFlights, type FlightOffer } from "../domain/flights";
-import { cityOf, choiceAirportCode, chosenCity, isChoiceCountry, isCountryReply, simple, withoutChoiceAirportCode } from "../domain/cities";
+import { cityOf, choiceAirportCode, chosenCity, isChoiceCountry, isCountryReply, simple, withCountry, withoutChoiceAirportCode } from "../domain/cities";
 import { countryName, formatDate, formatDateRange, formatEuros, formatMoney, forSpeech, plural } from "../domain/format";
 import { canView, filtersSaid, type ListName, type ListView, MAX_SHOWN, sortSaid } from "../domain/list-view";
 import type { AiUse, DailyUsage } from "../domain/ai-use";
@@ -159,6 +159,8 @@ import {
   spotOf,
   errorOf,
   staysIn,
+  stopMapContext,
+  stopMapName,
   withoutOutdated,
 } from "./state";
 import { activityBetween, MAX_ACTIVITY } from "./activity";
@@ -1954,6 +1956,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     const name = stayTown(question, option);
     if (name === this.state.stayTown.name) return;
     this.update({ stayTown: { destination: option.name, name } });
+    this.findSpots();
     this.ctx.waitUntil(this.searchNamedTown(name).catch((error) => console.warn("Could not look for stays again", error)));
   }
 
@@ -2007,7 +2010,8 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
   /** The names of the trip that a map can show. */
   private mapNames(): string[] {
     const { details, stops } = this.state;
-    return [details.destination, details.origin, ...stops.map(({ destination }) => destination)].filter((name) => name !== null);
+    const names = [details.destination, details.origin, staysIn(this.state), ...stops.map((stop) => stopMapName(this.state, stop))];
+    return [...new Set(names.filter((name) => name !== null))];
   }
 
   private addSpot(spot: Spot): void {
@@ -2017,7 +2021,11 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
 
   /** Finds the places of the trip on the map. The trip never waits for them, or fails without them. */
   private findSpots(): void {
-    const names = openPlace(this.state) ? [] : this.mapNames().filter((name) => !spotOf(this.state, name) && !this.unplaced.has(name));
+    if (openPlace(this.state)) return;
+    const wanted = this.mapNames();
+    const spots = this.state.spots.filter(({ name }) => wanted.includes(name));
+    if (spots.length !== this.state.spots.length) this.update({ spots });
+    const names = wanted.filter((name) => !spotOf(this.state, name) && !this.unplaced.has(name));
     if (names.length === 0) return;
     for (const name of names) this.unplaced.add(name);
     const find = async (name: string) => {
@@ -2118,7 +2126,10 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     }
 
     if (booking?.running) return refused(this.lockedReason(null));
-    const after = { ...this.state, stops: next };
+    const stopMapLocations = Object.fromEntries(Object.entries(this.state.stopMapLocations ?? {}).filter(([id, found]) =>
+      next.some((stop) => stop.id === id && found.context === stopMapContext(details.destination, stop)),
+    ));
+    const after = { ...this.state, stops: next, stopMapLocations };
     for (const key of stayKeys(this.state).filter((candidate) => isHeld(booking, candidate))) {
       // What is booked keeps its place, area and nights.
       const [now, then] = [searchedStayDates(atStay(this.state, key)), stayDates(after, key)];
@@ -2476,7 +2487,15 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       const wishes = { ...details, ...dates, destination: staysIn(this.state) ?? details.destination, ...(stop && { destination: stop.destination, stayArea: stop.area }) };
       if (!stop) this.searchedTowns.set(optionId, wishes.destination);
       const query: StayQuery = { ...wishes, ...(stop ? { near: country } : { country }) };
-      const offers = await stayProvider(this.env).search(query, this.searches.signal);
+      const onPlaceCountry = stop && !stop.destination.includes(",") ? (resolvedCountry: string | null) => {
+        const current = this.state.stops.find(({ id }) => id === stop.id);
+        const context = stopMapContext(details.destination, stop);
+        if (this.state.cleared || !current || stopMapContext(this.state.details.destination, current) !== context) return;
+        const name = resolvedCountry ? withCountry(stop.destination, resolvedCountry) : null;
+        this.update({ stopMapLocations: { ...this.state.stopMapLocations, [stop.id]: { context, name } } });
+        this.findSpots();
+      } : undefined;
+      const offers = await stayProvider(this.env).search(query, this.searches.signal, onPlaceCountry);
       const prices = offers.flatMap((offer) =>
         offer.payAtStay ? [offer.price, offer.payAtStay, fullPrice(offer)] : [offer.price],
       );

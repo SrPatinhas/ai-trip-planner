@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { type CityMatch, cityOf, countryCode, simple } from "../domain/cities";
+import { type CityMatch, choiceAirportCode, cityOf, countryCode, simple } from "../domain/cities";
 import { around, type Point } from "../domain/geo";
 import type { Photo, Place, Spot } from "../domain/place";
 import { firstSentences, type GuidePage, isArea, pageFor, type PlaceChoices, type PlaceOption, placeOptions, type Sight, sightScore, withoutNote } from "../domain/place-choice";
@@ -317,16 +317,16 @@ export class LivePlaces implements PlaceProvider {
   }
 
   async spot(name: string, signal?: AbortSignal): Promise<Spot | null> {
+    const country = namedCountry(name);
     try {
       const airport = await this.airports?.spot(name, signal);
       if (airport) return { name, ...airport };
     } catch (error) {
-      // The flight search asks the user which one they mean.
-      if (error instanceof UnclearPlaceError) return null;
-      throw error;
+      if (!(error instanceof UnclearPlaceError)) throw error;
+      // If Duffel only knows namesakes abroad, try the town in the requested country.
+      if (!country || choiceAirportCode(name) || error.choices.some((choice) => namedCountry(choice) === country)) return null;
     }
     // Not every stop has an airport.
-    const country = namedCountry(name);
     for await (const found of this.locations(name, country, signal)) {
       // When the article lacks a country, the nearby airports must confirm it.
       const isSure = !country || found.country === country || (await this.airports?.near(found.at, signal))?.some((airport) => airport.country === country);
@@ -452,7 +452,7 @@ const POSITIONS: Record<string, [lat: number, lng: number]> = {
   amsterdam: [52.37, 4.9], athens: [37.98, 23.73], barcelona: [41.39, 2.17], berlin: [52.52, 13.4], copenhagen: [55.68, 12.57],
   dublin: [53.35, -6.26], florence: [43.77, 11.26], lisbon: [38.72, -9.14], london: [51.51, -0.13], madrid: [40.42, -3.7], milan: [45.46, 9.19],
   "new york": [40.71, -74.01], nice: [43.71, 7.26], oslo: [59.91, 10.75], paris: [48.86, 2.35], porto: [41.15, -8.61], prague: [50.08, 14.44],
-  rome: [41.89, 12.48], "san francisco": [37.77, -122.42], siena: [43.32, 11.33], tokyo: [35.68, 139.65], venice: [45.44, 12.32], vienna: [48.21, 16.37],
+  sal: [16.74, -22.95], rome: [41.89, 12.48], "san francisco": [37.77, -122.42], siena: [43.32, 11.33], tokyo: [35.68, 139.65], venice: [45.44, 12.32], vienna: [48.21, 16.37],
 };
 
 const sight = (name: string, text: string): Sight => ({ name, text, photo: null });
