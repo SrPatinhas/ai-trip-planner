@@ -5,6 +5,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { type ChatMessage, initialTripState, type TripState, WELCOME } from "../../src/agent/state";
 import { Chat } from "../../src/components/chat";
 import { TripForm } from "../../src/components/chat/trip-form";
+import type { DateDraft } from "../../src/components/date-options";
+import type { StopDrafts } from "../../src/components/stops";
 import { DetailsList } from "../../src/components/details-list";
 import { withoutReceived } from "../../src/lib/unsent";
 
@@ -256,26 +258,70 @@ describe("an empty chat", () => {
   });
 
   it("has a way to the form, which takes the place of the welcome", async () => {
-    const onForm = vi.fn();
-    const { rerender } = render(chat(initialTripState, { onForm }));
-    await userEvent.click(screen.getByRole("button", { name: "Fill in a form" }));
-    expect(onForm).toHaveBeenCalledOnce();
-    rerender(chat(initialTripState, { onForm, form: <section data-trip-form>The form</section> }));
+    function Page({ initiallyOpen = false }: { initiallyOpen?: boolean }) {
+      const [open, setOpen] = useState(initiallyOpen);
+      return chat(initialTripState, {
+        onForm: async () => {
+          setOpen(true);
+          return true;
+        },
+        form: open && <TripForm trip={initialTripState} edits={{}} onEdits={() => {}} onSave={nothing} onStop={nothing} onAdd={nothing} onClose={() => setOpen(false)} stopDrafts={undefined} dateDraft={undefined} />,
+      });
+    }
+    const { unmount } = render(<Page />);
+    const button = screen.getByRole("button", { name: "Fill in a form" });
+    button.focus();
+    await userEvent.keyboard("{Enter}");
     expect(screen.queryByText(WELCOME)).toBeNull();
     expect(screen.queryByRole("button", { name: "Fill in a form" })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("region", { name: "Fill in your trip" }));
+
+    unmount();
+    render(<Page initiallyOpen />);
+    expect(document.activeElement).toBe(document.body);
   });
 });
 
-it("keeps what was typed in the form when it closes, and shows the details only to read", async () => {
-  const trip = { ...empty, details: { ...empty.details, destination: "Rome", budget: 900, needsTransport: false } };
+it("shows later replies and send failures above an open form", async () => {
+  const messages: ChatMessage[] = [{ id: "reply", role: "assistant", text: "Here are the details." }];
+  const onSend = async () => "Not connected.";
+  const form = <section data-trip-form>Trip form</section>;
+  const chat = (trip: TripState, open: boolean) => (
+    <Chat conversationId="form-scroll" {...idle} trip={trip} onSend={onSend} form={open && form} />
+  );
+  const { rerender } = render(chat(empty, false));
+  // jsdom has no layout; give the message rows and form distinct positions.
+  const offset = vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (this: HTMLElement) {
+    return this.hasAttribute("data-trip-form") ? 300 : this.hasAttribute("data-error") ? 180 : 100;
+  });
+  try {
+    rerender(chat(empty, true));
+    expect(Element.prototype.scrollTo).toHaveBeenLastCalledWith({ top: 288 });
+    rerender(chat({ ...empty, messages }, true));
+    expect(Element.prototype.scrollTo).toHaveBeenLastCalledWith({ top: 88 });
+    await userEvent.type(box(), "to Rome{Enter}");
+    await screen.findByText("Not connected.");
+    expect(Element.prototype.scrollTo).toHaveBeenLastCalledWith({ top: 168 });
+  } finally {
+    offset.mockRestore();
+  }
+});
+
+it.each(["Fill in a form", "Fill in the details"])("focuses and preserves drafts when opened with %s", async (opener) => {
+  const trip = { ...empty, details: { ...empty.details, destination: "Rome", departOn: "2028-04-03", returnOn: "2028-04-09", budget: 900, needsTransport: false } };
   const onSave = vi.fn(async () => ({ problems: [], refused: [] }));
   function Page() {
     const [edits, setEdits] = useState({});
     const [open, setOpen] = useState(false);
+    const stopDrafts = useState<StopDrafts>({});
+    const dateDraft = useState<DateDraft>({});
     return (
       <>
         <DetailsList details={trip.details} onChange={() => setOpen(true)} />
-        {open && <TripForm trip={trip} edits={edits} onEdits={setEdits} onSave={onSave} onStop={nothing} onAdd={nothing} onClose={() => setOpen(false)} />}
+        <Chat {...idle} conversationId="drafts" trip={trip} onSend={nothing} onForm={() => setOpen(true)}
+          form={open && <TripForm trip={trip} edits={edits} stopDrafts={stopDrafts} dateDraft={dateDraft}
+            onEdits={setEdits} onSave={onSave} onStop={nothing} onAdd={nothing} onClose={() => setOpen(false)} />}
+        />
       </>
     );
   }
@@ -283,13 +329,21 @@ it("keeps what was typed in the form when it closes, and shows the details only 
   const list = within(screen.getByRole("region", { name: "Trip details" }));
   expect(list.getByText(/^€900/)).toBeTruthy();
   expect(list.queryByRole("textbox")).toBeNull();
-  const open = () => userEvent.click(screen.getByRole("button", { name: "Fill in the details" }));
+  const open = () => userEvent.click(screen.getByRole("button", { name: opener }));
   await open();
   expect(document.activeElement).toBe(screen.getByRole("region", { name: "Fill in your trip" }));
   await userEvent.type(screen.getByLabelText("From"), "Lisbon");
+  await userEvent.type(screen.getByLabelText("Then stay in"), "Florence");
+  await userEvent.type(screen.getByLabelText("Nights there"), "2");
+  fireEvent.change(screen.getByLabelText("Other departure"), { target: { value: "2028-05-01" } });
+  fireEvent.change(screen.getByLabelText("Other return"), { target: { value: "2028-05-07" } });
   await userEvent.click(screen.getByRole("button", { name: "Close the form" }));
   await open();
   expect(screen.getByLabelText<HTMLInputElement>("From").value).toBe("Lisbon");
+  expect(screen.getByLabelText<HTMLInputElement>("Then stay in").value).toBe("Florence");
+  expect(screen.getByLabelText<HTMLInputElement>("Nights there").value).toBe("2");
+  expect(screen.getByLabelText<HTMLInputElement>("Other departure").value).toBe("2028-05-01");
+  expect(screen.getByLabelText<HTMLInputElement>("Other return").value).toBe("2028-05-07");
   await userEvent.click(screen.getByRole("button", { name: "Save details" }));
   expect(onSave).toHaveBeenCalledExactlyOnceWith({ origin: "Lisbon" });
 });

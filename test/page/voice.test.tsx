@@ -2,7 +2,7 @@ import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { VoiceTransport } from "agents/voice/client";
 import { useVoiceAgent } from "agents/voice/react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { initialTripState, type TripState } from "../../src/agent/state";
 import { Chat } from "../../src/components/chat";
@@ -25,13 +25,13 @@ const say = { onSend: async () => null, onChoose: async () => null, onSearch: as
 let change: (next: Partial<typeof library> | { status: string; error: string | null }) => void;
 let transport: SpeechTransport;
 
-function Page({ trip = initialTripState, onSend = say.onSend }: { trip?: TripState; onSend?: Send }) {
+function Page({ trip = initialTripState, onSend = say.onSend, form }: { trip?: TripState; onSend?: Send; form?: ReactNode }) {
   const [mode, setMode] = useState<Mode>("voice");
   const talk = { conversationId: "voice", trip, ...say, onSend };
   return (
     <CallProvider conversationId="voice">
       <ModeSwitch mode={mode} onMode={setMode} />
-      {mode === "voice" ? <VoiceMode {...talk} /> : <Chat {...talk}><CallBar working={workingOn(trip)} /></Chat>}
+      {mode === "voice" ? <VoiceMode {...talk} form={form} /> : <Chat {...talk}><CallBar working={workingOn(trip)} /></Chat>}
     </CallProvider>
   );
 }
@@ -51,6 +51,16 @@ beforeEach(() => {
 });
 
 describe("voice mode", () => {
+  it("returns focus to the conversation after the focused form button closes", async () => {
+    function WithForm() {
+      const [open, setOpen] = useState(true);
+      return <Page form={open && <button onClick={() => setOpen(false)}>Close the form</button>} />;
+    }
+    render(<WithForm />);
+    await userEvent.click(button("Close the form"));
+    expect(document.activeElement).toBe(screen.getByRole("group", { name: "Conversation" }));
+  });
+
   it("starts a call only from its button", async () => {
     render(<Page />);
     expect(calls.startCall).not.toHaveBeenCalled();

@@ -23,7 +23,7 @@ import { BookedTrip } from "./booked-trip";
 import { BookingPanel } from "./booking-panel";
 import { Chat } from "./chat";
 import { TripForm } from "./chat/trip-form";
-import { type DateActions, DateOptions } from "./date-options";
+import { type DateDraft, type DateActions, DateOptions } from "./date-options";
 import { DeleteTrip } from "./delete-trip";
 import { DeletedTrip } from "./deleted-trip";
 import type { DetailEdits } from "./details-form";
@@ -39,7 +39,7 @@ import { PlannerPanel } from "./layout/planner-panel";
 import { PriceWatchCard } from "./price-watch";
 import { Hint } from "./section";
 import { StayOptions } from "./stay-options";
-import { StopsList } from "./stops";
+import { type StopDrafts, StopsList } from "./stops";
 import { Summary } from "./summary";
 import { TripMap } from "./trip-map";
 import { TripOverview } from "./trip-overview";
@@ -97,6 +97,8 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
   const [error, setError] = useState<string>();
   /** What the user typed in the form and has not saved. */
   const [edits, setEdits] = useState<DetailEdits>({});
+  const stopDrafts = useState<StopDrafts>({});
+  const dateDraft = useState<DateDraft>({});
   const agent = useAgent<TripAgent, TripState>({
     agent: "TripAgent",
     name: id,
@@ -229,7 +231,7 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
     return attempt(() => agent.stub.sendMessage(text, listId, id));
   };
 
-  const showForm = (open: boolean) => void run(() => agent.stub.showForm(open));
+  const showForm = (open: boolean) => run(() => agent.stub.showForm(open));
 
   const cancelItem = (approvalId: string) => attempt(() => agent.stub.cancelItem(approvalId));
 
@@ -362,6 +364,8 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
               <TripForm
                 trip={trip}
                 edits={edits}
+                stopDrafts={stopDrafts}
+                dateDraft={dateDraft}
                 onEdits={setEdits}
                 onSave={saveDetails}
                 onStop={(request) => attempt(() => agent.stub.setStop(request))}
