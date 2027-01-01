@@ -165,9 +165,15 @@ const COUNT = `(\\d{1,2}|one|${WORDS.join("|")})`;
 const LENGTH = new RegExp(`\\b${COUNT}[ -](night|week)s?\\b`, "i");
 const BARE = new RegExp(`^${COUNT}[.!]?$`, "i");
 
+/** "No 4 nights" is not one of them: in a call, that is "No, 4 nights". */
+const REJECTED = new RegExp(`(?:(?<!\\bwhy )\\bnot|\\bnever|n['’]t)(?: (?:want|need|like|stay|be|to|for|just|only)){0,4} ${COUNT}[ -](?:night|week)s?\\b`, "gi");
+
+/** Leaves out "not 4 nights". */
+export const withoutRejectedLengths = (text: string): string => text.replace(REJECTED, " ");
+
 /** Understands "4 nights" and "a week", and a number alone when that was the question. */
 export function readNights(text: string, isAsked = false): number | null {
-  const match = LENGTH.exec(text) ?? (isAsked ? BARE.exec(text.trim()) : null);
+  const match = LENGTH.exec(withoutRejectedLengths(text)) ?? (isAsked ? BARE.exec(text.trim()) : null);
   if (!match) return null;
   const word = match[1]!.toLowerCase();
   const count = /\d/.test(word) ? Number(word) : word === "one" ? 1 : WORDS.indexOf(word) + 1;
