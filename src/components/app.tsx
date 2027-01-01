@@ -7,6 +7,7 @@ import {
   openBrowser,
   pinConversation,
   rememberOpen,
+  renameConversation,
   startConversation,
 } from "../lib/browser-id";
 import { isCurrency } from "../domain/currency";
@@ -15,6 +16,7 @@ import { ExchangeContext, useExchange } from "../lib/use-money";
 import { DeleteAll } from "./delete-all";
 import { DeleteConversation } from "./delete-conversation";
 import { FullPage } from "./full-page";
+import { RenameConversation } from "./rename-conversation";
 import { Settings } from "./settings";
 import { TripApp } from "./trip-app";
 
@@ -26,6 +28,7 @@ export function App() {
   const [settings, setSettings] = useState(false);
   const [deletingAll, setDeletingAll] = useState(false);
   const [deletingId, setDeletingId] = useState<string>();
+  const [renamingId, setRenamingId] = useState<string>();
   const [name, setName] = useSavedText("name", "");
   const [savedCurrency, setCurrency] = useSavedText("currency", "");
   const currency = isCurrency(savedCurrency) ? savedCurrency : null;
@@ -48,6 +51,7 @@ export function App() {
   /** False also when another tab removed the open conversation. A new trip can start in it, and only this tab knows it. */
   const saved = browser.saved && summary !== undefined;
 
+  const renaming = conversations.find(({ id }) => id === renamingId);
   const deleting = conversations.find(({ id }) => id === deletingId);
 
   function open(id: string) {
@@ -88,10 +92,18 @@ export function App() {
           onOpen: saved ? open : undefined,
           onStart: saved ? start : undefined,
           onPin: saved ? (id, pinned) => void pinConversation(id, pinned).catch(console.error) : undefined,
+          onRename: saved ? setRenamingId : undefined,
           onDelete: saved ? setDeletingId : undefined,
           onSettings: () => setSettings(true),
         }}
       />
+      {renaming && (
+        <RenameConversation
+          conversation={renaming}
+          onClose={() => setRenamingId(undefined)}
+          onRename={(name) => void renameConversation(renaming.id, name).catch(console.error)}
+        />
+      )}
       {deleting && (
         <DeleteConversation
           conversation={deleting}
