@@ -303,7 +303,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
 
   private readonly assistant: Assistant = chooseAssistant(this.env);
   /** Null without AI. The chat then only has its fixed texts in other languages. */
-  private readonly translator: Translator | null = this.assistant instanceof LlmAssistant ? LlmTranslator.onWorkersAI(this.env.AI) : null;
+  private readonly translator: Translator | null = this.env.AI && this.assistant instanceof LlmAssistant ? LlmTranslator.onWorkersAI(this.env.AI) : null;
   /** The replies that are being translated, by their IDs. */
   private readonly translating = new Map<string, Promise<void>>();
   /** Stops searches that are still running when the trip is cleared. */
