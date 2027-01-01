@@ -540,7 +540,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       }
       const viewed = view ? this.changeView(view) : null;
       const isUnderstood =
-        answer || pick !== null || view || compare || asksForDates || request || watch || stops?.length || problems.some(Boolean) || Object.values(changes).some((value) => value != null && value !== "") || hasChanged() || SMALL_TALK.test(message);
+        answer || pick !== null || view || compare || asksForDates || request || watch || stops?.length || problems.some(Boolean) || Object.values(changes).some((value) => value != null && value !== "") || hasChanged() || this.state.research !== before.research || SMALL_TALK.test(message);
       const lead = [removed ? PRIVATE : null, ...problems, picked, viewed, !isUnderstood ? UNCHANGED : null];
       if (compare) {
         const problem = this.askToCompare(compare, tripLengthText);

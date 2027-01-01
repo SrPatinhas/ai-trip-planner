@@ -250,6 +250,14 @@ describe("a comparison", () => {
     expect((await say("6")).research).toMatchObject({ status: "ready", nights: 6, onlyFirst: true });
   });
 
+  it("doesn't say that it understood nothing when it took the nights from a longer answer", async () => {
+    const { say } = await start();
+    await say(`Is May ${year} or June ${year} better for Rome from Lisbon for 2 people?`);
+    const after = await say("We would like to stay for 4 nights");
+    expect(after.research).toMatchObject({ status: "ready", nights: 4 });
+    expect(last(after)).toMatch(/^I compared /);
+  });
+
   it("searches again for a date option whose flight search had failed", async () => {
     const { agent, say, inside } = await start();
     await agent.updateDetails({ origin: "Lisbon", destination: "Rome", departOn: `${year}-03-02`, returnOn: `${year}-03-06`, travellers: 2, budget: 900, needsTransport: false });
