@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { initialTripState, type TripState } from "../../src/agent/state";
 import { ActionButton } from "../../src/components/action-button";
@@ -50,6 +50,70 @@ function Shell({ stage, content }: { stage: Stage; content?: Partial<SidebarCont
   );
 }
 const shell = (stage = idle, content?: Partial<SidebarContent>) => <Shell stage={stage} content={content} />;
+
+it("closes the sheet when the planner leads to the chat", async () => {
+  setWidth(390);
+  const page = (toChat: number) => (
+    <AppShell trip={trip} sidebar={sidebar} moved={false} toChat={toChat} notices={null} onTab={() => {}} chat={() => null} planner={<p>Planner</p>} />
+  );
+  const { rerender } = render(page(0));
+  await userEvent.click(screen.getByRole("button", { name: "Show the trip planner" }));
+  expect(screen.getByRole("dialog", { name: "Trip planner" })).toBeTruthy();
+  rerender(page(1));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Trip planner" })).toBeNull());
+});
+
+it("leaves the focus in the form that the closing sheet made room for", async () => {
+  setWidth(390);
+  function Form() {
+    const form = useRef<HTMLElement>(null);
+    useEffect(() => form.current?.focus(), []);
+    return <section ref={form} data-trip-form tabIndex={-1} aria-label="Form"><input aria-label="From" /></section>;
+  }
+  const page = (toChat: number) => (
+    <AppShell trip={trip} sidebar={sidebar} moved={false} toChat={toChat} notices={null} onTab={() => {}} chat={() => toChat > 0 && <Form />} planner={<p>Planner</p>} />
+  );
+  const { rerender } = render(page(0));
+  await userEvent.click(screen.getByRole("button", { name: "Show the trip planner" }));
+  rerender(page(1));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Trip planner" })).toBeNull());
+  await act(async () => {});
+  expect(document.activeElement).toBe(screen.getByRole("region", { name: "Form" }));
+});
+
+describe("a trip without any details", () => {
+  const empty = (isEmpty: boolean) => (
+    <AppShell trip={trip} sidebar={sidebar} moved={false} isEmpty={isEmpty} notices={null} onTab={() => {}} chat={() => null} planner={<p>Planner</p>} />
+  );
+  const planner = () => screen.queryByRole("complementary", { name: "Trip planner" });
+
+  it("keeps the planner closed until there is something in it", () => {
+    const { rerender } = render(empty(true));
+    expect(planner()).toBeNull();
+    rerender(empty(false));
+    expect(planner()).toBeTruthy();
+  });
+
+  it("opens it when the user wants to, and leaves it closed for who closed it before", async () => {
+    const { rerender, unmount } = render(empty(true));
+    await userEvent.click(screen.getByRole("button", { name: "Show the trip planner" }));
+    expect(planner()).toBeTruthy();
+    rerender(empty(false));
+    await userEvent.click(screen.getByRole("button", { name: "Hide the trip planner" }));
+    unmount();
+    render(empty(false));
+    expect(planner()).toBeNull();
+  });
+
+  it("has no experiences to open before there is a destination", () => {
+    const panel = (hasDestination: boolean) => <PlannerPanel stage={idle} hasDestination={hasDestination} overview="" map="" flights="" stays="" experiences="" />;
+    const { rerender } = render(panel(false));
+    const isOff = () => screen.getByRole("tab", { name: /^Experiences/ }).getAttribute("aria-disabled") === "true";
+    expect(isOff()).toBe(true);
+    rerender(panel(true));
+    expect(isOff()).toBe(false);
+  });
+});
 
 describe("the sidebar", () => {
   it("collapses, keeps the conversation reachable by name and remembers the choice", async () => {

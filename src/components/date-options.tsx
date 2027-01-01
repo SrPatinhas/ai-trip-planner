@@ -1,5 +1,5 @@
 import { CalendarPlus } from "lucide-react";
-import { type FormEvent, type RefObject, useRef, useState } from "react";
+import { type Dispatch, type FormEvent, type RefObject, type SetStateAction, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { canPrice, costsOf, type DateRequest, dateOptions, datesLocked, lowest, MAX_DATE_OPTIONS, staysOf } from "../agent/date-options";
 import { type DateOption, tripNights, type TripState } from "../agent/state";
@@ -28,22 +28,11 @@ export interface DateActions {
 /** The part of the planner that compares dates and adds others. */
 export function DateOptions({ trip, ...actions }: { trip: TripState } & DateActions) {
   const section = useRef<HTMLDivElement>(null);
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
   const { details, alternatives, busy } = trip;
   if (!details.departOn || !details.returnOn) return null;
   const locked = datesLocked(trip);
   if (locked && alternatives.length === 0) return null;
   const isFull = alternatives.length + 1 >= MAX_DATE_OPTIONS;
-
-  async function add() {
-    const problem = await actions.onAdd({ action: "add", departOn: from, returnOn: to });
-    if (!problem) {
-      setFrom("");
-      setTo("");
-    }
-    return problem;
-  }
 
   return (
     <Section title="Date options" ref={section} tabIndex={-1}>
@@ -54,7 +43,7 @@ export function DateOptions({ trip, ...actions }: { trip: TripState } & DateActi
         <Hint>You can compare {MAX_DATE_OPTIONS} date options. Remove one to add another.</Hint>
       ) : (
         <>
-          <Hint>Compare other dates. Your trip keeps its own until you choose.</Hint>
+          <Hint>Compare other dates. Your trip keeps its own until you choose. You can also name dates in the chat.</Hint>
           <div className="flex flex-wrap items-center gap-2">
             {[-7, 7].map((days) => (
               <ActionButton key={days} quiet blocked={busy} next={section} onAction={() => actions.onAdd({ action: "shift", days })}>
@@ -62,24 +51,49 @@ export function DateOptions({ trip, ...actions }: { trip: TripState } & DateActi
               </ActionButton>
             ))}
           </div>
-          <form className="grid w-full gap-3" onSubmit={(event: FormEvent) => event.preventDefault()}>
-            <div className={FIELDS}>
-              <Field label="Other departure">
-                <Input type="date" value={from} onChange={({ target }) => setFrom(target.value)} />
-              </Field>
-              <Field label="Other return">
-                <Input type="date" value={to} min={from || undefined} onChange={({ target }) => setTo(target.value)} />
-              </Field>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <ActionButton quiet blocked={busy || !from || !to} next={section} onAction={add}>
-                <CalendarPlus aria-hidden />
-                Add these dates
-              </ActionButton>
-            </div>
-          </form>
         </>
       )}
+    </Section>
+  );
+}
+
+/** Other dates to compare, for the form in the chat. */
+export type DateDraft = { from?: string; to?: string };
+
+export function AddDates({ trip, onAdd, draft }: {
+  trip: TripState;
+  draft?: [DateDraft, Dispatch<SetStateAction<DateDraft>>];
+} & Pick<DateActions, "onAdd">) {
+  const section = useRef<HTMLDivElement>(null);
+  const local = useState<DateDraft>({});
+  const [{ from = "", to = "" }, setDraft] = draft ?? local;
+  const { details, alternatives, busy } = trip;
+  if (!details.departOn || !details.returnOn || datesLocked(trip) || alternatives.length + 1 >= MAX_DATE_OPTIONS) return null;
+
+  async function add() {
+    const problem = await onAdd({ action: "add", departOn: from, returnOn: to });
+    if (!problem) setDraft({});
+    return problem;
+  }
+
+  return (
+    <Section title="Other dates to compare" ref={section} tabIndex={-1}>
+      <form className="grid w-full gap-3" onSubmit={(event: FormEvent) => event.preventDefault()}>
+        <div className={FIELDS}>
+          <Field label="Other departure">
+            <Input type="date" value={from} onChange={({ target }) => { const from = target.value; setDraft((draft) => ({ ...draft, from })); }} />
+          </Field>
+          <Field label="Other return">
+            <Input type="date" value={to} min={from || undefined} onChange={({ target }) => { const to = target.value; setDraft((draft) => ({ ...draft, to })); }} />
+          </Field>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <ActionButton quiet blocked={busy || !from || !to} next={section} onAction={add}>
+            <CalendarPlus aria-hidden />
+            Add these dates
+          </ActionButton>
+        </div>
+      </form>
     </Section>
   );
 }

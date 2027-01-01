@@ -5,6 +5,7 @@ import { openPlace, type TripState } from "../agent/state";
 import { formatDuration, plural } from "../domain/format";
 import { kmBetween, type Frame, shortestWay } from "../domain/geo";
 import { type FlightRoute, flightRoute, type MapPlace, stayPlaces } from "../lib/trip-map";
+import { Empty } from "./empty-tab";
 import { MapFrame, share } from "./map-frame";
 import { Hint, Section } from "./section";
 
@@ -21,7 +22,7 @@ export function TripMap({ trip }: { trip: TripState }) {
   const route = flightRoute(trip);
   const places = stayPlaces(trip);
   if (openPlace(trip)) {
-    return <p className="rounded-xl border border-dashed p-6 text-center text-muted-foreground">First choose a place in the chat. Then the map appears here.</p>;
+    return <Empty icon={<MapPin />}>First choose a place in the chat. Then the map appears here.</Empty>;
   }
   return (
     <>

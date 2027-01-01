@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { type DateOption, initialTripState, noChoice, type TripState } from "../../src/agent/state";
 import { Chat } from "../../src/components/chat";
-import { DateOptions } from "../../src/components/date-options";
+import { AddDates, DateOptions } from "../../src/components/date-options";
 import { Flag } from "../../src/components/flag";
 import { AppShell } from "../../src/components/layout/app-shell";
 import { TripOverview } from "../../src/components/trip-overview";
@@ -47,7 +47,7 @@ describe("the date options", () => {
 
   it("adds dates, and keeps what was typed when that is refused", async () => {
     const calls = { ...actions(), onAdd: vi.fn(async (): Promise<string | null> => "Option A already has those dates.") };
-    render(<DateOptions trip={{ ...trip, alternatives: [] }} {...calls} />);
+    render(<><DateOptions trip={{ ...trip, alternatives: [] }} {...calls} /><AddDates trip={{ ...trip, alternatives: [] }} onAdd={calls.onAdd} /></>);
     await userEvent.click(screen.getByRole("button", { name: "One week earlier" }));
     expect(calls.onAdd).toHaveBeenLastCalledWith({ action: "shift", days: -7 });
     const field = screen.getByLabelText<HTMLInputElement>("Other departure");

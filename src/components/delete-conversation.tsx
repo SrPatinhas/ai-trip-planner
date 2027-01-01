@@ -8,11 +8,13 @@ import { tripTitle } from "./layout/sidebar";
 import { AlertDialog, AlertDialogContent, AlertDialogDescription, AlertDialogTitle } from "./ui/alert-dialog";
 import { Button } from "./ui/button";
 
+type Cleanup = { name: "notifications" | "browser"; run: () => Promise<void> };
+
 type Step =
   | { name: "checking" }
   | { name: "deleting" }
   | { name: "asking"; trip: ConnectedTrip; bookings: BookingItem[] }
-  | { name: "stopped"; problem: string };
+  | { name: "stopped"; problem: string; retry?: () => void };
 
 interface DeleteConversationProps {
   conversation: Conversation;
@@ -64,18 +66,37 @@ export function DeleteConversation({ conversation, onClose, onDelete, onDeleted 
       await trip.delete(bookings.map(({ approvalId }) => approvalId!));
       // When another trip answered, the saved one is gone: its deletion finished after an earlier try gave up.
       const gone = savedTrip && savedTrip !== tripId ? [tripId, savedTrip] : [tripId];
-      for (const one of gone) {
-        // One that fails must not keep the other from being cleaned up.
-        const results = await Promise.allSettled([unsubscribeFromPush(one), forgetTrip(id, one)]);
-        const failed = results.find((result) => result.status === "rejected");
-        if (failed) throw failed.reason;
-      }
-      deleted.current = true;
-      onDeleted();
+      await cleanUp(gone.flatMap((one): Cleanup[] => [
+        { name: "notifications", run: () => unsubscribeFromPush(one) },
+        { name: "browser", run: () => forgetTrip(id, one) },
+      ]));
     } catch (error) {
       console.error(error);
       setStep({ name: "stopped", problem: "This trip may not be deleted yet. Try again to check." });
     }
+  }
+
+  async function cleanUp(tasks: Cleanup[]) {
+    setStep({ name: "deleting" });
+    const failed: Cleanup[] = [];
+    for (const task of tasks) {
+      try {
+        await task.run();
+      } catch (error) {
+        console.error(`Could not clean up ${task.name}`, error);
+        failed.push(task);
+      }
+    }
+    if (failed.length === 0) {
+      deleted.current = true;
+      onDeleted();
+      return;
+    }
+    const problems = [
+      failed.some(({ name }) => name === "notifications") && "I couldn't remove price notifications.",
+      failed.some(({ name }) => name === "browser") && "I couldn't finish removing the trip from this browser.",
+    ];
+    setStep({ name: "stopped", problem: problems.filter(Boolean).join(" "), retry: () => void cleanUp(failed) });
   }
 
   const title = tripTitle(conversation);
@@ -112,6 +133,7 @@ export function DeleteConversation({ conversation, onClose, onDelete, onDeleted 
               <Button
                 variant="outline"
                 onClick={() => {
+                  if (step.retry) return step.retry();
                   setStep({ name: "checking" });
                   setAttempt((times) => times + 1);
                 }}

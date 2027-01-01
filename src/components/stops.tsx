@@ -1,5 +1,5 @@
 import { MapPinPlus } from "lucide-react";
-import { type FormEvent, type RefObject, useRef, useState } from "react";
+import { type Dispatch, type FormEvent, type RefObject, type SetStateAction, useRef, useState } from "react";
 import { stopsNote } from "../agent/replies";
 import { stayDates, stayOf, type TripState } from "../agent/state";
 import { formatDateRange, plural } from "../domain/format";
@@ -16,21 +16,53 @@ import { Input } from "./ui/input";
 /** Resolves to why nothing was changed, or to null. */
 export type OnStop = (request: StopRequest) => Promise<string | null>;
 
-/** Every place that the trip stays at, in order. The first one keeps the nights that the others leave. */
-export function Stops({ trip, onStop }: { trip: TripState; onStop: OnStop }) {
+/** The places of a trip with more than one, to read. */
+export function StopsList({ trip }: { trip: TripState }) {
+  const { details, stops } = trip;
+  if (!details.destination || stops.length === 0) return null;
+  const crowded = tooManyNights(details, stops);
+  return (
+    <Section title="Places to stay at">
+      <ol className="grid w-full gap-3">
+        <li>
+          <strong className="block">1. {details.destination}</strong>
+          <Hint>{crowded ? "No nights left" : <Nights trip={trip} stay={FIRST_STAY} />}</Hint>
+        </li>
+        {stops.map((stop, index) => (
+          <li key={stop.id}>
+            <strong className="block">{index + 2}. {stop.destination}</strong>
+            <Hint>
+              {details.returnOn ? <Nights trip={trip} stay={stayKey(stop)} /> : plural(stop.nights, "night")}
+              {stop.area !== ANYWHERE && `, ${stop.area}`}
+            </Hint>
+          </li>
+        ))}
+      </ol>
+      {crowded && <p className="text-destructive">{crowded}</p>}
+      <Hint>{stopsNote(details.destination)}</Hint>
+    </Section>
+  );
+}
+
+type StopEdit = { nights: string; area: string };
+export type StopDrafts = { place?: string; count?: string; edits?: Record<string, StopEdit | null> };
+
+/** Every place that the trip stays at, in order, as fields. The first one keeps the nights that the others leave. */
+export function Stops({ trip, onStop, drafts }: {
+  trip: TripState;
+  onStop: OnStop;
+  drafts?: [StopDrafts, Dispatch<SetStateAction<StopDrafts>>];
+}) {
   const section = useRef<HTMLDivElement>(null);
-  const [place, setPlace] = useState("");
-  const [count, setCount] = useState("");
+  const local = useState<StopDrafts>({});
+  const [{ place = "", count = "", edits }, setDrafts] = drafts ?? local;
   const { details, stops, busy } = trip;
   if (!details.destination) return null;
   const crowded = tooManyNights(details, stops);
 
   async function add() {
     const problem = await onStop({ action: "set", destination: place, nights: count ? Number(count) : null });
-    if (!problem) {
-      setPlace("");
-      setCount("");
-    }
+    if (!problem) setDrafts((draft) => ({ ...draft, place: "", count: "" }));
     return problem;
   }
 
@@ -43,7 +75,11 @@ export function Stops({ trip, onStop }: { trip: TripState; onStop: OnStop }) {
             <Hint>{crowded ? "No nights left" : <Nights trip={trip} stay={FIRST_STAY} />}</Hint>
           </li>
           {stops.map((stop, index) => (
-            <StopItem key={stop.id} number={index + 2} stop={stop} trip={trip} next={section} onStop={onStop} />
+            <StopItem
+              key={stop.id} number={index + 2} stop={stop} trip={trip} next={section} onStop={onStop}
+              edit={edits?.[stop.id] ?? null}
+              setEdit={(edit) => setDrafts((draft) => ({ ...draft, edits: { ...draft.edits, [stop.id]: edit } }))}
+            />
           ))}
         </ol>
       )}
@@ -57,10 +93,10 @@ export function Stops({ trip, onStop }: { trip: TripState; onStop: OnStop }) {
         <form className="grid w-full gap-3" onSubmit={(event: FormEvent) => event.preventDefault()}>
           <div className={FIELDS}>
             <Field label="Then stay in">
-              <Input value={place} maxLength={80} onChange={({ target }) => setPlace(target.value)} />
+              <Input value={place} maxLength={80} onChange={({ target }) => { const place = target.value; setDrafts((draft) => ({ ...draft, place })); }} />
             </Field>
             <Field label="Nights there">
-              <Input type="number" min={1} max={MAX_STOP_NIGHTS} value={count} onChange={({ target }) => setCount(target.value)} />
+              <Input type="number" min={1} max={MAX_STOP_NIGHTS} value={count} onChange={({ target }) => { const count = target.value; setDrafts((draft) => ({ ...draft, count })); }} />
             </Field>
           </div>
           <div>
@@ -94,13 +130,13 @@ interface StopItemProps {
   /** Gets the focus once this place is gone. */
   next: RefObject<HTMLElement | null>;
   onStop: OnStop;
+  edit: StopEdit | null;
+  setEdit: (edit: StopEdit | null) => void;
 }
 
-function StopItem({ number, stop, trip, next, onStop }: StopItemProps) {
+function StopItem({ number, stop, trip, next, onStop, edit, setEdit }: StopItemProps) {
   const self = useRef<HTMLLIElement>(null);
   const held = heldItems(trip.booking).find((item) => itemKey(item) === stayKey(stop));
-  /** What the user typed and has not saved. */
-  const [edit, setEdit] = useState<{ nights: string; area: string } | null>(null);
   const { destination, area } = stop;
   const key = stayKey(stop);
   const typed = edit ?? { nights: String(stop.nights), area };

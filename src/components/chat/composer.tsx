@@ -1,4 +1,4 @@
-import { Send } from "lucide-react";
+import { PencilLine, Send } from "lucide-react";
 import { type FormEvent, type KeyboardEvent, useId } from "react";
 import { MAX_MESSAGE_LENGTH } from "../../agent/state";
 import { Hint } from "../section";
@@ -10,10 +10,12 @@ interface ComposerProps {
   busy: boolean;
   onDraft: (draft: string) => void;
   onSubmit: () => void;
+  /** Opens the trip as a form. Left out while it is open. */
+  onForm?: () => void;
 }
 
 /** The message box. It grows with its text, up to a limit. */
-export function Composer({ draft, busy, onDraft, onSubmit }: ComposerProps) {
+export function Composer({ draft, busy, onDraft, onSubmit, onForm }: ComposerProps) {
   const id = useId();
   const hint = useId();
 
@@ -53,7 +55,15 @@ export function Composer({ draft, busy, onDraft, onSubmit }: ComposerProps) {
           Send
         </Button>
       </form>
-      <Hint id={hint}>Please leave out names, birth dates and contact details.</Hint>
+      <div className="flex min-h-8 flex-wrap items-center justify-between gap-x-4">
+        <Hint id={hint}>Please leave out names, birth dates and contact details.</Hint>
+        {onForm && (
+          <Button variant="ghost" size="sm" className="-mr-2" onClick={onForm}>
+            <PencilLine aria-hidden />
+            Fill in a form
+          </Button>
+        )}
+      </div>
     </>
   );
 }

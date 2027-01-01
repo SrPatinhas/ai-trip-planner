@@ -116,7 +116,7 @@ import {
   withFreshAlternatives,
 } from "./date-options";
 import { DateResearcher, type Finding } from "./date-researcher";
-import { DemoAssistant } from "./demo-assistant";
+import { asksForForm, DemoAssistant } from "./demo-assistant";
 import {
   describeFlight,
   describeStay,
@@ -171,6 +171,7 @@ import { foundExperiences, isTripBooked, visitsOf } from "./experiences";
 /** How many prices a trip remembers. One search finds a few dozen. */
 const MAX_QUOTES = 2_000;
 
+const FORM_OPEN = "Here is a form for your trip. Fill in what you know and save it, and I'll go on from there.";
 export const PRIVATE =
   "I removed personal details from your message. You don't need to share them in the chat.";
 
@@ -491,6 +492,11 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       const history = this.state.messages.filter((earlier) => !earlier.error && !errorOf(this.state.messages, earlier.id));
       this.answering = { messageId: id, seen: seen ?? null };
       this.say("user", message, id);
+      // Without the LLM, so that it also works when the free AI is used up.
+      if (asksForForm(message)) {
+        this.update({ filling: true });
+        return this.say("assistant", [removed ? PRIVATE : null, FORM_OPEN].filter(Boolean).join(" "));
+      }
       if (await this.talkAboutPlace(message, removed ? PRIVATE : null, seen)) return;
       if (await this.talkAboutResearch(message, removed ? PRIVATE : null)) return;
       const { changes, pick, pickKind, watch, answer, view, stops, request, compare, dates: asksForDates } = await this.assistant.read(message, {
@@ -746,14 +752,21 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     return forSpeech(replies.map(({ text }) => text).join(" "));
   }
 
-  /** Saves changes made in the trip details form. */
+  /** Opens or closes the form in the chat. */
   @callable()
-  async updateDetails(changes: DetailChanges): Promise<SavedDetails> {
+  async showForm(open: boolean): Promise<void> {
+    if (!this.state.cleared) this.update({ filling: open === true });
+  }
+
+  /** Saves changes made in the trip details form. `closes` takes the form away once they are in, before the searches start. */
+  @callable()
+  async updateDetails(changes: DetailChanges, closes = false): Promise<SavedDetails> {
     const sent = changes ?? {};
     let problems: string[] = [];
     const failure = await this.work(async () => {
       const question = openPlace(this.state);
       problems = this.applyDetails(sent);
+      if (closes === true && problems.length === 0) this.update({ filling: false });
       await this.continueTrip([...problems, this.placeSettled(question)]);
     });
     const { details } = this.state;
@@ -953,6 +966,11 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     if (action === "cheaper" || action === "change") {
       const { done, text } = await this.findOther(request);
       return done ? this.continueTrip([...lead, text]) : reply(text);
+    }
+    if (action === "form") {
+      this.update({ filling: true });
+      const isSame = JSON.stringify(before.details) === JSON.stringify(this.state.details);
+      return isSame ? reply(FORM_OPEN) : this.continueTrip([...lead, FORM_OPEN]);
     }
     if (action === "costs") {
       const said = this.totalSaid();

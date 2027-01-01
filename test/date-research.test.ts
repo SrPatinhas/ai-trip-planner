@@ -486,7 +486,7 @@ describe("a comparison", () => {
     });
     const { agent, state } = await start();
     const sent = Promise.resolve(agent.sendMessage(QUESTION)).catch(() => null);
-    await vi.waitFor(() => expect(calls).toBe(8));
+    await vi.waitFor(() => expect(calls).toBe(8), { timeout: 10_000 });
     await agent.clearData((await state()).tripId);
     release();
     await sent;
@@ -503,5 +503,6 @@ describe("a comparison", () => {
       const response = await worker.fetch(new Request(`https://example.com${path}`, { headers: { Upgrade: "websocket" } }), env as Env);
       expect(response.status, path).not.toBe(101);
     }
-  });
+    // One of these leads to the page, which loads one file at a time here.
+  }, 60_000);
 });

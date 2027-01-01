@@ -1,13 +1,16 @@
+import { ChevronDown } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { cn } from "@/lib/utils";
 import { type DailyUsage, FREE_NEURONS, neurons, nextReset } from "../domain/ai-use";
 import { LIMIT_NAMES, type Limited } from "../domain/limits";
 import { Hint } from "./section";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./ui/collapsible";
+import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { useCall } from "./voice/call-provider";
 
 /** From this share on, the line says that little is left. */
 const LOW = 0.8;
+/** The line next to the dates is short, so the messages left only show there when they matter. */
+const FEW_MESSAGES = 10;
 /** How often the numbers are read during a call, which uses the AI all the time. */
 const CALL_REFRESH_MS = 20_000;
 
@@ -24,7 +27,7 @@ interface UsageMeterProps {
   onRefresh: () => void;
 }
 
-/** What the free AI and the searches of the day have left, in one line that opens to everything. */
+/** What the free AI and the searches of the day have left, in a few words that open to everything. */
 export function UsageMeter({ usage, busy, onRefresh }: UsageMeterProps) {
   const { inCall } = useCall();
   const refresh = useRef(onRefresh);
@@ -78,10 +81,10 @@ export function UsageMeter({ usage, busy, onRefresh }: UsageMeterProps) {
   const messages = left.messages === 1 ? "1 message left" : `${left.messages} messages left`;
 
   return (
-    <Collapsible onOpenChange={(open) => open && onRefresh()}>
-      <CollapsibleTrigger className="text-[0.8125rem] leading-snug text-muted-foreground">
+    <Popover onOpenChange={(open) => open && onRefresh()}>
+      <PopoverTrigger className="flex h-7 cursor-pointer items-center gap-2 rounded-lg px-1.5 text-[0.8125rem] text-muted-foreground outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50">
         {ai && (
-          <span aria-hidden className="h-1.5 w-12 shrink-0 overflow-hidden rounded-full bg-border sm:w-20">
+          <span aria-hidden className="h-1.5 w-12 shrink-0 overflow-hidden rounded-full bg-border sm:w-16">
             <span className={cn("block h-full rounded-full", isLow ? "bg-warning" : "bg-primary")} style={{ width: `${share * 100}%` }} />
           </span>
         )}
@@ -91,15 +94,19 @@ export function UsageMeter({ usage, busy, onRefresh }: UsageMeterProps) {
             <span className={cn(isLow && "font-semibold text-warning")}>
               {ai.usedUp
                 ? `Free AI used up until ${resetsAt}`
-                : `${isLow ? "Running low: about" : "About"} ${number.format(used)} of ${number.format(FREE_NEURONS)} free Neurons used today`}
+                : `${isLow ? "Running low: " : ""}${number.format(used)} of ${number.format(FREE_NEURONS)} Neurons`}
             </span>
           )}
-          {ai && " · "}
-          {messages}
-          {!ai && " today"}
+          {ai ? left.messages <= FEW_MESSAGES && ` · ${messages}` : `${messages} today`}
         </span>
-      </CollapsibleTrigger>
-      <CollapsibleContent className="grid max-h-[40dvh] gap-3 overflow-y-auto px-2 pt-2 text-[0.8125rem]">
+        <ChevronDown aria-hidden className="size-4 shrink-0" />
+      </PopoverTrigger>
+      <PopoverContent aria-label="Daily limits" className="grid gap-3 text-[0.8125rem]">
+        {ai && !ai.usedUp && (
+          <p>
+            About {number.format(used)} of today's {number.format(FREE_NEURONS)} free Neurons are used.
+          </p>
+        )}
         {ai && (
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
             <dt className="text-muted-foreground">Chat</dt>
@@ -128,7 +135,7 @@ export function UsageMeter({ usage, busy, onRefresh }: UsageMeterProps) {
             "Neurons are Cloudflare's unit for AI work. The number is an estimate for everyone on this site, so the real one can be higher. "}
           Everything starts again at {resetsAt}.
         </Hint>
-      </CollapsibleContent>
-    </Collapsible>
+      </PopoverContent>
+    </Popover>
   );
 }

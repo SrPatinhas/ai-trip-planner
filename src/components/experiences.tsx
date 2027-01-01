@@ -1,3 +1,4 @@
+import { Ticket } from "lucide-react";
 import { type ReactNode, type RefObject, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { foundExperiences, isOnTrip, isTripBooked, visitsOf } from "../agent/experiences";
@@ -15,6 +16,7 @@ import {
 } from "../domain/experiences";
 import { formatDate, formatDateRange, formatMoney, plural } from "../domain/format";
 import { ActionButton } from "./action-button";
+import { Empty } from "./empty-tab";
 import { Picture } from "./picture";
 import { Field, FIELDS, Hint, Searching, Section, SourceNote } from "./section";
 import { NativeSelect, NativeSelectOption } from "./ui/native-select";
@@ -55,9 +57,7 @@ export function Experiences({ trip, onFind, onAdd, onRemove }: { trip: TripState
             : "This app doesn't book these. Booking on Viator is real and costs money, unlike the test bookings here. The links say where you came from, so whoever runs this app may earn a commission."}
         </Hint>
       ) : (
-        <p className="rounded-xl border border-dashed p-6 text-center text-muted-foreground">
-          Things to do appear here once your flight and every stay are booked.
-        </p>
+        <Empty icon={<Ticket />}>Things to do appear here once your flight and every stay are booked.</Empty>
       )}
       {visits.length > 0 && <Finder trip={trip} visits={visits} onFind={onFind} onAdd={onAdd} />}
       {hasAdded && <Added trip={trip} onRemove={onRemove} next={panel} />}

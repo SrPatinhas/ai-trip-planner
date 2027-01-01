@@ -1,17 +1,24 @@
 import "fake-indexeddb/auto";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { type ComponentProps, useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { itemsToBook } from "../../src/agent/booking-items";
 import { initialTripState, noChoice, type TripState } from "../../src/agent/state";
 import { lockOn } from "../../src/components/booking-lock";
 import { BookingPanel } from "../../src/components/booking-panel";
-import { DetailsForm } from "../../src/components/details-form";
+import { type DetailEdits, DetailsForm as Form } from "../../src/components/details-form";
 import { FlightOptions } from "../../src/components/flight-options";
 import { Stops } from "../../src/components/stops";
 import { heldItems, lockedFields } from "../../src/domain/booking";
 import { describeConversation, forgetTrip, keepTrip, openBrowser, startConversation } from "../../src/lib/browser-id";
 import { saveParty } from "../../src/lib/party";
+
+/** The page keeps what was typed. */
+function DetailsForm(props: Omit<ComponentProps<typeof Form>, "edits" | "onEdits">) {
+  const [edits, setEdits] = useState<DetailEdits>({});
+  return <Form {...props} edits={edits} onEdits={setEdits} />;
+}
 
 type Items = NonNullable<TripState["booking"]>["items"];
 const money = (amount: number) => ({ amount, currency: "EUR" });

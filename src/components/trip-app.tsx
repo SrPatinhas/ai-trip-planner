@@ -1,12 +1,13 @@
 import { useAgent } from "agents/react";
-import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from "react";
+import { BedDouble, MapPinned, Plane } from "lucide-react";
+import { type ComponentProps, useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { initialTripState, placeOf, selected, stayOf, TRIP_DELETED, type TripState } from "../agent/state";
 import { isTripBooked, plannedExperiences } from "../agent/experiences";
 import { itineraryOf } from "../agent/itinerary";
 import { stayKeys } from "../domain/stops";
 import type { SavedDetails, TripAgent } from "../agent/trip-agent";
-import { APPROVAL_ENDED, CLEAR_PROBLEMS, heldItems, lockedFields, TRIP_NOT_SAVED, unresolved } from "../domain/booking";
+import { APPROVAL_ENDED, CLEAR_PROBLEMS, TRIP_NOT_SAVED, unresolved } from "../domain/booking";
 import type { DailyUsage } from "../domain/ai-use";
 import { PARTY_PROBLEMS } from "../domain/travellers";
 import { type DetailChanges, emptyDetails, hasStayWishes, missingForFlights } from "../domain/trip";
@@ -20,10 +21,13 @@ import { ActivityLog } from "./activity-log";
 import { BookedTrip } from "./booked-trip";
 import { BookingPanel } from "./booking-panel";
 import { Chat } from "./chat";
-import { type DateActions, DateOptions } from "./date-options";
+import { TripForm } from "./chat/trip-form";
+import { type DateDraft, type DateActions, DateOptions } from "./date-options";
 import { DeleteTrip } from "./delete-trip";
 import { DeletedTrip } from "./deleted-trip";
-import { DetailsForm } from "./details-form";
+import type { DetailEdits } from "./details-form";
+import { DetailsList } from "./details-list";
+import { EmptyTab } from "./empty-tab";
 import { Experiences } from "./experiences";
 import { FlightOptions } from "./flight-options";
 import { ItineraryCard } from "./itinerary";
@@ -34,7 +38,7 @@ import { PlannerPanel } from "./layout/planner-panel";
 import { PriceWatchCard } from "./price-watch";
 import { Hint } from "./section";
 import { StayOptions } from "./stay-options";
-import { Stops } from "./stops";
+import { type StopDrafts, StopsList } from "./stops";
 import { Summary } from "./summary";
 import { TripMap } from "./trip-map";
 import { TripOverview } from "./trip-overview";
@@ -85,9 +89,15 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
   const [trip, setTrip] = useState<TripState>();
   /** The planner tab that the user asked for in the chat. */
   const [asked, setAsked] = useState<{ tab: PlannerTab }>();
+  /** How often a button of the planner led to the chat. */
+  const [toChat, setToChat] = useState(0);
   const [mode, setMode] = useState<Mode>("chat");
   const [usage, setUsage] = useState<DailyUsage | null>(null);
   const [error, setError] = useState<string>();
+  /** What the user typed in the form and has not saved. */
+  const [edits, setEdits] = useState<DetailEdits>({});
+  const stopDrafts = useState<StopDrafts>({});
+  const dateDraft = useState<DateDraft>({});
   const agent = useAgent<TripAgent, TripState>({
     agent: "TripAgent",
     name: id,
@@ -204,7 +214,7 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
   async function saveDetails(changes: DetailChanges): Promise<SavedDetails | null> {
     let saved: SavedDetails | null = null;
     await run(async () => {
-      saved = await agent.stub.updateDetails(changes);
+      saved = await agent.stub.updateDetails(changes, true);
     });
     return saved;
   }
@@ -214,6 +224,8 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
     setError(undefined);
     return attempt(() => agent.stub.sendMessage(text, listId, id));
   };
+
+  const showForm = (open: boolean) => run(() => agent.stub.showForm(open));
 
   const cancelItem = (approvalId: string) => attempt(() => agent.stub.cancelItem(approvalId));
 
@@ -322,6 +334,9 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
             {error && <Notice role="alert">{error}</Notice>}
           </>
         }
+        toChat={toChat}
+        isEmpty={Object.values(trip.details).every((value) => value === null)}
+        usage={<UsageMeter usage={usage} busy={trip.busy} onRefresh={refreshUsage} />}
         modes={<ModeSwitch mode={mode} onMode={setMode} />}
         chat={(openPlanner) => {
           const talk = {
@@ -339,12 +354,24 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
             onPlanner: openPlanner,
             dates,
             onView,
-            usage: <UsageMeter usage={usage} busy={trip.busy} onRefresh={refreshUsage} />,
+            form: trip.filling && (
+              <TripForm
+                trip={trip}
+                edits={edits}
+                stopDrafts={stopDrafts}
+                dateDraft={dateDraft}
+                onEdits={setEdits}
+                onSave={saveDetails}
+                onStop={(request) => attempt(() => agent.stub.setStop(request))}
+                onAdd={dates.onAdd}
+                onClose={() => showForm(false)}
+              />
+            ),
           };
           return mode === "voice" ? (
             <VoiceMode {...talk} />
           ) : (
-            <Chat {...talk}>
+            <Chat {...talk} onForm={() => showForm(true)}>
               <CallBar working={workingOn(trip)} />
             </Chat>
           );
@@ -352,6 +379,7 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
         planner={
           <PlannerPanel
             stage={stage}
+            hasDestination={trip.details.destination !== null}
             asked={asked}
             overview={
               <>
@@ -374,15 +402,12 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
                 />
                 {!itinerary && <TripOverview trip={trip} />}
                 <Summary trip={trip} />
-                <Stops trip={trip} onStop={(request) => attempt(() => agent.stub.setStop(request))} />
+                <DetailsList details={trip.details} onChange={() => {
+                  setToChat((times) => times + 1);
+                  showForm(true);
+                }} />
+                <StopsList trip={trip} />
                 <DateOptions trip={trip} {...dates} />
-                <DetailsForm
-                  details={trip.details}
-                  disabled={trip.busy}
-                  locked={lockedFields(trip)}
-                  held={heldItems(trip.booking)}
-                  onSave={saveDetails}
-                />
                 <TransportLinks transport={trip.transport} />
                 <ActivityLog activity={trip.activity} />
                 <DeleteTrip bookings={unresolved(trip.booking)} onDelete={deleteTrip} onAsk={sidebar.onDelete && (() => sidebar.onDelete?.(id))} />
@@ -392,7 +417,7 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
             map={
               <>
                 <TripMap trip={trip} />
-                <EmptyTab>A map appears here once the agent knows where you're going.</EmptyTab>
+                <EmptyTab icon={<MapPinned />}>A map appears here once the agent knows where you're going.</EmptyTab>
               </>
             }
             flights={
@@ -413,7 +438,7 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
                   onStop={() => attempt(() => agent.stub.stopWatch())}
                   onNotify={enableNotifications}
                 />
-                <EmptyTab>Flights appear here once the agent knows your trip.</EmptyTab>
+                <EmptyTab icon={<Plane />}>Flights appear here once the agent knows your trip.</EmptyTab>
               </>
             }
             stays={
@@ -430,7 +455,7 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
                     lock={lockOn(trip, key, online, cancelItem)}
                   />
                 ))}
-                <EmptyTab>Places to stay appear here after you choose a flight.</EmptyTab>
+                <EmptyTab icon={<BedDouble />}>Places to stay appear here after you choose a flight.</EmptyTab>
               </>
             }
             experiences={
@@ -447,11 +472,6 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
     </CallProvider>
   );
 }
-
-/** Shows only while the tab has nothing else. */
-const EmptyTab = ({ children }: { children: ReactNode }) => (
-  <p className="rounded-xl border border-dashed p-6 text-center text-muted-foreground not-only:hidden">{children}</p>
-);
 
 const Notice = ({ warning, ...props }: ComponentProps<"p"> & { warning?: boolean }) => (
   <p

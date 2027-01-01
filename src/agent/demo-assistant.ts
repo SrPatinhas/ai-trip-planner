@@ -26,11 +26,19 @@ const NO_VERB = "(?!(?:return|come|go|leave|move|change|travel|fly|visit|see|sta
  */
 export class DemoAssistant implements Assistant {
   async read(message: string, context: ReadingContext): Promise<Reading> {
+    // Strip the form request before reading details, so it cannot become a place name.
+    const typed = message.trim();
+    const withoutForm = typed.replace(FORM_CLAUSE, "").trim();
+    if (withoutForm !== typed) {
+      const reading = asksForForm(withoutForm) ? onlyChanges({}) : await this.read(withoutForm, context);
+      return { ...reading, request: { action: "form" } };
+    }
+
     const watch = readWatch(message);
     if (watch) return { changes: {}, pick: null, ...watch };
 
     const changes: DetailChanges = {};
-    let text = withFullRanges(message.trim());
+    let text = withFullRanges(typed);
 
     const request = readRequest(text, context);
     if (request) return { ...onlyChanges({}), request };
@@ -320,6 +328,27 @@ function readView(text: string): ViewRequest | null {
 function cheapestOf(options: string[]): number {
   const prices = options.map((option) => toNumber(/€([\d.,]*\d)/.exec(option)?.[1] ?? "") ?? Infinity);
   return prices.indexOf(Math.min(...prices)) + 1;
+}
+
+const FORM_REQUEST =
+  "(?:please,? )?(?:(?:i (?:want|need|would like) to|i['’]d (?:like to|rather)|let me|can i|could i|can you|could you) )?" +
+  "(?:(?:fill(?: in| out)?|enter|type|put(?: in)?) (?:the |my |our |a )?(?:trip details|details|fields|form|it(?: in)?)(?: (?:manually|by hand|myself|ourselves|in (?:a|the) form))?|" +
+  "(?:show(?: me)?|open|give me|use|want|need|see) (?:a|the) (?:trip )?form|do it (?:manually|by hand|myself|ourselves))(?:,? please)?";
+const FORM_JOIN = "(?:[.?!,;]\\s+(?:(?:and|but)\\s+)?|\\s+(?:and|but)\\s+)";
+const FORM_ONLY = new RegExp(`^${FORM_REQUEST}[.?!]*$`, "i");
+const FORM_FIRST = new RegExp(`^${FORM_REQUEST}${FORM_JOIN}`, "i");
+const FORM_CLAUSE = new RegExp(`^${FORM_REQUEST}${FORM_JOIN}|${FORM_JOIN}${FORM_REQUEST}[.?!]*$`, "i");
+
+/** The shortcut is only for messages that ask for the form and give no trip details. */
+export function asksForForm(text: string): boolean {
+  let rest = text.trim();
+  // One request at a time. A single pattern for all of them would take endless on a crafted message.
+  while (!FORM_ONLY.test(rest)) {
+    const next = rest.replace(FORM_FIRST, "");
+    if (next === rest) return false;
+    rest = next;
+  }
+  return true;
 }
 
 const ASKS_TO_WATCH = /\b(?:check|watch|monitor|track|tell|let me know|notify|alert|warn|drops?|falls?)\b/i;
