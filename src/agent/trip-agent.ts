@@ -778,7 +778,8 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     // Keep exact choices as written, and normalize numeric replies without using AI.
     const isChoice = (unclearPlace(this.state)?.choices ?? []).some((choice) => choice.toLowerCase() === written.trim().toLowerCase());
     if (language === "en" || isChoice) return { text: written, removed };
-    let english = /\p{L}/u.test(written) ? phraseInEnglish(written, language) : withEnglishNumbers(written);
+    const numeric = !/\p{L}/u.test(written);
+    let english = numeric ? withEnglishNumbers(written) : phraseInEnglish(written, language);
     if (english === null && this.translator) {
       const asked = messages.findLast(({ role, error }) => role === "assistant" && !error)?.text ?? null;
       try {
@@ -791,7 +792,11 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     }
     // The LLM that reads the message knows these languages too, only less reliably.
     if (english === null || english === written) return { text: written, removed };
-    const clean = removePrivateDetails(english, this.tripToday());
+    // The original is already screened. A normalized decimal with a currency
+    // sign can look like a phone number once its thousands separators are gone.
+    const clean = numeric && /^\d+\.\d{1,2}\s*\p{Sc}$/u.test(english)
+      ? { text: english, removed: false }
+      : removePrivateDetails(english, this.tripToday());
     this.change(id, { text: clean.text, ...(!clean.removed && { local: written, localLanguage: language }) });
     return { text: clean.text, removed: removed || clean.removed };
   }

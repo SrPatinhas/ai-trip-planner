@@ -86,19 +86,20 @@ const BORN = {
   it: "nat[oa] il|nat[oa] nel|data di nascita",
 } as const;
 const NAMED = {
-  pt: "(?:o )?meu nome é|chamo-me|me chamo|nomes?:",
-  es: "mi nombre es|me llamo|nombres?:",
-  fr: "mon nom est|je m['’]appelle|noms?:",
-  de: "mein name ist|ich hei(?:ß|ss)e|namen?:",
-  it: "il mio nome è|mi chiamo|nom(?:e|i):",
+  pt: "(?:o )?meu nome é|chamo-me|me chamo|nome:",
+  es: "mi nombre es|me llamo|nombre:",
+  fr: "mon nom est|je m['’]appelle|nom:",
+  de: "mein name ist|ich hei(?:ß|ss)e|name:",
+  it: "il mio nome è|mi chiamo|nome:",
 } as const;
+const NAME_LIST = { pt: "nomes:", es: "nombres:", fr: "noms:", de: "namen:", it: "nomi:" } as const;
 const DOCUMENTS = "passaporte|pasaporte|passeport|reisepass(?:nummer)?|passnummer|passaporto|cart[ãa]o de cidad[ãa]o|dni|carte d['’]identité|personalausweis|carta d['’]identità";
 
 /** Words that start the next part of a sentence, so that a name or a birth date ends before them. */
 const GOES_ON = {
   pt: "(?:eu |nós )?(?:quero|queremos|gostaria|gostaríamos|preciso|precisamos|procuro|procuramos|vou|vamos|parto|partimos|saio|saímos|viajo|viajamos|volto|voltamos|sou|somos|estou|estamos|tenho|temos)",
   es: "(?:yo |nosotros )?(?:quiero|queremos|quisiera|quisiéramos|necesito|necesitamos|busco|buscamos|voy|vamos|salgo|salimos|viajo|viajamos|regreso|regresamos|soy|somos|estoy|estamos|tengo|tenemos)",
-  fr: "(?:je|nous|on|j['’]\\p{L}+|veux|voulons|pars|partons|voyage|voyageons|reviens|revenons)",
+  fr: "(?:je|nous|on|j['’]\\p{L}+|voudrais|voudrions|cherche|cherchons|veux|voulons|pars|partons|voyage|voyageons|reviens|revenons)",
   de: "(?:ich|wir|möchte|möchten|will|wollen|suche|suchen|brauche|brauchen|fahre|fahren|reise|reisen|fliege|fliegen|bin|sind|habe|haben)",
   it: "(?:io |noi )?(?:voglio|vogliamo|vorrei|vorremmo|devo|dobbiamo|cerco|cerchiamo|vado|andiamo|parto|partiamo|viaggio|viaggiamo|torno|torniamo|sono|siamo|abbiamo)",
 } as const;
@@ -106,6 +107,10 @@ const GOES_ON = {
 const AFTER_NAME = { pt: "para|em", es: "para|en", fr: "pour|à", de: "für|nach|in", it: "per|in" } as const;
 const AND = { pt: "e", es: "y|e", fr: "et", de: "und", it: "e|ed" } as const;
 const MY = "(?:o meu|meu|mi|mon|ma|mein|il mio|la mia)";
+
+// German can put the date before "geboren", including with a month in words.
+const GERMAN_MONTH = "(?:Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember)";
+const BEFORE_GEBOREN = `(?<![\\p{L}\\d./-])(\\d{1,2}\\.\\s*${GERMAN_MONTH}\\s+\\d{4}|\\d{1,2}[./-]\\d{1,2}[./-]\\d{2,4}|\\d{4}-\\d{1,2}-\\d{1,2})(\\s+geboren)(?!\\p{L})`;
 
 /**
  * Takes out names, birth dates and document numbers that are introduced in
@@ -115,16 +120,22 @@ const MY = "(?:o meu|meu|mi|mon|ma|mein|il mio|la mia)";
 export function withoutForeignDetails(text: string, language: Language): string {
   if (language === "en") return text;
   const goesOn = `(?<!\\p{L})(?:${GOES_ON[language]})(?!\\p{L})`;
-  const next = `(?:${goesOn}|(?:${BORN[language]}|${NAMED[language]}|${AFTER_NAME[language]})(?!\\p{L})|(?:${MY}\\s+)?(?:${DOCUMENTS})(?!\\p{L}))`;
+  const next = `(?:${goesOn}|(?:${BORN[language]}|${NAMED[language]}|${NAME_LIST[language]}|${AFTER_NAME[language]})(?!\\p{L})|(?:${MY}\\s+)?(?:${DOCUMENTS})(?!\\p{L}))`;
   const word = "\\p{L}[\\p{L}\\p{M}'’-]*";
   const space = "[^\\S\\r\\n]";
-  const separator = `(?:${space}*[,/&]${space}*|${space}+)(?!(?:${AND[language]})\\s+${next})`;
+  // "And" can join names or start the next part. Small letters don't tell, because many people type without capitals.
+  const names = (label: string, joint: string) =>
+    new RegExp(`(?<!\\p{L})(${label})(?:(?<=:)|(?!\\p{L}))\\s*${word}(?:${joint}(?!(?:${AND[language]})\\s+${next})(?!${next})${word})*`, "giu");
+  const birth = `(?<!\\p{L})(${BORN[language]})(?!\\p{L})(?:(?!${goesOn})[^,.;!?\\n\\d]){0,20},?${space}*\\d{1,4}(?:[./ -]+(?:de |del )?[\\p{L}\\d]+\\.?(?:[./ -]*(?:de |del )?\\d{2,4})?)?`;
+  const before = { de: `${BEFORE_GEBOREN}|`, fr: "(?<!\\p{L})(n[ée]e?\\s+en)\\s+\\d{4}(?!\\d)()|", pt: "", es: "", it: "" }[language];
   return text
     .replace(new RegExp(`(?<!\\p{L})(${DOCUMENTS})(?!\\p{L})[^.;!?\\n\\d]{0,25}?(?=[a-z]*\\d)[a-z0-9]{5,}`, "giu"), `$1 ${REMOVED}`)
-    .replace(new RegExp(`(?<!\\p{L})(${BORN[language]})(?!\\p{L})(?:(?!${goesOn})[^,.;!?\\n\\d]){0,20},?${space}*\\d{1,4}(?:[./ -]+(?:de |del )?[\\p{L}\\d]+\\.?(?:[./ -]*(?:de |del )?\\d{2,4})?)?`, "giu"), `$1 ${REMOVED}`)
-    // "And" can join names or start the next part. Small letters don't tell, because many people type without capitals.
-    .replace(
-      new RegExp(`(?<!\\p{L})(${NAMED[language]})(?:(?<=:)|(?!\\p{L}))\\s*${word}(?:${separator}(?!${next})${word})*`, "giu"),
-      `$1 ${REMOVED}`,
-    );
+    // Both orders at once, or a trip date after "geboren" would count as a second birth date.
+    .replace(new RegExp(before + birth, "giu"), (_, ...found: (string | undefined)[]) => {
+      if (language === "de" && found[0]) return `${REMOVED}${found[1]}`;
+      return `${found[0] ?? found[2]} ${REMOVED}`;
+    })
+    // Only a list, such as "Nomes:", goes on after a comma. "Chamo-me Ana, de Lisboa" says where the trip starts.
+    .replace(names(NAME_LIST[language], `(?:${space}*[,/&]${space}*|${space}+)`), `$1 ${REMOVED}`)
+    .replace(names(NAMED[language], `${space}+`), `$1 ${REMOVED}`);
 }
