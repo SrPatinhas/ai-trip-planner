@@ -200,6 +200,23 @@ describe("what a name can mean", () => {
     expect(mismatched.some((url) => url.searchParams.has("lat"))).toBe(false);
   });
 
+  it("prefers confirmed countries and tries other unconfirmed namesakes if needed", async () => {
+    const first = { title: "Newport", coordinates: [{ lat: 41, lon: -71 }] };
+    const second = { title: "Newport", coordinates: [{ lat: 51, lon: -3 }] };
+    const near = vi.fn(async ({ lat }: { lat: number }) => lat === 51
+      ? [airport("Cardiff", "GB", "CWL", 51, -3)]
+      : [airport("Providence", "US", "PVD", 41, -71)]);
+    const provider = new LivePlaces(async () => null, { unclear: async () => ({ problem: "unknown", options: [] }), near });
+    world({ pages: [first, { ...second, coordinates: [{ ...second.coordinates[0]!, country: "GB" }] }] });
+    expect((await provider.choices("Newport, United Kingdom"))?.options[0]?.code).toBe("CWL");
+    expect(near.mock.calls.map(([point]) => point.lat)).toEqual([51]);
+
+    near.mockClear();
+    world({ pages: [first, second] });
+    expect((await provider.choices("Newport, United Kingdom"))?.options[0]?.code).toBe("CWL");
+    expect(near.mock.calls.map(([point]) => point.lat)).toEqual([41, 51]);
+  });
+
   it("prefers the article that says the country", async () => {
     world({ pages: [{ title: "Sintra", coordinates: [{ lat: 60, lon: 60 }] }, { title: "Sintra", coordinates: [{ lat: 38.8, lon: -9.39, country: "PT" }] }] });
     expect(await live().choices("Sintra, Portugal")).toMatchObject({ problem: "near", at: { lat: 38.8 } });
