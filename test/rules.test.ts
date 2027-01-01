@@ -136,6 +136,12 @@ it("still clears the filters in the demo, whatever the case", async () => {
   for (const text of ["Remove filters", "Remove Filters", "Remove All Filters"]) expect((await new DemoAssistant().read(text, context)).view).toMatchObject({ all: true });
 });
 
+it("does not act on a conditional stop removal that mentions filters", async () => {
+  const context = { today: "2027-01-01", details: emptyDetails, asked: null, options: [], history: [], stops: ["Siena, 1 night"] };
+  const reading = await new DemoAssistant().read("Skip Siena only if no hotel filters are available", context);
+  expect(reading).toEqual({ changes: {}, pick: null, watch: null, answer: null });
+});
+
 describe("prices that the check knows", () => {
   const plan = testTrips[0]!.messages[0]!;
 

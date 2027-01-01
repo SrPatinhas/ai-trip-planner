@@ -40,9 +40,11 @@ export class DemoAssistant implements Assistant {
     const request = readRequest(text, context);
     if (request) return { ...onlyChanges({}), request };
 
+    if (CLEAR_FILTERS.exec(text)?.index === 0) return { ...onlyChanges({}), view: readView(text) };
+
     const removed = removedStop(text, context.stops);
     if (removed) return { ...onlyChanges({}), stops: [removed] };
-    if (REMOVE.test(text) && !/\bfilters?\b/i.test(text)) return onlyChanges({});
+    if (REMOVE.test(text)) return onlyChanges({});
 
     const { stops, rest } = readStops(text, context);
     if (stops.length > 0) {
@@ -254,6 +256,8 @@ function namedViewList(text: string): ViewRequest["list"] {
   return flight && (!stay || flight.index < stay.index) ? "flights" : stay ? "stays" : undefined;
 }
 
+const CLEAR_FILTERS = /\b(?:clear|remove) (?:the |all )?filters?\b/i;
+
 /** Understands "show the fastest first", "only direct flights with a bag" and "show all flights". */
 function readView(text: string): ViewRequest | null {
   const action = /\b(?:sort|order|show|list|clear|remove)\b/i.exec(text);
@@ -263,7 +267,7 @@ function readView(text: string): ViewRequest | null {
   const heading = action && /^(?:the\s+)?(\p{L}+)\s*[:,–-]?\s*$/iu.exec(text.slice(0, action.index));
   const named = namedViewList(target) ?? (heading ? namedViewList(heading[1]!) : undefined);
   const list = named ? { list: named } : {};
-  if (/\bshow (?:me )?(?:all|every)\b|\b(?:clear|remove) (?:the |all )?filters?\b/i.test(text)) return { ...list, all: true };
+  if (/\bshow (?:me )?(?:all|every)\b/i.test(text) || CLEAR_FILTERS.test(text)) return { ...list, all: true };
   const sort = /\b(?:sort|order|show|list)\b|\bfirst[.!?]?$/i.test(text) ? SORTS.find(([words]) => words.test(text))?.[1] : undefined;
   const only = /\b(?:only|just)\b/i.test(text) ? FILTERS.filter(([words]) => words.test(text)).map(([, filter]) => filter) : [];
   if (!sort && only.length === 0) return null;
