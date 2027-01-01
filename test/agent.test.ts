@@ -45,6 +45,7 @@ describe("connecting to the trip agent", () => {
     expect((await open("default")).status).toBe(400);
   });
 
+  // The doubled slash leads to the page, which takes long to load here. See below.
   it("reaches a trip only, never an agent inside it", async () => {
     const reset = `https://trip.test/agents/trip-agent/${browserId}/sub/trip-agent/everyone`;
     const headers = { Upgrade: "websocket" };
@@ -54,7 +55,7 @@ describe("connecting to the trip agent", () => {
     const doubled = await exports.default.fetch(`https://trip.test//agents/trip-agent/${browserId}/sub/trip-agent/everyone`, { headers });
     expect(doubled.status).not.toBe(101);
     expect((await open(`${browserId}?_pk=1`)).status).toBe(101);
-  });
+  }, 60_000);
 
   it("creates nothing for a plain request", async () => {
     const response = await exports.default.fetch(`https://trip.test/agents/trip-agent/${crypto.randomUUID()}`);

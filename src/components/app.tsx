@@ -31,7 +31,7 @@ export function App() {
   const [settings, setSettings] = useState(false);
   const [deletingAll, setDeletingAll] = useState(false);
   const [deleting, setDeleting] = useState<Conversation>();
-  const createdReplacement = useRef<{ kept: string; id: string } | undefined>(undefined);
+  const replacementId = useRef<string>(undefined);
   const [renamingId, setRenamingId] = useState<string>();
   const [name, setName] = useSavedText("name", "");
   const [savedCurrency, setCurrency] = useSavedText("currency", "");
@@ -65,8 +65,8 @@ export function App() {
 
   /** Shows a new conversation in place of one that is about to be deleted. */
   async function replace(id: string) {
-    const started = await startReplacement(id);
-    if (started?.created) createdReplacement.current = { kept: id, id: started.id };
+    const { id: started, created } = await startReplacement(id);
+    if (created) replacementId.current = started;
     const next = await openBrowser();
     if (!started || !next.saved) throw new Error("Could not start a conversation");
     // At once, or the page would still show the old trip while it is being deleted.
@@ -75,12 +75,12 @@ export function App() {
 
   /** Closes the popup of a trip that stays, also after a deletion that failed. */
   async function keep(id: string) {
-    const replacement = createdReplacement.current;
-    createdReplacement.current = undefined;
     setDeleting(undefined);
-    if (replacement?.kept !== id) return;
+    const replacement = replacementId.current;
+    replacementId.current = undefined;
+    if (!replacement) return;
     try {
-      const reopened = await undoReplacement(id, replacement.id);
+      const reopened = await undoReplacement(id, replacement);
       if (reopened) setBrowser({ ...(await openBrowser()), openId: reopened });
     } catch (error) {
       console.error("Could not go back to the trip", error);
@@ -120,7 +120,12 @@ export function App() {
           onStart: saved ? start : undefined,
           onPin: saved ? (id, pinned) => void pinConversation(id, pinned).catch(console.error) : undefined,
           onRename: saved ? setRenamingId : undefined,
-          onDelete: saved ? (id) => setDeleting(conversations.find((conversation) => conversation.id === id)) : undefined,
+          onDelete: saved
+            ? (id) => {
+                replacementId.current = undefined;
+                setDeleting(conversations.find((conversation) => conversation.id === id));
+              }
+            : undefined,
           onSettings: () => setSettings(true),
         }}
       />
@@ -138,10 +143,7 @@ export function App() {
           onDelete={async () => {
             if (deleting.id === openId) await replace(openId);
           }}
-          onDeleted={() => {
-            createdReplacement.current = undefined;
-            setDeleting(undefined);
-          }}
+          onDeleted={() => setDeleting(undefined)}
         />
       )}
       <Settings

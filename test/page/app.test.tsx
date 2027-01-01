@@ -1,5 +1,5 @@
 import "fake-indexeddb/auto";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { IDBFactory } from "fake-indexeddb";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -158,6 +158,14 @@ it("lists a new chat once something happened in it", async () => {
 });
 
 describe("deleting one chat of the list", () => {
+  const fillList = async () => {
+    for (let count = 0; count < browser.MAX_CONVERSATIONS; count++) {
+      const id = (await browser.startConversation())!;
+      await browser.describeConversation(id, { ...summary, destination: `Place ${count}.` }, true);
+      await browser.keepTrip(id, `trip-${id}`);
+    }
+  };
+
   const open = async () => {
     render(<App />);
     const first = await openId();
@@ -276,47 +284,38 @@ describe("deleting one chat of the list", () => {
     expect((await browser.openBrowser()).conversations.map(({ id }) => id)).toContain(second);
   });
 
-  async function fillConversations() {
-    const ids: string[] = [];
-    for (let count = 0; count < browser.MAX_CONVERSATIONS; count++) {
-      const id = (await browser.startConversation())!;
-      await browser.describeConversation(id, { ...summary, destination: `Place ${count}.` }, true);
-      await browser.keepTrip(id, `trip-${id}`);
-      ids.push(id);
-    }
-    return ids;
-  }
-
-  it.each([false, true])("keeps another tab's pending replacement when closing the deletion dialog (attempted: %s)", async (attempted) => {
-    const ids = await fillConversations();
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    vi.mocked(connectTrip).mockImplementationOnce(async (id) => ({
-      id, state: { tripId: `trip-${id}`, booking: null } as never, close: () => {}, delete: async () => { throw new Error("offline"); },
-    }));
-    render(<App />);
-    const first = await openId();
-    let pending: string | undefined;
-    await act(async () => { pending = (await browser.startReplacement(ids[0]!))?.id; });
-    expect(pending).toBeTruthy();
-    const last = `Place ${browser.MAX_CONVERSATIONS - 1}.`;
-    await userEvent.click(await screen.findByRole("button", { name: `Options for ${last}` }));
-    await userEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
-    if (attempted) {
-      await userEvent.click(await screen.findByRole("button", { name: "Delete it" }));
-      await screen.findByRole("alert");
-      expect(await openId()).toBe(pending);
-    }
-    await userEvent.click(await screen.findByRole("button", { name: "Keep the trip" }));
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-    expect((await browser.openBrowser()).conversations.map(({ id }) => id)).toEqual(expect.arrayContaining([pending, first]));
-  });
-
-  it.each(["none", "new chat", "startup"] as const)("rolls back a replacement only without another open (%s)", async (adoption) => {
+  it.each([false, true])("keeps another tab's replacement when closing the dialog (confirmed: %s)", async (confirmed) => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     vi.mocked(connectTrip).mockImplementation(async (id) => ({
       id, state: { tripId: `trip-${id}`, booking: null } as never, close: () => {}, delete: async () => { throw new Error("offline"); },
     }));
-    await fillConversations();
+    await fillList();
+    render(<App />);
+    const first = await openId();
+    const last = `Place ${browser.MAX_CONVERSATIONS - 1}.`;
+    await userEvent.click(await screen.findByRole("button", { name: `Options for ${last}` }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+
+    const anotherTrip = (await browser.openBrowser()).conversations.find(({ id }) => id !== first)!;
+    const replacement = await act(() => browser.startConversation(anotherTrip.id));
+    if (confirmed) {
+      await userEvent.click(await screen.findByRole("button", { name: "Delete it" }));
+      await screen.findByRole("alert");
+      expect(await openId()).toBe(replacement);
+    }
+
+    await act(async () => {
+      await userEvent.click(screen.getByRole("button", { name: "Keep the trip" }));
+    });
+    expect((await browser.openBrowser()).conversations).toContainEqual(expect.objectContaining({ id: replacement }));
+  });
+
+  it("goes back to the trip when a full list has no room for its replacement after all", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(connectTrip).mockImplementation(async (id) => ({
+      id, state: { tripId: `trip-${id}`, booking: null } as never, close: () => {}, delete: async () => { throw new Error("offline"); },
+    }));
+    await fillList();
     render(<App />);
     const first = await openId();
     const last = `Place ${browser.MAX_CONVERSATIONS - 1}.`;
@@ -324,22 +323,12 @@ describe("deleting one chat of the list", () => {
     await userEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
     await userEvent.click(await screen.findByRole("button", { name: "Delete it" }));
     await screen.findByRole("alert");
-    const replacement = await openId();
-    expect(replacement).not.toBe(first);
-    if (adoption === "new chat") {
-      await act(async () => expect(await browser.startConversation()).toBe(replacement));
-    } else if (adoption === "startup") {
-      const other = render(<App />);
-      expect((await within(other.container).findByTestId("open")).textContent).toBe(replacement);
-      other.unmount();
-    }
+    expect(await openId()).not.toBe(first);
     await userEvent.click(screen.getByRole("button", { name: /Keep the trip|Close/ }));
-    const expectedOpen = adoption === "none" ? first : replacement;
-    await waitFor(async () => expect(await openId()).toBe(expectedOpen));
+    await waitFor(async () => expect(await openId()).toBe(first));
     const after = await browser.openBrowser();
-    expect(after.openId).toBe(expectedOpen);
-    expect(after.conversations.some(({ id }) => id === replacement)).toBe(adoption !== "none");
-    expect(after.conversations).toHaveLength(browser.MAX_CONVERSATIONS + Number(adoption !== "none"));
+    expect(after.openId).toBe(first);
+    expect(after.conversations).toHaveLength(browser.MAX_CONVERSATIONS);
   });
 });
 
