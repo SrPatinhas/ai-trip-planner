@@ -12,6 +12,8 @@ import {
   pinConversation,
   rememberOpen,
   startConversation,
+  startReplacement,
+  undoReplacement,
 } from "../../src/lib/browser-id";
 
 const PARTY = "trip-planner:party";
@@ -87,6 +89,18 @@ describe("the conversations of a browser", () => {
     const started = await startConversation(last);
     expect(started).toBeTruthy();
     expect(started).not.toBe(last);
+  });
+
+  it.each(["new chat", "page load"])("keeps an unused replacement adopted by another tab via %s", async (entry) => {
+    let kept = "";
+    for (let n = 0; n < MAX_CONVERSATIONS; n++) kept = await use(`Place ${n}`);
+    const { id: replacement } = await startReplacement(kept);
+    const adopted = entry === "new chat" ? await startConversation() : (await openBrowser({ adoptOpen: true })).openId;
+    expect(adopted).toBe(replacement);
+    expect(await undoReplacement(kept, replacement!)).toBeUndefined();
+    const after = await openBrowser();
+    expect(after.openId).toBe(replacement);
+    expect(after.conversations).toContainEqual(expect.objectContaining({ id: replacement, usedAt: null }));
   });
 
   it("stops at the limit", async () => {
