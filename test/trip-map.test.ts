@@ -126,6 +126,15 @@ describe("finding a place on the map", () => {
     expect(await live().spot("Siena, Italy")).toEqual({ name: "Siena, Italy", code: null, at: { lat: 43.32, lng: 11.33 } });
   });
 
+  it("takes no namesake in another country when Wikipedia doesn't say the country", async () => {
+    const at = (lat: number, lon: number) => ({ title: "Newport", coordinates: [{ lat, lon }] });
+    world([], [at(41, -71), at(51, -3)]);
+    const near = async ({ lat }: { lat: number }) => [{ code: "X", city: "X", name: "X", isCity: false, country: lat === 51 ? "GB" : "US" }];
+    const places = new LivePlaces(async () => null, { unclear: async () => null, near, spot: async () => null });
+    expect((await places.spot("Newport, United Kingdom"))!.at).toEqual({ lat: 51, lng: -3 });
+    expect(await places.spot("Newport, Japan")).toBeNull();
+  });
+
   it("doesn't guess when a name has several places", async () => {
     const asked = world([airport("FLR", "Florence", "IT", 43.8, 11.2), airport("FLO", "Florence", "US", 34.2, -79.7)]);
     expect(await live().spot("Florence")).toBeNull();

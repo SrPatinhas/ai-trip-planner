@@ -84,6 +84,17 @@ describe("DuffelFlights", () => {
     expect(unknown!.outbound).not.toHaveProperty("path");
   });
 
+  it("counts a stop without a change of plane as an airport on the way", async () => {
+    const place = (iata_code: string, latitude: number) => ({ iata_code, latitude, longitude: 1 });
+    const found = offer("a", "100.00");
+    const withStop = (stop: object) => ({ ...found, slices: [{ ...found.slices[0]!, segments: [{ ...found.slices[0]!.segments[0]!, origin: place("LIS", 38), destination: place("FCO", 41), stops: [stop] }] }, found.slices[1]!] });
+    stubDuffel([withStop({ airport: place("NCE", 43) }), withStop({ id: "stp_1" })]);
+    const [known, unknown] = await new DuffelFlights("duffel_test_x").search(query);
+    expect(known!.outbound).toMatchObject({ stops: 1, path: [{ code: "LIS" }, { code: "NCE" }, { code: "FCO" }] });
+    expect(unknown!.outbound.stops).toBe(1);
+    expect(unknown!.outbound).not.toHaveProperty("path");
+  });
+
   it("searches both directions for every traveller", async () => {
     const calls = stubDuffel([offer("off_1", "180.40")]);
     const [found] = await new DuffelFlights(TOKEN).search(query);

@@ -33,7 +33,7 @@ const segment = z.object({
   destination: airport,
   departing_at: z.string(),
   arriving_at: z.string(),
-  stops: z.array(z.unknown()).nullish(),
+  stops: z.array(z.object({ airport: airport.nullish().catch(null) })).nullish(),
   passengers: z.array(z.object({ baggages: z.array(baggage).nullish() })).nullish(),
 });
 const slice = z.object({ duration: z.string().nullish(), segments: z.array(segment).min(1) });
@@ -360,11 +360,13 @@ function toLeg({ segments, duration }: DuffelOffer["slices"][number]): FlightLeg
   const first = segments[0]!;
   const last = segments.at(-1)!;
   const stopsOnTheWay = segments.reduce((total, { stops }) => total + (stops?.length ?? 0), 0);
-  const path = [first.origin, ...segments.map(({ destination }) => destination)].flatMap(({ iata_code, latitude, longitude }) =>
-    latitude != null && longitude != null ? [{ code: iata_code, at: { lat: latitude, lng: longitude } }] : [],
+  // A flight can also stop on the way without a change of plane.
+  const airports = [first.origin, ...segments.flatMap(({ stops, destination }) => [...(stops ?? []).map((stop) => stop.airport), destination])];
+  const path = airports.flatMap((known) =>
+    known?.latitude != null && known.longitude != null ? [{ code: known.iata_code, at: { lat: known.latitude, lng: known.longitude } }] : [],
   );
   return {
-    ...(path.length === segments.length + 1 && { path }),
+    ...(path.length === airports.length && { path }),
     from: first.origin.iata_code,
     to: last.destination.iata_code,
     departAt: first.departing_at,

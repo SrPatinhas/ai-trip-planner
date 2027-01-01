@@ -326,7 +326,12 @@ export class LivePlaces implements PlaceProvider {
       throw error;
     }
     // Not every stop has an airport.
-    for await (const { at } of this.locations(name, namedCountry(name), signal)) return { name, code: null, at };
+    const country = namedCountry(name);
+    for await (const found of this.locations(name, country, signal)) {
+      // When the article lacks a country, the nearby airports must confirm it.
+      const isSure = !country || found.country === country || (await this.airports?.near(found.at, signal))?.some((airport) => airport.country === country);
+      if (isSure) return { name, code: null, at: found.at };
+    }
     return null;
   }
 

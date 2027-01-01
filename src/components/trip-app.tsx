@@ -202,7 +202,11 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
     return saved;
   }
 
-  const send: Send = (text, listId, id) => attempt(() => agent.stub.sendMessage(text, listId, id));
+  const send: Send = (text, listId, id) => {
+    // A problem with an earlier action is over once the user goes on.
+    setError(undefined);
+    return attempt(() => agent.stub.sendMessage(text, listId, id));
+  };
 
   const cancelItem = (approvalId: string) => attempt(() => agent.stub.cancelItem(approvalId));
 
