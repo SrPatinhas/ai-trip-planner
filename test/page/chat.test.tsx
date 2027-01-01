@@ -313,12 +313,16 @@ it.each(["Fill in a form", "Fill in the details"])("focuses and preserves drafts
   function Page() {
     const [edits, setEdits] = useState({});
     const [open, setOpen] = useState(false);
+    const [formRequest, requestForm] = useState(0);
     const stopDrafts = useState<StopDrafts>({});
     const dateDraft = useState<DateDraft>({});
     return (
       <>
-        <DetailsList details={trip.details} onChange={() => setOpen(true)} />
-        <Chat {...idle} conversationId="drafts" trip={trip} onSend={nothing} onForm={() => setOpen(true)}
+        <DetailsList details={trip.details} onChange={() => {
+          setOpen(true);
+          requestForm((count) => count + 1);
+        }} />
+        <Chat {...idle} conversationId="drafts" trip={trip} formRequest={formRequest} onSend={nothing} onForm={() => setOpen(true)}
           form={open && <TripForm trip={trip} edits={edits} stopDrafts={stopDrafts} dateDraft={dateDraft}
             onEdits={setEdits} onSave={onSave} onStop={nothing} onAdd={nothing} onClose={() => setOpen(false)} />}
         />
@@ -333,6 +337,8 @@ it.each(["Fill in a form", "Fill in the details"])("focuses and preserves drafts
   await open();
   expect(document.activeElement).toBe(screen.getByRole("region", { name: "Fill in your trip" }));
   await userEvent.type(screen.getByLabelText("From"), "Lisbon");
+  await userEvent.click(screen.getByRole("button", { name: "Fill in the details" }));
+  expect(document.activeElement).toBe(screen.getByRole("region", { name: "Fill in your trip" }));
   await userEvent.type(screen.getByLabelText("Then stay in"), "Florence");
   await userEvent.type(screen.getByLabelText("Nights there"), "2");
   fireEvent.change(screen.getByLabelText("Other departure"), { target: { value: "2028-05-01" } });
@@ -346,4 +352,48 @@ it.each(["Fill in a form", "Fill in the details"])("focuses and preserves drafts
   expect(screen.getByLabelText<HTMLInputElement>("Other return").value).toBe("2028-05-07");
   await userEvent.click(screen.getByRole("button", { name: "Save details" }));
   expect(onSave).toHaveBeenCalledExactlyOnceWith({ origin: "Lisbon" });
+});
+
+it("keeps newer date and stop drafts when requests from the previous form finish", async () => {
+  const trip = {
+    ...empty,
+    details: { ...empty.details, destination: "Rome", departOn: "2028-04-03", returnOn: "2028-04-09" },
+    stops: [{ id: "florence", destination: "Florence", nights: 1, area: "anywhere" }],
+  };
+  const dates = Promise.withResolvers<null>();
+  const added = Promise.withResolvers<null>();
+  const saved = Promise.withResolvers<null>();
+  function Page({ open }: { open: boolean }) {
+    const stopDrafts = useState<StopDrafts>({ place: "Pisa", count: "1", edits: { florence: { nights: "2", area: "anywhere" } } });
+    const dateDraft = useState<DateDraft>({ from: "2028-05-01", to: "2028-05-07" });
+    return open && (
+      <TripForm trip={trip} edits={{}} onEdits={() => {}} onSave={nothing} onClose={() => {}}
+        stopDrafts={stopDrafts} dateDraft={dateDraft} onAdd={() => dates.promise}
+        onStop={(request) => request.destination === "Florence" ? saved.promise : added.promise} />
+    );
+  }
+  const { rerender } = render(<Page open />);
+  for (const name of ["Add these dates", "Add this place", "Save Florence"]) {
+    const button = screen.getByRole("button", { name });
+    await userEvent.click(button);
+    expect(button.getAttribute("aria-busy")).toBe("true");
+  }
+
+  rerender(<Page open={false} />);
+  rerender(<Page open />);
+  const florence = within(screen.getByRole("listitem", { name: "Florence" }));
+  const field = (label: string) => (label === "Area" || label === "Nights" ? florence : screen).getByLabelText<HTMLInputElement>(label);
+  const newer = { "Other return": "2028-05-08", "Then stay in": "Siena", Area: "City centre" };
+  for (const [label, value] of Object.entries(newer)) {
+    fireEvent.change(field(label), { target: { value } });
+  }
+
+  await act(async () => {
+    dates.resolve(null);
+    added.resolve(null);
+    saved.resolve(null);
+  });
+  for (const [label, value] of Object.entries({ ...newer, "Other departure": "2028-05-01", "Nights there": "1", Nights: "2" })) {
+    expect(field(label).value).toBe(value);
+  }
 });

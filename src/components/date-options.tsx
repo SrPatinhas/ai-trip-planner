@@ -73,7 +73,7 @@ export function AddDates({ trip, onAdd, draft }: {
 
   async function add() {
     const problem = await onAdd({ action: "add", departOn: from, returnOn: to });
-    if (!problem) setDraft({});
+    if (!problem) setDraft((current) => current.from === from && current.to === to ? {} : current);
     return problem;
   }
 

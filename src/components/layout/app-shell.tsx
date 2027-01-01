@@ -177,7 +177,11 @@ export function AppShell({ trip, name, sidebar, moved, isEmpty = false, toChat =
         <Sheet open={sheet} onOpenChange={setSheet}>
           <SheetContent
             keepMounted
-            finalFocus={() => (opener.current?.isConnected === false ? plannerToggle.current : true)}
+            finalFocus={() => {
+              // The form in the chat can have the focus before the sheet has finished closing.
+              if (document.activeElement?.closest("[data-trip-form]")) return false;
+              return opener.current?.isConnected === false ? plannerToggle.current : true;
+            }}
             side={hasSidebar ? "right" : "bottom"}
             className="gap-0 bg-secondary data-[side=bottom]:h-[88dvh] data-[side=bottom]:rounded-t-2xl data-[side=right]:w-[26rem] data-[side=right]:max-w-[90vw]"
           >

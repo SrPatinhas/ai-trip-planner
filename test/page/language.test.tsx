@@ -38,14 +38,14 @@ it("shows both sides in it, and waits for a reply that is being translated", () 
   expect(screen.getByText("A pensar…")).toBeTruthy();
 });
 
-it("keeps the language of an earlier reply after changing settings", () => {
+it("keeps the language of a historical reply when settings change", () => {
   show({ messages, language: "de" });
   expect(screen.getByText("Roma, então.").lang).toBe("pt");
 });
 
 it("shows a reply in English when it has no translation", () => {
   show({ messages: [{ id: "3", role: "assistant", text: "It costs €90." }] });
-  expect(screen.getByText("It costs €90.").lang).toBe("");
+  expect(screen.getByText("It costs €90.").lang).toBe("en");
 });
 
 it("says what a quick action means in the language of the user", async () => {

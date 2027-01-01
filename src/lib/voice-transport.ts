@@ -213,7 +213,8 @@ export class SpeechTransport implements VoiceTransport {
     }
   }
 
-  private silence(): void {
+  /** Stops the speech here, without telling the server. This also works offline. */
+  silence(): void {
     this.forget();
     this.onmessage?.(JSON.stringify({ type: "playback_interrupt" }));
   }

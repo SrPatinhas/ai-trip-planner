@@ -25,13 +25,13 @@ const say = { onSend: async () => null, onChoose: async () => null, onSearch: as
 let change: (next: Partial<typeof library> | { status: string; error: string | null }) => void;
 let transport: SpeechTransport;
 
-function Page({ trip = initialTripState, onSend = say.onSend, form }: { trip?: TripState; onSend?: Send; form?: ReactNode }) {
+function Page({ trip = initialTripState, onSend = say.onSend, form, formRequest }: { trip?: TripState; onSend?: Send; form?: ReactNode; formRequest?: number }) {
   const [mode, setMode] = useState<Mode>("voice");
   const talk = { conversationId: "voice", trip, ...say, onSend };
   return (
     <CallProvider conversationId="voice">
       <ModeSwitch mode={mode} onMode={setMode} />
-      {mode === "voice" ? <VoiceMode {...talk} form={form} /> : <Chat {...talk}><CallBar working={workingOn(trip)} /></Chat>}
+      {mode === "voice" ? <VoiceMode {...talk} form={form} formRequest={formRequest} /> : <Chat {...talk}><CallBar working={workingOn(trip)} /></Chat>}
     </CallProvider>
   );
 }
@@ -51,6 +51,25 @@ beforeEach(() => {
 });
 
 describe("voice mode", () => {
+  it("focuses an already open form when requested, but leaves focus alone on mount", () => {
+    const form = <section data-trip-form tabIndex={-1}>Trip form</section>;
+    const { rerender } = render(<Page form={form} formRequest={1} />);
+    const fields = screen.getByText("Trip form");
+    expect(document.activeElement).not.toBe(fields);
+    rerender(<Page form={form} formRequest={2} />);
+    expect(document.activeElement).toBe(fields);
+    expect(Element.prototype.scrollTo).toHaveBeenCalledOnce();
+  });
+
+  it("labels translated planner replies and English fallbacks individually", () => {
+    render(<Page trip={{ ...initialTripState, language: "de", messages: [
+      { id: "1", role: "assistant", text: "Rome is warm.", local: "Roma é quente.", localLanguage: "pt" },
+      { id: "2", role: "assistant", text: "It is sunny." },
+    ] }} />);
+    expect(screen.getByText("Roma é quente.").lang).toBe("pt");
+    expect(screen.getByText("It is sunny.").lang).toBe("en");
+  });
+
   it("returns focus to the conversation after the focused form button closes", async () => {
     function WithForm() {
       const [open, setOpen] = useState(true);
@@ -112,6 +131,15 @@ describe("voice mode", () => {
     expect(calls.endCall).not.toHaveBeenCalled();
     expect(calls.startCall).not.toHaveBeenCalled();
     await userEvent.click(button("End call"));
+    expect(calls.endCall).toHaveBeenCalledOnce();
+  });
+
+  it("stops reading aloud when the call ends offline", async () => {
+    render(<Page />);
+    inCall("speaking", { connected: false });
+    const silence = vi.spyOn(transport, "silence");
+    await userEvent.click(button("End call"));
+    expect(silence).toHaveBeenCalledOnce();
     expect(calls.endCall).toHaveBeenCalledOnce();
   });
 

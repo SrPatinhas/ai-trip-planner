@@ -107,7 +107,8 @@ export function useVoiceCall(conversationId: string): VoiceCall {
   function end() {
     setStarting(false);
     waiting.current = false;
-    // This also works offline, where it frees the microphone.
+    // Both also work offline. The library then frees the microphone, but leaves the browser reading aloud.
+    transport.silence();
     endCall();
   }
 

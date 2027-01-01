@@ -5,7 +5,7 @@ import { type ChatMessage, errorOf } from "../../agent/state";
 import type { FailedMessage, UnsentMessage } from "../../lib/unsent";
 import { Button } from "../ui/button";
 import { CopyButton } from "./copy-button";
-import { shownText, useLanguage } from "../../lib/use-language";
+import { shownLanguage, shownText, useLanguage } from "../../lib/use-language";
 import { useMoney } from "../../lib/use-money";
 
 const AgentIcon = () => (
@@ -69,7 +69,7 @@ export function Messages({ messages, failed, ...actions }: MessagesProps) {
         ) : message.role === "user" ? (
           <FromUser key={message.id} text={shownText(message)} hasFailed={errorOf(messages, message.id) !== null} />
         ) : (
-          <FromAgent key={message.id} text={pricesIn(shownText(message))} lang={message.localLanguage} />
+          <FromAgent key={message.id} text={pricesIn(shownText(message))} lang={shownLanguage(message)} />
         ),
       )}
       {failed

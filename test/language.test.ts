@@ -70,8 +70,32 @@ describe("private details in other languages", () => {
     ["pt", "Nasci em Roma e parto 12/05/2028 para Paris", "Nasci em Roma e parto 12/05/2028 para Paris"],
     ["pt", "Nasci em 12/05/1985, parto 12/05/2028 para Paris", "Nasci [removed], parto 12/05/2028 para Paris"],
     ["pt", "Chamo-me Ana da Silva e quero ir a Roma", "Chamo-me [removed] e quero ir a Roma"],
+    ["pt", "Chamo-me Ana e procuro um voo para Roma", "Chamo-me [removed] e procuro um voo para Roma"],
+    ["es", "Me llamo Ana y busco un vuelo a Roma", "Me llamo [removed] y busco un vuelo a Roma"],
+    ["de", "Ich heiße Anna und möchte nach Rom", "Ich heiße [removed] und möchte nach Rom"],
+    ["fr", "Je m'appelle Marie et voudrais aller à Rome", "Je m'appelle [removed] et voudrais aller à Rome"],
+    ["it", "Mi chiamo Anna e cerco un volo per Roma", "Mi chiamo [removed] e cerco un volo per Roma"],
+    ["es", "Nombres: Ana García, José López", "Nombres: [removed]"],
+    ["es", "Nombres: ana garcía, josé lópez, y busco un vuelo", "Nombres: [removed], y busco un vuelo"],
+    ["es", "Me llamo Ana, quiero ir a Roma", "Me llamo [removed], quiero ir a Roma"],
+    ["de", "Ich bin am 3. Mai 1990 geboren", "Ich bin am [removed] geboren"],
+    ["fr", "je suis née en 1990 et voudrais aller à Rome", "je suis née en [removed] et voudrais aller à Rome"],
+    ["fr", "je suis né en 1990", "je suis né en [removed]"],
+    ["de", "Ich bin am 3. Mai 1990 geboren, 12.05.2028 nach Rom", "Ich bin am [removed] geboren, 12.05.2028 nach Rom"],
     ["es", "me llamo José García, nací el 3 de mayo de 1985", "me llamo [removed], nací [removed]"],
     ["fr", "Je m'appelle Zoé et mon passeport est AB123456", "Je m'appelle [removed] et mon passeport [removed]"],
+    ["pt", "chamo-me ana silva e quero ir a Roma", "chamo-me [removed] e quero ir a Roma"],
+    ["pt", "nomes:Ana, Rui e João", "nomes: [removed]"],
+    ["pt", "Me chamo Ana e somos duas pessoas de Lisboa para Roma", "Me chamo [removed] e somos duas pessoas de Lisboa para Roma"],
+    ["pt", "Nasci em Roma, parto 12/05/2028 para Paris", "Nasci em Roma, parto 12/05/2028 para Paris"],
+    ["pt", "Nasci em Roma e parto 12/05/2028 para Paris", "Nasci em Roma e parto 12/05/2028 para Paris"],
+    ["pt", "Nasci em 12/05/1985, parto 12/05/2028 para Paris", "Nasci [removed], parto 12/05/2028 para Paris"],
+    ["de", "Ich heiße Will Smith und suche ein Hotel", "Ich heiße [removed] und suche ein Hotel"],
+    ["de", "Reisepassnummer C01X00T47", "Reisepassnummer [removed]"],
+    ["it", "nomi: anna rossi, mario bianchi e siamo in due", "nomi: [removed] e siamo in due"],
+    ["pt", "Chamo-me Ana, de Lisboa para Roma", "Chamo-me [removed], de Lisboa para Roma"],
+    ["fr", "Je m'appelle Zoé Martin et j’aimerais aller à Rome", "Je m'appelle [removed] et j’aimerais aller à Rome"],
+    ["pt", "Nomes:\nana silva e josé souza e  quero ir a Roma", "Nomes: [removed] e  quero ir a Roma"],
     ["de", "Ich heiße Jürgen Groß, geboren am 03.05.1985", "Ich heiße [removed], geboren [removed]"],
     ["it", "Mi chiamo Luca Bianchi. Data di nascita: 3/5/1985", "Mi chiamo [removed]. Data di nascita [removed]"],
     ["pt", "De Lisboa para Roma, 12 a 16 de maio, 2 pessoas", "De Lisboa para Roma, 12 a 16 de maio, 2 pessoas"],
@@ -135,6 +159,21 @@ describe("a trip in another language", () => {
     expect(messages.find(({ role }) => role === "user")).toMatchObject({ text: "I want to go to Rome", local: "Quero ir a Roma" });
   });
 
+  it.each([["12/05", "12 May"], ["1.500 €", "1500 €"], ["1.000.000,00 €", "1000000.00 €"]])("normalizes %s without translation and keeps what was typed", async (written, english) => {
+    const toEnglish = vi.fn(async () => null);
+    const { agent, read, state } = await start({ toEnglish });
+    await agent.sendMessage(written);
+    expect(read).toHaveBeenCalledWith(english, expect.anything(), expect.anything());
+    expect(toEnglish).not.toHaveBeenCalled();
+    expect((await state()).messages.find(({ role }) => role === "user")).toMatchObject({ text: english, local: written });
+  });
+
+  it("still removes a phone number before interpreting numeric input", async () => {
+    const { agent, state } = await start({});
+    await agent.sendMessage("+351 912 345 678");
+    expect((await state()).messages.find(({ role }) => role === "user")).toMatchObject({ text: "[removed]" });
+  });
+
   it("shows a reply once it is translated, and keeps the English one for a changed price", async () => {
     // Looked at again and again, because the test can't wake up something that waits inside the agent.
     let done: string | null | undefined;
@@ -151,6 +190,7 @@ describe("a trip in another language", () => {
     const during = await state();
     expect(during.messages.at(-1)).toMatchObject({ role: "assistant", pending: true });
     expect(shownMessages(during).at(-1)!.role).toBe("user");
+    await agent.setLanguage("de");
     finish("Roma é quente em maio.");
     await sent;
     const after = await state();
@@ -164,6 +204,28 @@ describe("a trip in another language", () => {
     const last = shownMessages(await state()).at(-1)!;
     expect(last.local).toBeUndefined();
     expect(last.text).toBeTruthy();
+  });
+
+  it("translates a reply added after the action starts its final batch", async () => {
+    let release = false;
+    const fromEnglish = vi.fn(async (text: string) => {
+      if (text === "Rome is warm in May.") {
+        while (!release) await new Promise((resolve) => setTimeout(resolve, 10));
+        return "Roma é quente em maio.";
+      }
+      return "O preço desceu.";
+    });
+    const { agent, state } = await start({ fromEnglish }, { answer: "Rome is warm in May." });
+    const sending = agent.sendMessage("Está calor em Roma?");
+    try {
+      await vi.waitFor(() => expect(fromEnglish).toHaveBeenCalledOnce());
+      await runInDurableObject(agent, (instance: TripAgent) => (instance as unknown as { say: (role: string, text: string) => void }).say("assistant", "The price went down."));
+      expect((await state()).messages.at(-1)).toMatchObject({ pending: true });
+    } finally {
+      release = true;
+      await sending;
+    }
+    await vi.waitFor(async () => expect((await state()).messages.at(-1)).toMatchObject({ local: "O preço desceu.", localLanguage: "pt" }));
   });
 
   it("needs no AI for what a button says and for a fixed answer", async () => {
@@ -197,6 +259,22 @@ describe("a trip in another language", () => {
     await agent.sendMessage("Chamo-me Ana Sousa e quero ir a Roma");
     expect(toEnglish).toHaveBeenCalledWith("Chamo-me [removed] e quero ir a Roma", "pt", expect.anything(), expect.anything());
     expect(JSON.stringify((await state()).messages)).not.toContain("Ana");
+  });
+
+  it.each([
+    ["pt", "chamo-me ana silva e quero ir a Roma", "chamo-me [removed] e quero ir a Roma"],
+    ["es", "Nombres: Ana García y José López y quiero ir a Roma", "Nombres: [removed] y quiero ir a Roma"],
+    ["de", "Ich bin am 3. Mai 1990 geboren", "Ich bin am [removed] geboren"],
+    ["fr", "je suis née en 1990", "je suis née en [removed]"],
+    ["es", "Nombres: Ana García, José López", "Nombres: [removed]"],
+    ["de", "Reisepassnummer C01X00T47", "Reisepassnummer [removed]"],
+  ] as const)("redacts private details in %s before storage or translation", async (language, written, clean) => {
+    const toEnglish = vi.fn(async () => null);
+    const { agent, state } = await start({ toEnglish });
+    await agent.setLanguage(language);
+    await agent.sendMessage(written);
+    expect(toEnglish).toHaveBeenCalledWith(clean, language, expect.anything(), expect.anything());
+    expect((await state()).messages.find(({ role }) => role === "user")?.text).toBe(clean);
   });
 
   it("keeps the English answer once the translations of the day are used", async () => {

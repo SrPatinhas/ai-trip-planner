@@ -5,7 +5,7 @@ import { ActionButton } from "../action-button";
 import { Hint, SourceNote } from "../section";
 import { Badge } from "../ui/badge";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../ui/collapsible";
-import { Price, useMoney } from "../../lib/use-money";
+import { Converted, Price, useMoney } from "../../lib/use-money";
 
 interface ResearchCardsProps {
   research: DateResearch;
@@ -67,7 +67,7 @@ function Prices({ research, option }: { research: DateResearch; option: Research
         {counts ? `From ${counts}` : "No prices"}
         {option.isMonth && `, for ${answered(option)} of ${plural(option.dates.length, "date")}`}.{left > 0 && ` ${plural(left, "price")} in another currency left out.`}
       </Hint>
-      {fees && <Hint>{fees}</Hint>}
+      {fees && <Hint><Converted>{fees}</Converted></Hint>}
       {answered(option) < option.dates.length && problem && <Hint>{problem}</Hint>}
       <div>
         <SourceNote>Test prices</SourceNote>
