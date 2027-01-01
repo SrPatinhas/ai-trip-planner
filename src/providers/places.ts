@@ -120,7 +120,9 @@ export class LivePlaces implements PlaceProvider {
   private async locate(name: string, country: string | null, signal?: AbortSignal): Promise<{ at: Point; country: string | null; isArea: boolean } | null> {
     const wanted = simple(country ? name.slice(0, name.lastIndexOf(",")) : name).split(" ");
     const pointOf = ({ query }: z.infer<typeof located>, matchTitle: boolean) => {
-      for (const page of query?.pages ?? []) {
+      // A page that says the country is surer than one that doesn't.
+      const pages = (query?.pages ?? []).toSorted((a, b) => Number(Boolean(b.coordinates?.[0]?.country)) - Number(Boolean(a.coordinates?.[0]?.country)));
+      for (const page of country ? pages : (query?.pages ?? [])) {
         const [at] = page.coordinates ?? [];
         if (!at || (country && at.country && at.country !== country)) continue;
         const words = new Set(simple(page.title).split(" "));

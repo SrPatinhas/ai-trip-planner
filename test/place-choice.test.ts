@@ -200,6 +200,11 @@ describe("what a name can mean", () => {
     expect(mismatched.some((url) => url.searchParams.has("lat"))).toBe(false);
   });
 
+  it("prefers the article that says the country", async () => {
+    world({ pages: [{ title: "Sintra", coordinates: [{ lat: 60, lon: 60 }] }, { title: "Sintra", coordinates: [{ lat: 38.8, lon: -9.39, country: "PT" }] }] });
+    expect(await live().choices("Sintra, Portugal")).toMatchObject({ problem: "near", at: { lat: 38.8 } });
+  });
+
   it("takes the country from the airports nearby when the article has none", async () => {
     world({ pages: [{ title: "Sintra", coordinates: [{ lat: 38.8, lon: -9.39 }] }] });
     expect(await live().choices("Sintra, Portugal")).toMatchObject({ problem: "near", options: [{ city: "Lisbon" }, { city: "Porto" }] });
@@ -322,6 +327,17 @@ describe("a trip to a place that is not clear", () => {
     }
   });
 
+  it("doesn't take the name that the LLM gives to a number from an older list", async () => {
+    const { say, read } = await start();
+    await say("I want to go to Cape Verde");
+    await read({ pick: 2, changes: { destination: "Praia, Cape Verde", travellers: 3 } });
+    const after = await say("the second one for 3 people", "older");
+    expect(after.details).toMatchObject({ destination: "Cape Verde", travellers: 3 });
+    expect(last(after)).toContain("The options have changed");
+    // A name that the user said still counts.
+    expect((await say("the second one, Praia, for 3 people", "older")).details.destination).toBe("Praia, Cape Verde");
+  });
+
   it("forgets the question when the trip goes somewhere else", async () => {
     const { say } = await start();
     await say("I want to go to Cape Verde");
@@ -390,7 +406,7 @@ describe("a trip to a place that is not clear", () => {
     const { flights } = await say("Sal");
     const nameIt = async () => {
       await inside((instance) => {
-        Object.assign(instance, { searchedTown: "Espargos, Cape Verde" });
+        (instance as unknown as { searchedTowns: Map<string, string> }).searchedTowns.set(instance.state.option.id, "Espargos, Cape Verde").set("another", "Sal, Cape Verde");
         instance.setState({ ...instance.state, stayTown: { destination: "Espargos, Cape Verde", name: "Espargos, Cape Verde" } });
         (instance as unknown as { nameStayTown: (...given: unknown[]) => void }).nameStayTown(question, question.options);
       });
@@ -408,6 +424,25 @@ describe("a trip to a place that is not clear", () => {
     await agent.selectStay(after.stays.options[0]!.id, after.stays.searchId);
     await nameIt();
     expect((await state()).stays).toMatchObject({ searchId: after.stays.searchId, selectedId: after.stays.options[0]!.id });
+  });
+
+  it("compares the dates again when the name comes after the prices", async () => {
+    const { say, inside, state } = await start();
+    const year = new Date().getUTCFullYear() + 1;
+    const question = (await say(`Is May ${year} or June ${year} better for Cape Verde from Lisbon for 2 people, 4 nights?`)).placeQuestion!;
+    const first = (await say("Sal")).research!;
+    expect(first.trip!.staysIn).toBe("Sal, Cape Verde");
+    await inside((instance) => {
+      const { research } = instance.state;
+      instance.setState({ ...instance.state, stayTown: { destination: "Espargos, Cape Verde", name: "Espargos, Cape Verde" }, research: { ...research!, trip: { ...research!.trip!, staysIn: "Espargos, Cape Verde" } } });
+      (instance as unknown as { nameStayTown: (...given: unknown[]) => void }).nameStayTown(question, question.options);
+    });
+    await vi.waitFor(async () => {
+      const { research, busy } = await state();
+      expect(busy).toBe(false);
+      expect(research).toMatchObject({ status: "ready", trip: { staysIn: "Sal, Cape Verde" } });
+    }, 5_000);
+    expect((await state()).messages.some(({ text }) => text.startsWith("Travellers know this place as Sal, so I compared"))).toBe(true);
   });
 
   it("asks again after the trip went elsewhere and came back", async () => {
