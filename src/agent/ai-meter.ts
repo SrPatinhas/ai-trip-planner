@@ -69,7 +69,7 @@ async function readSpeechErrors(response: Response) {
 }
 
 /** Reports how much it says, or observes a refusal before the provider discards its response. */
-export function meteredSpeech(ai: ConstructorParameters<typeof WorkersAITTS>[0], onUse: OnAiUse, onError: (error: unknown) => void): TTSProvider {
+export function meteredSpeech(ai: ConstructorParameters<typeof WorkersAITTS>[0], onUse: OnAiUse, onError: (error: unknown) => void, options?: ConstructorParameters<typeof WorkersAITTS>[1]): TTSProvider {
   const tts = new WorkersAITTS({
     async run(model, input, options) {
       const response = await ai.run(model, input, options);
@@ -80,7 +80,7 @@ export function meteredSpeech(ai: ConstructorParameters<typeof WorkersAITTS>[0],
       }
       return response;
     },
-  });
+  }, options);
   return {
     async synthesize(text, signal) {
       let sound: ArrayBuffer | null;

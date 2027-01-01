@@ -3,7 +3,7 @@ import {
   type Transcriber,
   type TTSProvider,
   withVoice,
-  WorkersAIFluxSTT,
+  WorkersAIFluxSTT, WorkersAINova3STT,
 } from "agents/voice";
 import {
   type Approval,
@@ -47,12 +47,12 @@ import { MAX_EXPERIENCES } from "../domain/experiences";
 import { askForPlace, chosenPlace, describeChoice, mentionsPlace, placeNamed, type PlaceOption, type PlaceQuestion, stayTown } from "../domain/place-choice";
 import { bestFlights, type FlightOffer } from "../domain/flights";
 import { cityOf, choiceAirportCode, chosenCity, isChoiceCountry, isCountryReply, simple, withCountry, withoutChoiceAirportCode } from "../domain/cities";
-import { countryName, formatDate, formatDateRange, formatEuros, formatMoney, forSpeech, plural } from "../domain/format";
+import { countryName, formatDate, formatDateRange, formatEuros, formatMoney, plural } from "../domain/format";
 import { canView, filtersSaid, type ListName, type ListView, MAX_SHOWN, sortSaid } from "../domain/list-view";
-import type { AiUse, DailyUsage } from "../domain/ai-use";
+import { type AiUse, type DailyUsage, extraFor } from "../domain/ai-use";
 import { type Limited, limitMessage, MAX_CALL_MINUTES, MAX_WATCHES } from "../domain/limits";
 import { LlmTranslator, type Translator } from "./translator";
-import { isLanguage, type Language, phraseIn, phraseInEnglish, withEnglishNumbers, withoutForeignDetails } from "../domain/language";
+import { forSpeech, hasOwnVoice, isLanguage, type Language, phraseIn, phraseInEnglish, withEnglishNumbers, withoutForeignDetails } from "../domain/language";
 import { removePrivateDetails } from "../domain/private-details";
 import { type Money, samePrice } from "../domain/money";
 import { flightQuoteKey, MAX_EARLIER, type EarlierPrice, stayQuoteKey } from "../domain/price-history";
@@ -173,6 +173,8 @@ import { foundExperiences, isTripBooked, visitsOf } from "./experiences";
 /** How many prices a trip remembers. One search finds a few dozen. */
 const MAX_QUOTES = 2_000;
 
+/** The silence after which someone on a call has finished. */
+const PAUSE_MS = 800;
 const FORM_OPEN = "Here is a form for your trip. Fill in what you know and save it, and I'll go on from there.";
 export const PRIVATE =
   "I removed personal details from your message. You don't need to share them in the chat.";
@@ -314,11 +316,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     (use) => this.countAi(use),
     (error) => this.recordAiRefusal(error),
   );
-  override tts: TTSProvider | undefined = this.env.AI && meteredSpeech(
-    this.env.AI,
-    (use) => this.countAi(use),
-    (error) => this.recordAiRefusal(error),
-  );
+  override tts: TTSProvider | undefined = this.env.AI && this.voices(this.env.AI);
 
   /** The connection that is on a call, and the timer that ends it. */
   private call: { connection: Connection; endsAt?: number; timer?: ReturnType<typeof setTimeout> } | null = null;
@@ -548,6 +546,8 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
         }
       }
       const before = this.state;
+      const opensForm = request?.action === "form";
+      if (opensForm) this.update({ filling: true });
       const question = openPlace(before);
       let unpicked: string | null = null;
       if (question && question.options.length > 0) {
@@ -613,7 +613,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
         const { changes: safe, problems: invented } = withoutInventedPrices({ destination: request.destination }, message);
         problems.push(...(safe.destination ? [this.changeStop(request).text ?? ""] : invented));
       }
-      if (taken) return this.useDates(taken, [removed ? PRIVATE : null, answer, ...problems]);
+      if (taken) return this.useDates(taken, [removed ? PRIVATE : null, answer, ...problems, opensForm ? FORM_OPEN : null]);
       // A question about an option does not choose it.
       if (pick !== null && !dates && !request && !compare && shownList(before) !== "research" && shownList(before) !== "places") {
         if (shownList(before) === "dates") {
@@ -625,7 +625,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       const viewed = view ? this.changeView(view) : null;
       const isUnderstood =
         answer || pick !== null || view || compare || asksForDates || request || watch || stops?.length || problems.some(Boolean) || Object.values(changes).some((value) => value != null && value !== "") || hasChanged() || this.state.research !== before.research || SMALL_TALK.test(message);
-      const lead = [removed ? PRIVATE : null, ...problems, picked, viewed, !isUnderstood ? UNCHANGED : null];
+      const lead = [removed ? PRIVATE : null, ...problems, picked, viewed, !isUnderstood ? UNCHANGED : null, opensForm ? FORM_OPEN : null];
       if (compare) {
         const problem = this.askToCompare(compare, tripLengthText);
         return this.continueTrip([...lead, problem]);
@@ -648,7 +648,10 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
         this.say("assistant", [...(isChanged ? [] : lead), text, question].filter(Boolean).join(" "));
         return this.update({ comparing: done || before.comparing });
       }
-      if (request && !watch) return this.doRequest(request, [lead[0]!, answer, ...lead.slice(1)], seen, before);
+      if (opensForm && !watch && !hasChanged()) {
+        return this.say("assistant", [lead[0], answer, ...lead.slice(1)].filter(Boolean).join(" "));
+      }
+      if (request && !opensForm && !watch) return this.doRequest(request, [lead[0]!, answer, ...lead.slice(1)], seen, before);
       if (!watch) return this.continueTrip([lead[0]!, answer, ...lead.slice(1)]);
 
       // A new trip needs its flights first, because the watch follows their airports.
@@ -684,6 +687,30 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
   /** In order with the other counts, so that the page reads the new one. A count that fails must not stop an answer. */
   private report(count: () => Promise<void>): void {
     this.ctx.waitUntil(this.withUsage(count).catch((error) => console.error("Could not count the AI use", error)));
+  }
+
+  private voices(ai: Ai): TTSProvider {
+    const refused = (error: unknown) => this.recordAiRefusal(error);
+    const english = meteredSpeech(ai, (use) => this.countAi(use), refused);
+    const spanish = meteredSpeech(ai, (use) => this.countAi({ ...use, extra: extraFor(use) }), refused, { model: "@cf/deepgram/aura-2-es", speaker: "aquila" });
+    return {
+      synthesize: async (text, signal) => {
+        const { language } = this.state;
+        // Without sound, the page reads the text aloud with a voice of the browser.
+        return hasOwnVoice(language) ? (language === "es" ? spanish : english).synthesize(text, signal) : null;
+      },
+    };
+  }
+
+  /** Flux only understands English, so other languages have Nova 3. It waits longer for the end of a sentence than its default, which cuts people off. */
+  override createTranscriber(): Transcriber | null {
+    const { language } = this.state;
+    if (language === "en" || !this.env.AI) return null;
+    return meteredTranscriber(
+      new WorkersAINova3STT(this.env.AI, { language, endpointingMs: PAUSE_MS }),
+      (use) => this.countAi({ ...use, extra: extraFor(use) }),
+      (error) => this.recordAiRefusal(error),
+    );
   }
 
   /** Allows one call at a time, within the daily limits. */
@@ -755,16 +782,19 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     // Someone who interrupts speaks while the last request may still be running.
     while (this.state.busy) await this.current;
     const refusal = await this.sendMessage(transcript.slice(0, MAX_MESSAGE_LENGTH), seen);
-    if (refusal) return forSpeech(refusal);
-    const { messages } = this.state;
+    const { messages, language } = this.state;
+    if (refusal) return forSpeech(phraseIn(refusal, language) ?? refusal, language);
     const replies = messages.slice(messages.findLastIndex(({ role }) => role === "user") + 1);
-    return forSpeech(replies.map(({ text }) => text).join(" "));
+    return forSpeech(replies.map(({ local, text }) => local ?? text).join(" "), language);
   }
 
   /** What the user writes and reads in the chat. What was said before stays as it is. */
   @callable()
   async setLanguage(language: Language): Promise<void> {
-    if (isLanguage(language) && language !== this.state.language) this.update({ language });
+    if (!isLanguage(language) || language === this.state.language) return;
+    this.update({ language });
+    // It listens with a model for the other language.
+    if (this.call) this.forceEndCall(this.call.connection);
   }
 
   private withoutPrivate(text: string): { text: string; removed: boolean } {
@@ -1041,11 +1071,6 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     if (action === "cheaper" || action === "change") {
       const { done, text } = await this.findOther(request);
       return done ? this.continueTrip([...lead, text]) : reply(text);
-    }
-    if (action === "form") {
-      this.update({ filling: true });
-      const isSame = JSON.stringify(before.details) === JSON.stringify(this.state.details);
-      return isSame ? reply(FORM_OPEN) : this.continueTrip([...lead, FORM_OPEN]);
     }
     if (action === "costs") {
       const said = this.totalSaid();

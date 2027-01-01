@@ -15,6 +15,27 @@ export const OTHERS = ["pt", "es", "fr", "de", "it"] as const satisfies Language
 
 export const isLanguage = (value: unknown): value is Language => typeof value === "string" && Object.hasOwn(LANGUAGES, value);
 
+/** Cloudflare has voices for these. For the others, the browser reads the answers of a call. */
+export const hasOwnVoice = (language: Language): boolean => language === "en" || language === "es";
+
+const MONEY_WORDS: Record<Language, { euros: string; and: string; cents: [one: string, many: string] }> = {
+  en: { euros: "euros", and: "and", cents: ["cent", "cents"] },
+  pt: { euros: "euros", and: "e", cents: ["cêntimo", "cêntimos"] },
+  es: { euros: "euros", and: "con", cents: ["céntimo", "céntimos"] },
+  fr: { euros: "euros", and: "et", cents: ["centime", "centimes"] },
+  de: { euros: "Euro", and: "und", cents: ["Cent", "Cent"] },
+  it: { euros: "euro", and: "e", cents: ["centesimo", "centesimi"] },
+};
+
+/** Writes amounts the way people say them, because speech models stumble over "€220.00". */
+export const forSpeech = (text: string, language: Language = "en"): string => {
+  const { euros: many, and, cents: centNames } = MONEY_WORDS[language];
+  return text.replace(/€(\d[\d,]*)(?:\.(\d{2}))?/g, (_match, euros: string, cents?: string) => {
+    const whole = `${euros.replaceAll(",", "")} ${euros === "1" ? (language === "de" ? "Euro" : "euro") : many}`;
+    return cents && cents !== "00" ? `${whole} ${and} ${Number(cents)} ${centNames[Number(cents) === 1 ? 0 : 1]}` : whole;
+  });
+};
+
 const longestFirst = Object.keys(PHRASES).sort((a, b) => b.length - a.length);
 
 /** A fixed text of the app in another language, or several of them after each other. Null when a part is not known. */

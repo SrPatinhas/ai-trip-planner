@@ -57,6 +57,6 @@ it("says what a quick action means in the language of the user", async () => {
 it("is chosen in the settings", async () => {
   const onLanguage = vi.fn();
   render(<Settings open onOpenChange={() => {}} name="" onName={() => {}} language="en" onLanguage={onLanguage} currency={null} onCurrency={() => {}} ratesOf={null} ratesFailed={false} onDeleteAll={() => {}} />);
-  await userEvent.selectOptions(screen.getByLabelText("Language of the chat"), "Português");
+  await userEvent.selectOptions(screen.getByLabelText("Language of the chat and calls"), "Português");
   expect(onLanguage).toHaveBeenCalledWith("pt");
 });

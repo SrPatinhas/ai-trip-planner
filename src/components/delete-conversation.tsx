@@ -31,6 +31,7 @@ export function DeleteConversation({ conversation, onClose, onDelete, onDeleted 
   const { id, tripId: savedTrip } = conversation;
   const [step, setStep] = useState<Step>({ name: "checking" });
   const [attempt, setAttempt] = useState(1);
+  const deletionStarted = useRef(false);
   const deleted = useRef(false);
 
   useEffect(() => {
@@ -59,6 +60,7 @@ export function DeleteConversation({ conversation, onClose, onDelete, onDeleted 
   }, [id, attempt]);
 
   async function remove(trip: ConnectedTrip, bookings: BookingItem[]) {
+    deletionStarted.current = true;
     setStep({ name: "deleting" });
     const { tripId } = trip.state;
     try {
@@ -123,7 +125,7 @@ export function DeleteConversation({ conversation, onClose, onDelete, onDeleted 
         )}
         {step.name !== "deleting" && (
           <div className="flex flex-wrap gap-2">
-            <Button onClick={onClose}>Keep the trip</Button>
+            <Button onClick={onClose}>{step.name === "asking" && !deletionStarted.current ? "Keep the trip" : "Close"}</Button>
             {step.name === "asking" && (
               <Button variant="outline" onClick={() => remove(step.trip, step.bookings)}>
                 {step.bookings.length > 0 ? "Delete it anyway" : "Delete it"}

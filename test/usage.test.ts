@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { meteredSpeech, meteredTranscriber } from "../src/agent/ai-meter";
 import { isAiUsedUp, LlmAssistant } from "../src/agent/assistant";
 import type { TripAgent } from "../src/agent/trip-agent";
-import { type AiUse, neurons, nextReset, noAiUse } from "../src/domain/ai-use";
+import { type AiUse, extraFor, neurons, nextReset, noAiUse } from "../src/domain/ai-use";
 import { DAILY_LIMITS } from "../src/domain/limits";
 import { emptyDetails } from "../src/domain/trip";
 
@@ -32,9 +32,12 @@ function llm(text: string, [read, written]: [number?, number?] = []) {
 
 describe("counting what the AI does", () => {
   it("follows the prices of Cloudflare", () => {
-    expect(neurons({ read: 1e6, written: 0, listened: 0, spoken: 0 })).toEqual({ chat: 26_668, calls: 0 });
-    expect(neurons({ read: 0, written: 1e6, listened: 0, spoken: 0 }).chat).toBeCloseTo(204_805);
-    expect(neurons({ read: 0, written: 0, listened: 300, spoken: 1000 }).calls).toBeCloseTo(3_500 + 1_363.64);
+    expect(neurons({ ...noAiUse, read: 1e6 })).toEqual({ chat: 26_668, calls: 0 });
+    expect(neurons({ ...noAiUse, written: 1e6 }).chat).toBeCloseTo(204_805);
+    expect(neurons({ ...noAiUse, listened: 300, spoken: 1000 }).calls).toBeCloseTo(3_500 + 1_363.64);
+    // The same five minutes and characters with Nova 3 and Aura 2.
+    const other = { listened: 300, spoken: 1000 };
+    expect(neurons({ ...noAiUse, ...other, extra: extraFor(other) }).calls).toBeCloseTo(5 * 836.36 + 2_727.27);
   });
 
   it("starts again at midnight UTC", () => {
@@ -111,7 +114,7 @@ describe("the report of the day", () => {
     await usage.spend({ read: 1000, written: 50 }, day);
     await usage.spend({ read: 500, written: 10 }, day);
     await usage.spend({ listened: 10, spoken: 20 }, day);
-    expect((await usage.report("a", day)).ai).toEqual({ read: 1500, written: 60, listened: 10, spoken: 20, usedUp: false });
+    expect((await usage.report("a", day)).ai).toEqual({ read: 1500, written: 60, listened: 10, spoken: 20, extra: 0, usedUp: false });
     expect((await usage.report("a", "2027-01-02")).ai).toEqual({ ...noAiUse, usedUp: false });
   });
 

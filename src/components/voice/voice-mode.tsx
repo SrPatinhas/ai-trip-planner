@@ -3,6 +3,7 @@ import { Fragment, type ReactNode, useEffect, useRef } from "react";
 import { cn } from "@/lib/utils";
 import { type Searches, shownList, shownListId, type TripState, WELCOME, shownMessages } from "../../agent/state";
 import { DAILY_LIMITS, MAX_CALL_MINUTES } from "../../domain/limits";
+import { hasOwnVoice, LANGUAGES } from "../../domain/language";
 import { quickActions } from "../../lib/quick-actions";
 import type { PlannerTab } from "../../lib/stage";
 import { type Send, useUnsent } from "../../lib/unsent";
@@ -63,7 +64,7 @@ export function VoiceMode({ conversationId, trip, onSend, onChoose, onSearch, on
   }, [hasForm, formRequest]);
   const list = shownList(trip);
   const messages = shownMessages(trip);
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const doing = workingOn(trip);
   const working = doing && t(doing);
   const actions = { busy: trip.busy, onRetry: send, onDiscard: discard, next: view };
@@ -83,7 +84,7 @@ export function VoiceMode({ conversationId, trip, onSend, onChoose, onSearch, on
         <div className="mx-auto my-auto flex w-full max-w-2xl flex-col items-center gap-4 px-4 sm:px-6">
           <Orb state={call.state} level={call.level} small={Boolean(list || form)} />
           <p role="status" className="text-lg font-semibold">
-            {working && !call.inCall ? working : trip.demo ? "Calls are off in demo mode" : describeCall(call, working)}
+            {working && !call.inCall ? working : trip.demo ? "Calls are off in demo mode" : t(describeCall(call, working))}
           </p>
           {lines.length + unsent.length === 0 && !trip.busy && !form && <p className="max-w-md text-center text-balance text-muted-foreground">{t(WELCOME)}</p>}
           {trip.research?.status === "searching" && <ResearchTasks research={trip.research} />}
@@ -143,7 +144,8 @@ export function VoiceMode({ conversationId, trip, onSend, onChoose, onSearch, on
           <>
             <Controls />
             <Hint className="text-center">
-              In English, up to {MAX_CALL_MINUTES} minutes and {DAILY_LIMITS.calls.browser} calls a day. Bookings still need a tap.
+              In <span lang={language}>{LANGUAGES[language]}</span>, up to {MAX_CALL_MINUTES} minutes and {DAILY_LIMITS.calls.browser} calls a
+              day. Bookings still need a tap.{!hasOwnVoice(language) && " Your browser reads the answers aloud if it has a voice for this language."}
             </Hint>
           </>
         )}
@@ -154,27 +156,28 @@ export function VoiceMode({ conversationId, trip, onSend, onChoose, onSearch, on
 
 function Controls() {
   const { state, inCall, active, isMuted, hasSound, start, end, toggleMute, toggleSound, interrupt } = useCall();
+  const { t } = useLanguage();
   const isSpeaking = state === "speaking";
   return (
     <div role="group" aria-label="Call" className="flex flex-wrap items-center justify-center gap-2">
       {/* One button for both, so that it keeps the focus. */}
       <Button size="lg" onClick={inCall ? end : start}>
         {inCall ? <PhoneOff aria-hidden /> : <Mic aria-hidden />}
-        {inCall ? "End call" : "Start a call"}
+        {t(inCall ? "End call" : "Start a call")}
       </Button>
       {active && (
         <>
           <Button size="lg" variant="outline" aria-pressed={isMuted} onClick={toggleMute}>
             {isMuted ? <MicOff aria-hidden /> : <Mic aria-hidden />}
-            {isMuted ? "Unmute" : "Mute"}
+            {t(isMuted ? "Unmute" : "Mute")}
           </Button>
           <Button size="lg" variant="outline" aria-disabled={!isSpeaking} onClick={() => isSpeaking && interrupt()}>
             <Hand aria-hidden />
-            Interrupt
+            {t("Interrupt")}
           </Button>
           <Button size="lg" variant="outline" aria-pressed={!hasSound} onClick={toggleSound}>
             {hasSound ? <Volume2 aria-hidden /> : <VolumeX aria-hidden />}
-            {hasSound ? "Sound off" : "Sound on"}
+            {t(hasSound ? "Sound off" : "Sound on")}
           </Button>
         </>
       )}

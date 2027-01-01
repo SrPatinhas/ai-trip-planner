@@ -70,6 +70,7 @@ Runs the app, the agent, the LLM and voice. Workers AI is connected through a bi
 - Logs are kept by Cloudflare. They leave out the address of each request, because it has the browser ID that opens a trip.
 - AI calls made while developing locally also use this allowance.
 - The planner works in English. In another language, the LLM also translates each message and each answer, so a message costs roughly one and a half times as much. Fixed texts come from `src/domain/phrases.ts` and cost nothing.
+- Calls in English use Flux to listen and Aura 1 to speak. Other languages use Nova 3 to listen, which costs about a fifth more. Spanish is spoken by Aura 2, at twice the price. Cloudflare has no voice for Portuguese, French, German and Italian, so the browser reads those answers aloud, if it has a voice for them. Some browsers send the text to their maker for that.
 - The app shows about how many Neurons it used today. It counts the tokens of each answer, the seconds it listens and the characters it speaks, and multiplies them by the [prices](https://developers.cloudflare.com/workers-ai/platform/pricing/) in `src/domain/ai-use.ts`. Change them there when the model or its price changes. It can't see what the account uses elsewhere, such as local development and evals. The exact number is in the Cloudflare dashboard under Workers AI.
 
 ## 2. Cloudflare Web Search

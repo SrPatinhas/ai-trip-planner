@@ -242,8 +242,11 @@ describe("deleting one chat of the list", () => {
   it("forgets the chat even when push cleanup fails and retries only the failed cleanup", async () => {
     vi.mocked(unsubscribeFromPush).mockRejectedValueOnce(new Error("push unavailable"));
     const { second } = await open();
+    expect(await screen.findByRole("button", { name: "Keep the trip" })).toBeTruthy();
     await userEvent.click(await screen.findByRole("button", { name: "Delete it" }));
     expect((await screen.findByRole("alert")).textContent).toMatch(/couldn't remove price notifications/);
+    expect(screen.getByRole("button", { name: "Close" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Keep the trip" })).toBeNull();
     expect((await browser.openBrowser()).conversations.map(({ id }) => id)).not.toContain(second);
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
@@ -305,7 +308,7 @@ describe("deleting one chat of the list", () => {
     }
 
     await act(async () => {
-      await userEvent.click(screen.getByRole("button", { name: "Keep the trip" }));
+      await userEvent.click(screen.getByRole("button", { name: confirmed ? "Close" : "Keep the trip" }));
     });
     expect((await browser.openBrowser()).conversations).toContainEqual(expect.objectContaining({ id: replacement }));
   });
@@ -324,7 +327,7 @@ describe("deleting one chat of the list", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Delete it" }));
     await screen.findByRole("alert");
     expect(await openId()).not.toBe(first);
-    await userEvent.click(screen.getByRole("button", { name: /Keep the trip|Close/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Close" }));
     await waitFor(async () => expect(await openId()).toBe(first));
     const after = await browser.openBrowser();
     expect(after.openId).toBe(first);

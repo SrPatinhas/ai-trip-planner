@@ -1,14 +1,17 @@
 import { exports } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
 import { getAgentByName } from "agents";
-import type { Transcriber, TranscriberSessionOptions } from "agents/voice";
+import type { Transcriber, TranscriberSessionOptions, TTSProvider } from "agents/voice";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TripAgent } from "../src/agent/trip-agent";
-import { forSpeech } from "../src/domain/format";
+import { forSpeech, type Language } from "../src/domain/language";
 import { DAILY_LIMITS, MAX_CALL_MINUTES } from "../src/domain/limits";
 import { DEPART, RETURN } from "./dates";
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 const agentFor = (name: string) => getAgentByName(exports.TripAgent, name);
 type Agent = Awaited<ReturnType<typeof agentFor>>;
@@ -64,6 +67,68 @@ async function withSpeech(name: string) {
     });
   return { agent, spoken, hear };
 }
+
+describe("calls in another language", () => {
+  /** Gives the agent a Workers AI that only records what it is asked for. */
+  async function withAi(language: Language) {
+    const agent = await agentFor(crypto.randomUUID());
+    const asked: { model: string; input: Record<string, unknown> }[] = [];
+    const run = async (model: string, input: Record<string, unknown>) => {
+      asked.push({ model, input });
+      return new Response(new ArrayBuffer(8));
+    };
+    await agent.setLanguage(language);
+    await runInDurableObject(agent, async (instance: TripAgent) => {
+      const inner = instance as unknown as { env: object; voices: (ai: object) => TTSProvider };
+      Object.defineProperty(instance, "env", { value: { ...inner.env, AI: { run } } });
+      instance.createTranscriber()?.createSession({ onFatalError: () => {} });
+      const sound = await inner.voices({ run }).synthesize("Hola.");
+      if (sound) asked.push({ model: "sound", input: {} });
+    });
+    return asked;
+  }
+
+  it("listens and speaks with the models for Spanish", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await withAi("es")).toMatchObject([
+      { model: "@cf/deepgram/nova-3", input: { language: "es" } },
+      { model: "@cf/deepgram/aura-2-es", input: { speaker: "aquila", text: "Hola." } },
+      { model: "sound" },
+    ]);
+  });
+
+  it("leaves the speaking to the browser without a voice for the language, and keeps English as it was", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await withAi("pt")).toMatchObject([{ model: "@cf/deepgram/nova-3", input: { language: "pt" } }]);
+    expect(await withAi("en")).toMatchObject([{ model: "@cf/deepgram/aura-1" }, { model: "sound" }]);
+  });
+
+  it("answers in it, and ends the call when the language changes", async () => {
+    const name = crypto.randomUUID();
+    const { agent, spoken, hear } = await withSpeech(name);
+    await agent.setLanguage("es");
+    await runInDurableObject(agent, (instance: TripAgent) => {
+      Object.assign(instance, {
+        createTranscriber: () => null,
+        // The tests of this file share the calls of one day.
+        mayUse: async () => true,
+        translator: { toEnglish: async () => `2 people from Lisbon to Rome, ${DEPART} to ${RETURN}, €900`, fromEnglish: async () => null },
+      });
+    });
+    const browser = await connect(name);
+    browser.send("start_call");
+    await browser.reaches("listening");
+    await hear("Somos dos, de Lisboa a Roma");
+    await vi.waitFor(() => expect(spoken.join(" ")).toContain("¿Necesitas transporte al aeropuerto?"));
+    await agent.setLanguage("fr");
+    await browser.reaches("idle");
+  });
+
+  it("says amounts in its words", () => {
+    expect(forSpeech("€1,317.32", "pt")).toBe("1317 euros e 32 cêntimos");
+    expect(forSpeech("€1.01", "de")).toBe("1 Euro und 1 Cent");
+  });
+});
 
 describe("voice calls", () => {
   it("plans the same trip as the chat and speaks the answer", async () => {

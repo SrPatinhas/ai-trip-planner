@@ -1,5 +1,7 @@
 import { useVoiceAgent } from "agents/voice/react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { hasOwnVoice } from "../domain/language";
+import { useLanguage } from "./use-language";
 import { SpeechTransport } from "./voice-transport";
 
 export type CallState = "idle" | "connecting" | "listening" | "working" | "speaking" | "muted";
@@ -14,6 +16,8 @@ export interface VoiceCall {
   /** What the user is saying, before the planner has all of it. */
   hearing: string | null;
   isMuted: boolean;
+  /** Whether talking stops the planner. It can't while the browser reads aloud. */
+  canTalkOver: boolean;
   hasSound: boolean;
   start: () => void;
   end: () => void;
@@ -65,6 +69,12 @@ export function useVoiceCall(conversationId: string): VoiceCall {
     return () => void (transport.onplaying = null);
   }, [transport]);
 
+  const { language } = useLanguage();
+  const readsAloud = !hasOwnVoice(language);
+  useEffect(() => {
+    transport.readsIn = readsAloud ? language : null;
+  }, [transport, language, readsAloud]);
+
   const [hasSound, setHasSound] = useState(true);
   const microphone = useRef(0);
   microphone.current = audioLevel;
@@ -97,7 +107,8 @@ export function useVoiceCall(conversationId: string): VoiceCall {
   function end() {
     setStarting(false);
     waiting.current = false;
-    // This also works offline, where it frees the microphone.
+    // Both also work offline. The library then frees the microphone, but leaves the browser reading aloud.
+    transport.silence();
     endCall();
   }
 
@@ -115,6 +126,7 @@ export function useVoiceCall(conversationId: string): VoiceCall {
       error,
       hearing: interimTranscript,
       isMuted,
+      canTalkOver: !isMuted && !readsAloud,
       hasSound,
       start,
       end,
@@ -122,6 +134,6 @@ export function useVoiceCall(conversationId: string): VoiceCall {
       toggleSound,
       ...actions,
     }),
-    [state, starting, active, connected, error, interimTranscript, isMuted, hasSound, startCall, endCall, toggleMute, actions],
+    [state, starting, active, connected, error, interimTranscript, isMuted, readsAloud, hasSound, startCall, endCall, toggleMute, actions],
   );
 }
