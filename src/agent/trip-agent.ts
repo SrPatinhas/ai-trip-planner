@@ -2228,7 +2228,8 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     }
     this.update({ research: { ...done, status: "ready" } });
     const partly = done.options.filter((option) => answered(option) < option.dates.length);
-    const where = trip.stayArea === ANYWHERE ? `anywhere in ${trip.destination}` : `in ${trip.stayArea}`;
+    const town = trip.staysIn ?? trip.destination;
+    const where = trip.stayArea === ANYWHERE ? `anywhere in ${town}` : `in ${trip.stayArea}, ${town}`;
     reply(
       `I compared ${new Intl.ListFormat("en").format(done.options.map(({ label }) => label))} for ${plural(trip.travellers, "traveller")} from ${trip.origin} to ${trip.destination}, with ${trip.stayType}s ${where}.`,
       ...done.options.map(describeResearch),
