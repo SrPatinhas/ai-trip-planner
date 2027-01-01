@@ -96,6 +96,13 @@ describe("the options", () => {
     }
   });
 
+  it("does not recognize an airport count as a place name", () => {
+    const rome = { ...options[0]!, name: "Rome, Italy", city: "Rome", known: null, code: "ROM", airport: "2 airports" };
+    expect(mentionsPlace("the second one, with 2 airports to choose from", rome)).toBe(false);
+    expect(chosenPlace("2 airports", [rome], "destination")).toBeNull();
+    expect(mentionsPlace("Fiumicino Airport for 3 people", { ...rome, airport: "Fiumicino Airport" })).toBe(true);
+  });
+
   it("are for the end of the trip that the question is about", () => {
     const origin = (answer: string) => chosenPlace(answer, options, "origin")?.option.city ?? null;
     expect(origin("I'd like to leave from Praia")).toBe("Praia");
@@ -253,6 +260,19 @@ describe("what a name can mean", () => {
     } });
     await expect(live().choices("Sintra, Portugal", controller.signal)).rejects.toMatchObject({ name: "AbortError" });
     expect(asked.some((url) => url.searchParams.has("lat"))).toBe(false);
+  });
+
+  it("rejects cancellation even when the successful search returns no usable points", async () => {
+    const controller = new AbortController();
+    const response = Response.json({ query: { pages: [] } });
+    const read = response.json.bind(response);
+    vi.spyOn(response, "json").mockImplementation(async () => {
+      const body = await read();
+      controller.abort();
+      return body;
+    });
+    world({ pages: [], search: () => response });
+    await expect(live().choices("Unmapped place", controller.signal)).rejects.toMatchObject({ name: "AbortError" });
   });
 
   it("has no distances in a region", async () => {

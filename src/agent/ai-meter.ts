@@ -28,9 +28,15 @@ export function meteredModel(model: Model, onUse: OnAiUse): Model {
 }
 
 /** Reports how long it listens. */
-export const meteredTranscriber = (transcriber: Transcriber, onUse: OnAiUse): Transcriber => ({
+export const meteredTranscriber = (transcriber: Transcriber, onUse: OnAiUse, onError?: (error: unknown) => void): Transcriber => ({
   createSession(options) {
-    const session = transcriber.createSession(options);
+    const session = transcriber.createSession({
+      ...options,
+      onFatalError(error) {
+        onError?.(error);
+        options?.onFatalError?.(error);
+      },
+    });
     let bytes = 0;
     const report = () => {
       if (bytes > 0) onUse({ listened: bytes / BYTES_PER_SECOND });

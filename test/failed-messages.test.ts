@@ -3,7 +3,7 @@ import { exports } from "cloudflare:workers";
 import { JSONParseError, NoObjectGeneratedError } from "ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { explainFailure, isAiUsedUp, type Reading, type ReadingContext } from "../src/agent/assistant";
-import { errorOf } from "../src/agent/state";
+import { errorOf, MAX_MESSAGE_LENGTH } from "../src/agent/state";
 import type { TripAgent } from "../src/agent/trip-agent";
 
 const USED_UP = new Error("4006: you have used up your daily free allocation of 10,000 neurons, please upgrade");
@@ -76,6 +76,25 @@ describe("a message that fails", () => {
 
     await agent.sendMessage("to Rome", "list", id);
     expect(contexts).toHaveLength(2);
+  });
+
+  it("retries only the retained text when privacy cleanup made it too long", async () => {
+    const { agent, state, answer } = await start();
+    const id = crypto.randomUUID();
+    const ending = "; my name is A";
+    const text = "x".repeat(MAX_MESSAGE_LENGTH - ending.length) + ending;
+    await answer(USED_UP);
+    await agent.sendMessage(text, null, id);
+    const retained = (await state()).messages.find((message) => message.id === id)!.text;
+    expect(retained.length).toBeGreaterThan(MAX_MESSAGE_LENGTH);
+
+    await answer({});
+    await runInDurableObject(agent, async (instance: TripAgent) => {
+      await expect(instance.sendMessage(retained + "!", null, id)).rejects.toThrow("Invalid message");
+      await expect(instance.sendMessage(retained, null, crypto.randomUUID())).rejects.toThrow("Invalid message");
+    });
+    await expect(agent.sendMessage(retained, null, id)).resolves.toBeNull();
+    expect(errorOf((await state()).messages, id)).toBeNull();
   });
 
   it("moves to the end when it is sent again later, and stays out of what the LLM reads until then", async () => {
