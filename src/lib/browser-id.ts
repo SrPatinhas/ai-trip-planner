@@ -102,12 +102,21 @@ export async function openBrowser(): Promise<Browser> {
  * undefined when the list is full. `replacing` names one that is about to be
  * deleted, so that the new one always fits.
  */
-export const startConversation = (replacing?: string): Promise<string | undefined> =>
+export const startConversation = (replacing?: string): Promise<string | undefined> => start(replacing);
+
+/** Makes room for a trip being deleted and records the replacement ID only if this call created it. */
+export async function startReplacement(replacing: string) {
+  const candidate = crypto.randomUUID();
+  const openId = await start(replacing, candidate);
+  return { openId, createdId: openId === candidate ? candidate : undefined };
+}
+
+const start = (replacing?: string, candidate?: string): Promise<string | undefined> =>
   change((list) => {
     const unused = list.find(({ id, usedAt }) => usedAt === null && id !== replacing);
     if (unused) return { list, openId: unused.id };
     if (list.length >= MAX_CONVERSATIONS && !replacing) return { list };
-    const conversation = newConversation();
+    const conversation = newConversation(candidate);
     return { list: [...list, conversation], openId: conversation.id };
   });
 
@@ -115,10 +124,13 @@ export const startConversation = (replacing?: string): Promise<string | undefine
  * Takes back a replacement when the deletion did not happen and the list would
  * stay above its limit. Returns the conversation to open again, if so.
  */
-export const undoReplacement = (kept: string): Promise<string | undefined> =>
-  change((list) => {
-    const extra = list.length > MAX_CONVERSATIONS ? list.find(({ id, usedAt }) => usedAt === null && id !== kept) : undefined;
-    return extra ? { list: list.filter((conversation) => conversation !== extra), openId: kept } : { list };
+export const undoReplacement = (kept: string, replacement: string): Promise<string | undefined> =>
+  change((list, savedOpenId) => {
+    if (list.length <= MAX_CONVERSATIONS || !list.some(({ id, usedAt }) => id === replacement && usedAt === null)) return { list };
+    const rest = list.filter(({ id }) => id !== replacement);
+    const openId = rest.find(({ id }) => id === kept)?.id
+      ?? (savedOpenId === replacement ? latestFirst(rest)[0]?.id : savedOpenId);
+    return { list: rest, openId };
   });
 
 /** Remembers which conversation to open after a refresh. */

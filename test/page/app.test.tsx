@@ -300,6 +300,38 @@ describe("deleting one chat of the list", () => {
     expect(after.openId).toBe(first);
     expect(after.conversations).toHaveLength(browser.MAX_CONVERSATIONS);
   });
+
+  it.each([false, true])("keeps another tab's replacement when closing the deletion dialog (attempted: %s)", async (attempted) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(connectTrip).mockImplementation(async (id) => ({
+      id, state: { tripId: `trip-${id}`, booking: null } as never, close: () => {}, delete: async () => { throw new Error("offline"); },
+    }));
+    const trips: string[] = [];
+    for (let count = 0; count < browser.MAX_CONVERSATIONS; count++) {
+      const id = (await browser.startConversation())!;
+      await browser.describeConversation(id, { ...summary, destination: `Place ${count}.` }, true);
+      trips.push(id);
+    }
+    render(<App />);
+    const original = await openId();
+    const title = `Place ${browser.MAX_CONVERSATIONS - 1}.`;
+    await userEvent.click(await screen.findByRole("button", { name: `Options for ${title}` }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+    let replacement: string | undefined;
+    await act(async () => {
+      replacement = (await browser.startReplacement(trips[0]!)).createdId;
+    });
+    expect(replacement).toBeTruthy();
+    if (attempted) {
+      await userEvent.click(await screen.findByRole("button", { name: "Delete it" }));
+      await screen.findByRole("alert");
+      expect(await openId()).toBe(replacement);
+    }
+    await userEvent.click(await screen.findByRole("button", { name: "Keep the trip" }));
+    expect((await browser.openBrowser()).conversations.map(({ id }) => id)).toEqual(
+      expect.arrayContaining([original, replacement]),
+    );
+  });
 });
 
 it("finishes when an earlier deletion ended after the page gave up on it", async () => {
