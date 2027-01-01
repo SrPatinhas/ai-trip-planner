@@ -3015,3 +3015,21 @@ E1, this pull request: an answer of the LLM is only shown when the user asked so
 **Outcome**
 
 E3, this pull request, from the plan of entry 041: one agent for each month or date, the lowest, average and highest prices, a dropdown with the tasks, and cards to choose from. The evals ignore missing accents.
+
+## 043: A map for places that are not clear
+
+- **Date:** 2027-01-01
+- **Tool:** Claude Code (Claude Opus 5.6)
+
+**Prompt**
+
+> for now lets leave these tests for later on, merging for now this repo, and work on the next items
+>
+> when the destiny is not found, then, show a map with the nearby options for the user to select or say so it can then follow with the search. If there is multiple options, like for example,
+>   we search for "cape verde", that does not exist, but we know there are 4 aerports that can be selected, then, we show the map, and we also show a card for each possibility showing the place
+>   and what can be done. This cards can be in a carroussel and each card can also be a carroussel to show multiple images/options. Only after that is selected, we can start searching for the
+>   rest
+
+**Outcome**
+
+E4, this pull request: the planner checks a place as soon as it is named. For a country, a region or a town without an airport it shows a map and cards, with texts from Wikivoyage and photos from Wikipedia.

@@ -1,4 +1,4 @@
-import { openList, selected, shownList, type Searches, stayOf, type TripState, unclearPlace, type WithStays } from "../agent/state";
+import { openList, openPlace, selected, shownList, type Searches, stayOf, type TripState, unclearPlace, type WithStays } from "../agent/state";
 import { canShift } from "../agent/date-options";
 import { isTripBooked } from "../agent/experiences";
 import { stayKeys } from "../domain/stops";
@@ -17,11 +17,13 @@ const say = (label: string, text: string): QuickAction => ({ kind: "say", label,
 const search = (label: string, part: keyof Searches): QuickAction => ({ kind: "search", label, part });
 
 /** What fits the trip right now, three at most. */
-export function quickActions(trip: WithStays & Pick<TripState, "details" | "flights" | "booking" | "comparing" | "alternatives"> & Partial<Pick<TripState, "research">>): QuickAction[] {
+export function quickActions(trip: WithStays & Pick<TripState, "details" | "flights" | "booking" | "comparing" | "alternatives"> & Partial<Pick<TripState, "research" | "placeQuestion">>): QuickAction[] {
   const { tab, action } = stageOf(trip);
   const status = trip.research?.status;
   if (status === "stopped") return [say("Compare the dates again", "Compare the dates again."), say("Don't compare", "Don't compare the dates.")];
   if (status === "ready") return [say("Close the comparison", "Close the comparison.")];
+  // The places are on cards, with a button on each.
+  if (openPlace(trip)) return status === "waiting" ? [say("Don't compare dates", "Don't compare the dates.")] : [];
   if (status === "waiting") {
     const open = unclearPlace(trip);
     return [

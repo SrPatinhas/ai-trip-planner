@@ -207,7 +207,7 @@ describe("a trip to a name that several countries have", () => {
   it("searches Duffel by the selected airport code for same-country namesakes", async () => {
     const { agent, routes, state } = await start("Portland", [airport("Portland", "US", "PDX"), airport("Portland", "US", "PWM"), airport("Portland", "AU", "PTJ")]);
     expect(routes).toEqual([]);
-    expect((await state()).flights.unclear?.choices).toContain("Portland (PWM), United States");
+    expect((await state()).placeQuestion?.options.map(({ name }) => name)).toContain("Portland (PWM), United States");
     await agent.updateDetails({ destination: "Portland (PWM), United States" });
     expect(routes).toEqual(["PWM"]);
   });

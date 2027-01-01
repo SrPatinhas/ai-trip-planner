@@ -125,6 +125,7 @@ A new interface in the Coastal Blue style, with several conversations, date alte
 | E1. True answers | No reply claims a change that did not happen, more ways to remove a place | The evals check it with the real LLM | None new |
 | E2. Working status | A line in the middle of the chat that says what the planner is doing | It is no message, and goes when the answer comes | None new |
 | E3. Compare dates | An agent for each month or date, with the lowest, average and highest prices | Any of the searched dates can be chosen and booked from there | None new |
+| E4. Choose a place | A map and cards when a country, a region or a town without an airport is named | Nothing else is asked or searched before one is chosen | None new |
 
 ## Risks
 
