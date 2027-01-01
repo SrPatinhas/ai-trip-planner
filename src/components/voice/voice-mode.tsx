@@ -47,7 +47,7 @@ export function VoiceMode({ conversationId, trip, onSend, onChoose, onSearch, on
   const hasForm = Boolean(form);
   const hadForm = useRef(hasForm);
   useEffect(() => {
-    if (!hadForm.current && hasForm) view.current?.querySelector<HTMLElement>("[data-trip-form]")?.focus({ preventScroll: true });
+    if (!hadForm.current && hasForm) view.current?.querySelector<HTMLElement>("[data-trip-form]")?.focus();
     if (hadForm.current && !hasForm && document.activeElement === document.body) view.current?.focus({ preventScroll: true });
     hadForm.current = hasForm;
   }, [hasForm]);
