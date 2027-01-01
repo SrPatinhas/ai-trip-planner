@@ -49,20 +49,21 @@ export function Chat({ conversationId, trip, onSend, onChoose, onSearch, onPlace
   useEffect(() => {
     const view = scroller.current;
     if (!view || !(lastId || failed.length || isWorking || hasForm)) return;
-    const fields = view.querySelector<HTMLElement>("[data-trip-form]");
-    if (fields && !isWorking) {
-      view.scrollTo({ top: fields.offsetTop - 12 });
-      return;
-    }
-    // A map with cards can be higher than the chat, so start with the question and not with the buttons below.
-    const question = hasPlaces && !isWorking && failed.length === 0 ? view.querySelector<HTMLElement>("ol > li:last-child") : null;
+    // The form and place cards can be taller than the chat. Keep the latest line in view.
+    const question = !isWorking && (hasForm || (hasPlaces && failed.length === 0))
+      ? view.querySelector<HTMLElement>("ol > li:last-child")
+      : null;
     view.scrollTo({ top: question ? question.offsetTop - 12 : view.scrollHeight });
   }, [lastId, failed.length, listId, isWorking, hasPlaces, hasForm]);
 
   const hadForm = useRef(hasForm);
   useEffect(() => {
-    // A form appearing during this chat is an open request, even if its opener disappeared.
-    if (!hadForm.current && hasForm) scroller.current?.querySelector<HTMLElement>("[data-trip-form]")?.focus({ preventScroll: true });
+    const fields = hasForm ? scroller.current?.querySelector<HTMLElement>("[data-trip-form]") : null;
+    if (fields) {
+      scroller.current!.scrollTo({ top: fields.offsetTop - 12 });
+      // A form appearing during this chat is an open request, even if its opener disappeared.
+      if (!hadForm.current) fields.focus({ preventScroll: true });
+    }
     // The button that closed it went with it.
     if (hadForm.current && !hasForm && document.activeElement === document.body) scroller.current?.focus({ preventScroll: true });
     hadForm.current = hasForm;

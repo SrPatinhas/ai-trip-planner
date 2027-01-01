@@ -12,7 +12,6 @@ import { BookingsLeft } from "../../src/components/bookings-left";
 import type { SidebarContent } from "../../src/components/layout/sidebar";
 import { Sidebar } from "../../src/components/layout/sidebar";
 import type { BookingItem } from "../../src/domain/booking";
-import { unsubscribeFromPush } from "../../src/lib/notifications";
 import { connectTrip } from "../../src/lib/all-trips";
 import * as browser from "../../src/lib/browser-id";
 
@@ -131,14 +130,17 @@ it("renames a chat in a popup that starts with its name, and goes back to the de
   const field = await open("Rome");
   expect(field.value).toBe("Rome");
   await userEvent.clear(field);
-  await userEvent.type(field, "  Summer with friends {Enter}");
-  expect(await screen.findByRole("button", { name: /^Summer with friends/ })).toBeTruthy();
-  // What the agent reports later must not take the name away.
-  await act(() => browser.describeConversation(id, { ...summary, destination: "Paris" }, true));
-  expect(screen.getByRole("button", { name: /^Summer with friends/ })).toBeTruthy();
-  await userEvent.clear(await open("Summer with friends"));
-  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  await userEvent.type(field, "  Paris {Enter}");
   expect(await screen.findByRole("button", { name: /^Paris/ })).toBeTruthy();
+  // Saving the same custom name after it becomes the destination must keep it custom.
+  await act(() => browser.describeConversation(id, { ...summary, destination: "Paris" }, true));
+  expect((await open("Paris")).value).toBe("Paris");
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  await act(() => browser.describeConversation(id, { ...summary, destination: "Lisbon" }, true));
+  expect(screen.getByRole("button", { name: /^Paris/ })).toBeTruthy();
+  await userEvent.clear(await open("Paris"));
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  expect(await screen.findByRole("button", { name: /^Lisbon/ })).toBeTruthy();
 });
 
 it("lists a new chat once something happened in it", async () => {

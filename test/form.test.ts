@@ -28,6 +28,18 @@ describe("the form in the chat", () => {
     });
   });
 
+  it.each([
+    "From Lisbon to Rome. I want to fill in the form.",
+    "Can I fill it in by hand? From Lisbon to Rome.",
+    "From Lisbon to Rome and I want to fill in the form",
+  ])("keeps trip details when opening the form: %s", async (message) => {
+    await inTrip(async (instance) => {
+      await instance.sendMessage(message);
+      expect(instance.state.details).toMatchObject({ origin: "Lisbon", destination: "Rome" });
+      expect(instance.state.filling).toBe(true);
+    });
+  });
+
   it("closes once the details are in, and stays while one is refused", async () => {
     await inTrip(async (instance) => {
       await instance.showForm(true);

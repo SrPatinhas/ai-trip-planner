@@ -26,11 +26,19 @@ const NO_VERB = "(?!(?:return|come|go|leave|move|change|travel|fly|visit|see|sta
  */
 export class DemoAssistant implements Assistant {
   async read(message: string, context: ReadingContext): Promise<Reading> {
+    // Strip the form request before reading details, so it cannot become a place name.
+    const typed = message.trim();
+    const withoutForm = typed.replace(FORM_CLAUSE, "").trim();
+    if (withoutForm !== typed) {
+      const reading = await this.read(withoutForm, context);
+      return { ...reading, request: { action: "form" } };
+    }
+
     const watch = readWatch(message);
     if (watch) return { changes: {}, pick: null, ...watch };
 
     const changes: DetailChanges = {};
-    let text = withFullRanges(message.trim());
+    let text = withFullRanges(typed);
 
     const request = readRequest(text, context);
     if (request) return { ...onlyChanges({}), request };
@@ -322,14 +330,16 @@ function cheapestOf(options: string[]): number {
   return prices.indexOf(Math.min(...prices)) + 1;
 }
 
-const FORM_ONLY = [
-  /^(?:(?:please|(?:can|could|would) you) )?(?:(?:show|give) me|(?:open|use)|(?:i (?:want|need)(?: to (?:see|use|open))?)) (?:a|the) (?:trip(?: details)? )?form(?: please)?$/i,
-  /^(?:(?:please|let me|(?:can|could|may) i|i (?:want to|will|can)|i['’](?:ll|d rather)) )?(?:fill(?: in)?|(?:enter|type)(?: in)?) (?:it(?: in)?|(?:a|the|my|our) (?:form|fields|(?:trip )?details))(?: (?:in|manually|by hand|myself|ourselves))*$/i,
-  /^(?:i['’]d rather|i (?:want to|will)|let me) do it (?:manually|by hand|myself|ourselves)$/i,
-];
+const FORM_REQUEST =
+  "(?:please,? )?(?:(?:i (?:want|need|would like) to|i['’]d (?:like to|rather)|let me|can i|could i|can you|could you) )?" +
+  "(?:(?:fill(?: in| out)?|enter|type|put(?: in)?) (?:the |my |our |a )?(?:trip details|details|fields|form|it(?: in)?)(?: (?:manually|by hand|myself|ourselves|in (?:a|the) form))?|" +
+  "(?:show(?: me)?|open|give me|use|want|need|see) (?:a|the) (?:trip )?form|do it (?:manually|by hand|myself|ourselves))(?:,? please)?";
+const FORM_ONLY = new RegExp(`^${FORM_REQUEST}[.?!]*$`, "i");
+const FORM_JOIN = "(?:[.?!,;]\\s+|\\s+(?:and|but)\\s+)";
+const FORM_CLAUSE = new RegExp(`^${FORM_REQUEST}${FORM_JOIN}|${FORM_JOIN}${FORM_REQUEST}[.?!]*$`, "i");
 
-/** Match the entire request before bypassing the parser. */
-export const asksForForm = (text: string): boolean => FORM_ONLY.some((pattern) => pattern.test(text.trim().replace(/[.!?]+$/, "")));
+/** The shortcut is only for messages that ask for the form and give no trip details. */
+export const asksForForm = (text: string): boolean => FORM_ONLY.test(text.trim());
 
 const ASKS_TO_WATCH = /\b(?:check|watch|monitor|track|tell|let me know|notify|alert|warn|drops?|falls?)\b/i;
 const FLIGHT_PRICE = /\b(?:flights?|fares?|tickets?|prices?|it)\b/i;
