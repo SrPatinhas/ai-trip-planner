@@ -503,5 +503,6 @@ describe("a comparison", () => {
       const response = await worker.fetch(new Request(`https://example.com${path}`, { headers: { Upgrade: "websocket" } }), env as Env);
       expect(response.status, path).not.toBe(101);
     }
-  });
+    // One of these leads to the page, which loads one file at a time here.
+  }, 60_000);
 });

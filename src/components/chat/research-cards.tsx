@@ -5,7 +5,7 @@ import { ActionButton } from "../action-button";
 import { Hint, SourceNote } from "../section";
 import { Badge } from "../ui/badge";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../ui/collapsible";
-import { Converted, Price, useMoney } from "../../lib/use-money";
+import { Price, useMoney } from "../../lib/use-money";
 
 interface ResearchCardsProps {
   research: DateResearch;
@@ -41,9 +41,10 @@ export function ResearchCards({ research, busy, onTake, next }: ResearchCardsPro
 }
 
 function Prices({ research, option }: { research: DateResearch; option: ResearchOption }) {
+  const { money } = useMoney();
   const { flights, stays } = rangesOf(option);
   const counts = [flights && plural(flights.count, "flight price"), stays && plural(stays.count, "stay price")].filter(Boolean).join(" and ");
-  const fees = describeFees([option]);
+  const fees = describeFees([option], money);
   const left = (flights?.left ?? 0) + (stays?.left ?? 0);
   const problem = option.dates.flatMap((one) => one.flights.problem ?? one.stays.problem ?? [])[0];
   return (
@@ -67,7 +68,7 @@ function Prices({ research, option }: { research: DateResearch; option: Research
         {counts ? `From ${counts}` : "No prices"}
         {option.isMonth && `, for ${answered(option)} of ${plural(option.dates.length, "date")}`}.{left > 0 && ` ${plural(left, "price")} in another currency left out.`}
       </Hint>
-      {fees && <Hint><Converted>{fees}</Converted></Hint>}
+      {fees && <Hint>{fees}</Hint>}
       {answered(option) < option.dates.length && problem && <Hint>{problem}</Hint>}
       <div>
         <SourceNote>Test prices</SourceNote>
