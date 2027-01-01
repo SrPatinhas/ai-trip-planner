@@ -5,8 +5,7 @@ import type { PlannerTab } from "../lib/stage";
 import { type Send, useUnsent } from "../lib/unsent";
 import { workingOn } from "../lib/working";
 import { Composer } from "./chat/composer";
-import { Message } from "./chat/message";
-import { NotSent } from "./chat/not-sent";
+import { Messages } from "./chat/message";
 import { ShownList } from "./chat/shown-list";
 import { QuickActions } from "./chat/quick-actions";
 import { ResearchTasks } from "./chat/research-tasks";
@@ -32,7 +31,7 @@ interface ChatProps {
 
 export function Chat({ conversationId, trip, onSend, onChoose, onSearch, onPlace, onPlanner, onView, dates, children }: ChatProps) {
   const { messages, busy } = trip;
-  const { draft, failed, inBox, change: changeUnsent, retry, discard, say } = useUnsent(conversationId, onSend, messages);
+  const { draft, failed, change: changeUnsent, send, discard, say } = useUnsent(conversationId, onSend, messages);
   const scroller = useRef<HTMLDivElement>(null);
   const lastId = messages.at(-1)?.id;
   const listId = shownListId(trip);
@@ -51,8 +50,7 @@ export function Chat({ conversationId, trip, onSend, onChoose, onSearch, onPlace
   async function submit() {
     const text = draft.trim();
     if (!text || busy) return;
-    if (inBox) return retry(inBox);
-    changeUnsent((now) => ({ ...now, draft: "", returned: undefined }));
+    changeUnsent((now) => ({ ...now, draft: "" }));
     await say(text, listId);
   }
 
@@ -67,17 +65,10 @@ export function Chat({ conversationId, trip, onSend, onChoose, onSearch, onPlace
         className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain -outline-offset-2"
       >
         <ol className="mx-auto flex max-w-3xl flex-col gap-4 px-4 py-5 sm:px-6" aria-live="polite">
-          {messages.map(({ id, role, text }) => (
-            <Message key={id} role={role} text={text} />
-          ))}
+          <Messages messages={messages} failed={failed} busy={busy} onRetry={send} onDiscard={discard} next={scroller} />
         </ol>
         <Working on={working}>{trip.research?.status === "searching" && <ResearchTasks research={trip.research} />}</Working>
         <ShownList trip={trip} onChoose={onChoose} onPlanner={onPlanner} onPlace={onPlace} onView={onView} dates={dates} next={scroller} />
-        {failed.length > 0 && (
-          <div className="mx-auto max-w-3xl px-4 pb-5 sm:px-6">
-            <NotSent messages={failed} busy={busy} onRetry={retry} onDiscard={discard} next={scroller} />
-          </div>
-        )}
       </div>
       <div className="mx-auto grid w-full max-w-3xl gap-3 px-4 pt-1 pb-4 sm:px-6">
         <QuickActions

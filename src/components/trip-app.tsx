@@ -11,6 +11,7 @@ import { type DetailChanges, emptyDetails, hasStayWishes, missingForFlights } fr
 import { type Conversation, type ConversationSummary, forgetTrip, keepTrip } from "../lib/browser-id";
 import { subscribeToPush, unsubscribeFromPush } from "../lib/notifications";
 import { type PlannerTab, stageOf } from "../lib/stage";
+import type { Send } from "../lib/unsent";
 import { workingOn } from "../lib/working";
 import { lockOn } from "./booking-lock";
 import { ActivityLog } from "./activity-log";
@@ -186,15 +187,7 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
     return saved;
   }
 
-  /** Resolves to false when the agent did not take the message. */
-  async function send(text: string, listId: string | null, id: string): Promise<boolean> {
-    let refusal: string | null = null;
-    const answered = await run(async () => {
-      refusal = await agent.stub.sendMessage(text, listId, id);
-    });
-    if (refusal) setError(refusal);
-    return answered && !refusal;
-  }
+  const send: Send = (text, listId, id) => attempt(() => agent.stub.sendMessage(text, listId, id));
 
   const cancelItem = (approvalId: string) => attempt(() => agent.stub.cancelItem(approvalId));
 

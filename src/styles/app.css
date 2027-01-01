@@ -26,6 +26,7 @@
   --color-accent-foreground: var(--foreground);
   --color-accent-line: var(--accent-line);
   --color-destructive: var(--destructive);
+  --color-destructive-soft: var(--destructive-soft);
   --color-success: var(--success);
   --color-success-soft: var(--success-soft);
   --color-warning: var(--warning);
@@ -64,6 +65,7 @@
   --accent: #d0e7ed;
   --accent-line: #96cad3;
   --destructive: #b92f2c;
+  --destructive-soft: #fbe9e7;
   --success: #157347;
   --success-soft: #d5efe3;
   --warning: #8a5200;

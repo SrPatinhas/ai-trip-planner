@@ -21,7 +21,7 @@ const research = (changes: Partial<DateResearch> = {}): DateResearch => ({
 });
 const trip = (found: DateResearch, busy = false): TripState => ({ ...initialTripState, busy, research: found });
 const chat = (state: TripState, onTake = vi.fn(async () => null)) => (
-  <Chat conversationId="r" trip={state} onSend={async () => true} onChoose={nothing} onSearch={nothing} onPlace={nothing} onPlanner={() => {}} onView={nothing} dates={{ onAdd: nothing, onChoose: nothing, onPrice: nothing, onRemove: nothing, onTake }} />
+  <Chat conversationId="r" trip={state} onSend={async () => null} onChoose={nothing} onSearch={nothing} onPlace={nothing} onPlanner={() => {}} onView={nothing} dates={{ onAdd: nothing, onChoose: nothing, onPrice: nothing, onRemove: nothing, onTake }} />
 );
 beforeEach(() => void (Element.prototype.scrollTo = vi.fn() as unknown as typeof Element.prototype.scrollTo));
 

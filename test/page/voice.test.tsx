@@ -20,7 +20,7 @@ vi.mock("agents/voice/react", () => ({ useVoiceAgent: vi.fn() }));
 const calls = { startCall: vi.fn(async () => {}), endCall: vi.fn(), toggleMute: vi.fn() };
 const library = { status: "idle", error: null, connected: true, isMuted: false, interimTranscript: null, audioLevel: 0 };
 const nothing = async () => null;
-const say = { onSend: async () => true, onChoose: async () => null, onSearch: async () => null, onPlace: async () => null, onPlanner: () => {}, dates: { onAdd: nothing, onChoose: nothing, onPrice: nothing, onRemove: nothing, onTake: async () => null }, onView: nothing };
+const say = { onSend: async () => null, onChoose: async () => null, onSearch: async () => null, onPlace: async () => null, onPlanner: () => {}, dates: { onAdd: nothing, onChoose: nothing, onPrice: nothing, onRemove: nothing, onTake: async () => null }, onView: nothing };
 
 let change: (next: Partial<typeof library> | { status: string; error: string | null }) => void;
 let transport: SpeechTransport;
@@ -140,9 +140,9 @@ describe("voice mode", () => {
   it("lets the user send a failed answer again or discard it, under the same ID", async () => {
     const details = { origin: "Lisbon", destination: "Rome", departOn: "2027-05-12", returnOn: "2027-05-16", travellers: 2, budget: 900 };
     const trip = { ...initialTripState, details: { ...initialTripState.details, ...details } } as TripState;
-    const onSend = vi.fn<Send>(async () => false);
+    const onSend = vi.fn<Send>(async () => "Not connected.");
     const { rerender } = render(<Page trip={trip} onSend={onSend} />);
-    const notSent = () => screen.queryAllByRole("group", { name: "Message not sent" });
+    const notSent = () => screen.queryAllByText("Not connected.");
     const ids = () => new Set(onSend.mock.calls.map(([, , id]) => id)).size;
     await userEvent.click(button("No transport"));
     expect(notSent()).toHaveLength(1);

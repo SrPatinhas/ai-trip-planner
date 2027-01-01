@@ -151,9 +151,9 @@ export function placeNamed(text: string, options: PlaceOption[]): PlaceOption | 
 }
 
 /** Whether a message has one of the names of this option in it. */
-export function mentionsPlace(message: string, { city, known, code }: Pick<PlaceOption, "city" | "known" | "code">): boolean {
+export function mentionsPlace(message: string, { city, known, code, airport }: Pick<PlaceOption, "city" | "known" | "code" | "airport">): boolean {
   const said = ` ${simple(message)} `;
-  if ([city, known].some((name) => name && said.includes(` ${simple(name)} `))) return true;
+  if ([city, known, airport].some((name) => name && said.includes(` ${simple(name)} `))) return true;
   if (simple(message) === simple(code)) return true;
   // A code such as CAN can also be an ordinary word in a longer reply.
   const references = message.matchAll(/\(\s*([a-z]{3})\s*\)|\b(?:airport code|iata(?: code)?)\s*:\s*([a-z]{3})\b/gi);

@@ -87,7 +87,7 @@ describe("the options", () => {
   });
 
   it("requires an explicit airport code in a longer reply", () => {
-    const guangzhou = { city: "Guangzhou", known: null, code: "CAN" };
+    const guangzhou = { city: "Guangzhou", known: null, code: "CAN", airport: "Guangzhou Baiyun International Airport" };
     expect(mentionsPlace("can you take the second one for 3 people", guangzhou)).toBe(false);
     expect(mentionsPlace("CAN YOU TAKE THE SECOND ONE", guangzhou)).toBe(false);
     expect(mentionsPlace("the airport code can be changed", guangzhou)).toBe(false);
@@ -147,7 +147,7 @@ describe("texts from Wikimedia", () => {
 });
 
 /** Answers as Duffel and Wikimedia do. `busy` makes Wikimedia refuse that many questions first. */
-function world({ busy = 0, pages = [{ title: "Sintra", description: "Municipality in the Lisbon Region, Portugal", coordinates: [{ lat: 38.8, lon: -9.39, country: "PT" }] }] as object[] } = {}) {
+function world({ busy = 0, pages = [{ title: "Sintra", description: "Municipality in the Lisbon Region, Portugal", coordinates: [{ lat: 38.8, lon: -9.39, country: "PT" }] }] as object[], search }: { busy?: number; pages?: object[]; search?: () => Response } = {}) {
   const asked: URL[] = [];
   const known: Record<string, CityMatch[]> = { "Cape Verde": CAPE_VERDE, Praia: [CAPE_VERDE[0]!], "Praia, Cape Verde": [CAPE_VERDE[0]!], Lisbon: [airport("Lisbon", "PT", "LIS", 38.78, -9.14)], Sintra: [airport("Sintang-Borneo Island", "ID", "SQG", 0, 111)], Mexico: [airport("Mexico City", "MX", "MEX", 19.4, -99), airport("Cancún", "MX", "CUN", 21, -86.9)] };
   vi.stubGlobal("fetch", async (input: URL | string) => {
@@ -165,6 +165,7 @@ function world({ busy = 0, pages = [{ title: "Sintra", description: "Municipalit
     }
     if (ask.get("generator") === "geosearch") return Response.json({ query: { pages: [{ title: "Sal Airport", index: 0, description: "Airport", pageimage: "A.jpg" }, { title: "Buracona, Sal", index: 3, description: "Bay", pageimage: "Blue_eye.jpg" }, { title: "Old map", index: 1, description: "Fort", pageimage: "Sal_map.jpg" }] } });
     if (ask.get("prop") === "imageinfo") return Response.json({ query: { pages: [{ title: "File:Blue eye.jpg", imageinfo: [{ thumburl: "https://thumb.wikimedia.org/blue.jpg", descriptionurl: "https://commons.wikimedia.org/wiki/File:Blue_eye.jpg", extmetadata: { Artist: { value: "Jo" }, LicenseShortName: { value: "CC0" } } }] }] } });
+    if (ask.get("generator") === "search" && search) return search();
     return Response.json({ query: { pages } });
   });
   return asked;
@@ -238,26 +239,18 @@ describe("what a name can mean", () => {
     expect((await live().choices("Sintra, Japan"))!.problem).not.toBe("near");
   });
 
-  it("uses exact-title coordinates if article search fails, with country validation", async () => {
-    world({ pages: [{ title: "Sintra", coordinates: [{ lat: 38.8, lon: -9.39 }] }] });
-    const fetchFromWorld = globalThis.fetch;
-    vi.stubGlobal("fetch", (input: URL, init?: RequestInit) =>
-      input.searchParams.get("generator") === "search"
-        ? Promise.resolve(new Response(null, { status: 500 }))
-        : fetchFromWorld(input, init));
+  it("checks the exact location if the namesake search fails and reports the failure if the country cannot be confirmed", async () => {
+    world({ pages: [{ title: "Sintra", coordinates: [{ lat: 38.8, lon: -9.39 }] }], search: () => new Response(null, { status: 500 }) });
     expect(await live().choices("Sintra, Portugal")).toMatchObject({ problem: "near", options: [{ city: "Lisbon" }, { city: "Porto" }] });
-    await expect(live().choices("Sintra, Japan")).rejects.toThrow(/500/);
+    await expect(live().choices("Sintra, Japan")).rejects.toMatchObject({ status: 500 });
   });
 
-  it("does not use exact-title coordinates after article search is aborted", async () => {
-    const asked = world({ pages: [{ title: "Sintra", coordinates: [{ lat: 38.8, lon: -9.39 }] }] });
-    const fetchFromWorld = globalThis.fetch;
+  it("does not check nearby airports after the namesake search is cancelled", async () => {
     const controller = new AbortController();
-    vi.stubGlobal("fetch", async (input: URL, init?: RequestInit) => {
-      if (input.searchParams.get("generator") === "search") controller.abort();
-      init?.signal?.throwIfAborted();
-      return fetchFromWorld(input, init);
-    });
+    const asked = world({ pages: [{ title: "Sintra", coordinates: [{ lat: 38.8, lon: -9.39 }] }], search: () => {
+      controller.abort();
+      throw controller.signal.reason;
+    } });
     await expect(live().choices("Sintra, Portugal", controller.signal)).rejects.toMatchObject({ name: "AbortError" });
     expect(asked.some((url) => url.searchParams.has("lat"))).toBe(false);
   });
@@ -378,15 +371,18 @@ describe("a trip to a place that is not clear", () => {
     }
   });
 
-  it("doesn't take the name that the LLM gives to a number from an older list", async () => {
+  it.each([
+    ["Praia", "Praia, Cape Verde"],
+    ["Amílcar Cabral International Airport", "Espargos, Cape Verde"],
+  ])("only accepts %s from an older numbered reply when the user said it", async (name, destination) => {
     const { say, read } = await start();
     await say("I want to go to Cape Verde");
-    await read({ pick: 2, changes: { destination: "Praia, Cape Verde", travellers: 3 } });
+    await read({ pick: 2, changes: { destination, travellers: 3 } });
     const after = await say("the second one for 3 people", "older");
     expect(after.details).toMatchObject({ destination: "Cape Verde", travellers: 3 });
     expect(last(after)).toContain("The options have changed");
     // A name that the user said still counts.
-    expect((await say("the second one, Praia, for 3 people", "older")).details.destination).toBe("Praia, Cape Verde");
+    expect((await say(`the second one, ${name}, for 3 people`, "older")).details.destination).toBe(destination);
   });
 
   it("forgets the question when the trip goes somewhere else", async () => {

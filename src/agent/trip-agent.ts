@@ -99,7 +99,7 @@ import { stayProvider } from "../providers/stays";
 import { transportProvider } from "../providers/transport";
 import type { BookingParams } from "../workflows/booking";
 import { isRandomId } from "./access";
-import { type Assistant, LlmAssistant, type Reading, SMALL_TALK, type TripRequest, type ViewRequest } from "./assistant";
+import { type Assistant, explainFailure, isAiUsedUp, LlmAssistant, type Reading, SMALL_TALK, type TripRequest, type ViewRequest } from "./assistant";
 import {
   dateOptions,
   type DateRequest,
@@ -154,6 +154,7 @@ import {
   type TripState,
   unclearPlace,
   openPlace,
+  errorOf,
   staysIn,
   withoutOutdated,
 } from "./state";
@@ -311,6 +312,8 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
 
   /** What stopped the last action, or null. The user only gets a general message, so the evals look here. */
   lastFailure: unknown = null;
+  /** The message that is being answered, so that an error can say which one it is about. */
+  private answering: ChatMessage["error"] | null = null;
 
   /** The destination that was looked up last, so that one that can't be found isn't looked up again and again. */
   private lookedUp: string | null = null;
@@ -446,7 +449,8 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     const typed = typeof text === "string" ? text.trim() : "";
     if (!typed || typed.length > MAX_MESSAGE_LENGTH) throw new Error("Invalid message");
     const id = isRandomId(messageId) ? messageId : crypto.randomUUID();
-    const isKnown = () => this.state.messages.some((message) => message.id === id);
+    // One that ended in an error can be sent again.
+    const isKnown = () => this.state.messages.some((message) => message.id === id) && !errorOf(this.state.messages, id);
     if (isKnown()) return null;
     this.assertReady();
     const day = this.today();
@@ -458,10 +462,15 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       return null;
     }
 
+    // Not `lastFailure`, because the next message can start before this one goes on.
+    let failure: unknown = null;
     await this.work(async () => {
       // From here on, only the cleaned message is stored and sent to the LLM.
       const { text: message, removed } = removePrivateDetails(typed, this.tripToday());
-      const history = this.state.messages;
+      this.update({ messages: this.state.messages.filter((earlier) => earlier.id !== id && earlier.error?.messageId !== id) });
+      // What got no answer would only confuse the LLM.
+      const history = this.state.messages.filter((earlier) => !earlier.error && !errorOf(this.state.messages, earlier.id));
+      this.answering = { messageId: id, seen: seen ?? null };
       this.say("user", message, id);
       if (await this.talkAboutPlace(message, removed ? PRIVATE : null, seen)) return;
       if (await this.talkAboutResearch(message, removed ? PRIVATE : null)) return;
@@ -613,7 +622,9 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       if (changed || picked) await this.continueTrip(lead);
       const { text: reply } = await this.setWatch(watch);
       this.say("assistant", changed || picked ? reply : [...lead, reply].filter(Boolean).join(" "));
-    });
+    }, (error) => (failure = error));
+    // It cost nothing, so the user doesn't lose one of the messages of the day.
+    if (isAiUsedUp(failure)) await this.refund("messages", day);
     return null;
   }
 
@@ -1648,13 +1659,13 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
    * Runs one action at a time, so two of them can never change the trip at once.
    * Returns why it did not do what was asked, or null.
    */
-  private async work(action: () => Promise<void>): Promise<string | null> {
+  private async work(action: () => Promise<void>, onFailure?: (error: unknown) => void): Promise<string | null> {
     this.assertReady();
     this.update({ busy: true });
     this.lastFailure = null;
     this.refusal = null;
     let refusal: string | null = null;
-    this.current = this.finish(action).then(() => {
+    this.current = this.finish(action, onFailure).then(() => {
       refusal = this.refusal;
     });
     await this.current;
@@ -1667,15 +1678,19 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     this.say("assistant", text);
   }
 
-  private async finish(action: () => Promise<void>): Promise<void> {
+  private async finish(action: () => Promise<void>, onFailure?: (error: unknown) => void): Promise<void> {
     try {
       await action();
     } catch (error) {
       this.lastFailure = error;
+      onFailure?.(error);
       if (this.state.cleared) return;
       console.error("An action failed", error);
-      this.refuse("Sorry, something went wrong just now. Please try that again.");
+      const text = explainFailure(error);
+      this.refusal = text;
+      this.say("assistant", text, undefined, this.answering ?? { messageId: null, seen: null });
     } finally {
+      this.answering = null;
       this.update({ busy: false });
     }
   }
@@ -2614,8 +2629,8 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     return localDate(new Date(), this.state.timeZone);
   }
 
-  private say(role: ChatMessage["role"], text: string, id: string = crypto.randomUUID()): void {
-    const message: ChatMessage = { id, role, text };
+  private say(role: ChatMessage["role"], text: string, id: string = crypto.randomUUID(), error?: ChatMessage["error"]): void {
+    const message: ChatMessage = { id, role, text, ...(error && { error }) };
     this.update({ messages: [...this.state.messages, message].slice(-MAX_MESSAGES) });
   }
 

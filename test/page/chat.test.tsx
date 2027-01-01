@@ -16,16 +16,18 @@ beforeEach(() => {
   Element.prototype.scrollTo = vi.fn() as unknown as typeof Element.prototype.scrollTo;
 });
 
+const notSent = () => screen.queryByText("Not connected.")?.closest("li") ?? null;
+
 it("keeps messages that failed inside the part that scrolls, so that the message box stays in reach", async () => {
-  let answer = (_sent: boolean) => {};
-  const onSend = () => new Promise<boolean>((resolve) => (answer = resolve));
+  let answer = (_problem: string | null) => {};
+  const onSend = () => new Promise<string | null>((resolve) => (answer = resolve));
   render(<Chat conversationId="a" {...idle} onSend={onSend} />);
   const box = screen.getByRole("textbox", { name: "Message" });
   await userEvent.type(box, "to Rome{Enter}");
   await userEvent.type(box, "the next one");
-  answer(false);
-  const card = await screen.findByRole("group", { name: "Message not sent" });
-  const scroller = card.closest(".overflow-y-auto");
+  answer("Not connected.");
+  await screen.findByText("Not connected.");
+  const scroller = notSent()!.closest(".overflow-y-auto");
   expect(scroller).not.toBeNull();
   expect(scroller!.contains(box)).toBe(false);
   expect(Element.prototype.scrollTo).toHaveBeenCalledTimes(1);
@@ -33,9 +35,9 @@ it("keeps messages that failed inside the part that scrolls, so that the message
 
 /** A chat whose messages wait until the test answers them. */
 function waitingChat(conversationId: string) {
-  const sent: { id: string; text: string; answer: (sent: boolean) => void }[] = [];
+  const sent: { id: string; text: string; answer: (problem: string | null) => void }[] = [];
   const onSend = (text: string, _list: string | null, id: string) =>
-    new Promise<boolean>((answer) => void sent.push({ id, text, answer }));
+    new Promise<string | null>((answer) => void sent.push({ id, text, answer }));
   const open = () => render(<Chat conversationId={conversationId} {...idle} onSend={onSend} />);
   return { sent, open };
 }
@@ -45,11 +47,11 @@ it("sends a message again under the same ID after another conversation was open"
   const { sent, open } = waitingChat("b");
   const { unmount } = open();
   await userEvent.type(box(), "to Rome{Enter}");
-  await act(async () => sent[0]!.answer(false));
+  await act(async () => sent[0]!.answer("Not connected."));
   unmount();
   open();
-  expect(box().value).toBe("to Rome");
-  await userEvent.type(box(), "{Enter}");
+  expect(box().value).toBe("");
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(sent[1]).toMatchObject({ id: sent[0]!.id, text: "to Rome" });
 });
 
@@ -60,9 +62,9 @@ it("shows and keeps a message that fails after the user left and came back", asy
   unmount();
   open();
   await userEvent.type(box(), "the next");
-  await act(async () => sent[0]!.answer(false));
+  await act(async () => sent[0]!.answer("Not connected."));
   await userEvent.type(box(), " one");
-  expect(screen.getByRole("group", { name: "Message not sent" }).textContent).toContain("to Rome");
+  expect(notSent()!.previousElementSibling!.textContent).toBe("You, without an answer: to Rome");
   expect(box().value).toBe("the next one");
 });
 
@@ -98,7 +100,7 @@ const choosing = {
 describe("the cards in the chat", () => {
   it("show each flight with its number and price, and choose from the list that is on screen", async () => {
     const onChoose = vi.fn(async () => "This list is out of date.");
-    render(<Chat conversationId="e" {...idle} trip={choosing} onSend={async () => true} onChoose={onChoose} />);
+    render(<Chat conversationId="e" {...idle} trip={choosing} onSend={async () => null} onChoose={onChoose} />);
     const cards = within(screen.getByRole("region", { name: "Flights to choose from" })).getAllByRole("listitem");
     expect(cards).toHaveLength(2);
     expect(cards[1]!.textContent).toMatch(/^2Second Air.*400.*for 2 travellers/);
@@ -114,7 +116,7 @@ describe("the cards in the chat", () => {
         setTrip({ ...trip, flights: { ...trip.flights, selectedId } });
         return null;
       };
-      return <Chat conversationId="f" {...idle} trip={trip} onSend={async () => true} onChoose={onChoose} />;
+      return <Chat conversationId="f" {...idle} trip={trip} onSend={async () => null} onChoose={onChoose} />;
     }
     render(<Page />);
     await userEvent.click(screen.getByRole("button", { name: "Choose option 1, First Air" }));
@@ -125,7 +127,7 @@ describe("the cards in the chat", () => {
   it("cannot be chosen from while the agent works, and open their list in the planner", async () => {
     const onChoose = vi.fn(async () => null);
     const onPlanner = vi.fn();
-    render(<Chat conversationId="g" {...idle} trip={{ ...choosing, busy: true }} onSend={async () => true} onChoose={onChoose} onPlanner={onPlanner} />);
+    render(<Chat conversationId="g" {...idle} trip={{ ...choosing, busy: true }} onSend={async () => null} onChoose={onChoose} onPlanner={onPlanner} />);
     await userEvent.click(screen.getByRole("button", { name: "Choose option 1, First Air" }));
     expect(onChoose).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "Details of option 1, First Air" }));
@@ -135,7 +137,7 @@ describe("the cards in the chat", () => {
 
 it("sends a quick answer without touching what is being typed", async () => {
   const trip = { ...choosing, flights: empty.flights, details: { ...choosing.details, needsTransport: null } };
-  const onSend = vi.fn(async (_text: string) => true);
+  const onSend = vi.fn(async (_text: string) => null);
   render(<Chat conversationId="h" {...idle} trip={trip} onSend={onSend} />);
   await userEvent.type(box(), "half a thought");
   await userEvent.click(screen.getByRole("button", { name: "No transport" }));
@@ -143,30 +145,99 @@ it("sends a quick answer without touching what is being typed", async () => {
   expect(box().value).toBe("half a thought");
 });
 
-it("takes a message back out of the box when the agent has it after all, but not what was typed since", async () => {
+it("takes away a failed message that the agent has after all, and keeps what was typed since", async () => {
   const { sent, open } = waitingChat("received");
   const { rerender } = open();
-  const show = (messages: ChatMessage[]) =>
-    rerender(<Chat conversationId="received" {...idle} trip={{ ...empty, messages }} onSend={async () => true} />);
   await userEvent.type(box(), "to Rome{Enter}");
-  await act(async () => sent[0]!.answer(false));
-  expect(box().value).toBe("to Rome");
-  const received: ChatMessage[] = [{ id: sent[0]!.id, role: "user", text: "to Rome" }];
-  show(received);
-  expect(box().value).toBe("");
+  await act(async () => sent[0]!.answer("Not connected."));
   await userEvent.type(box(), "in May");
-  show([...received]);
+  const messages: ChatMessage[] = [{ id: sent[0]!.id, role: "user", text: "to Rome" }];
+  rerender(<Chat conversationId="received" {...idle} trip={{ ...empty, messages }} onSend={async () => null} />);
+  expect(notSent()).toBeNull();
+  expect(screen.getAllByText("to Rome")).toHaveLength(1);
   expect(box().value).toBe("in May");
 });
 
-it("takes away the card of a failed message that the agent has after all", () => {
-  const failed = [{ id: "a", text: "to Rome", listId: null }, { id: "b", text: "in May", listId: null }];
-  const returned = { id: "c", text: "for two", listId: null };
-  expect(withoutReceived({ draft: "for three", failed, returned }, new Set(["a", "c"]))).toEqual({ draft: "for three", failed: [failed[1]] });
-  expect(withoutReceived({ draft: " for two ", failed: [], returned }, new Set(["c"]))).toEqual({
-    draft: "",
-    failed: [],
+it("knows which failed messages the agent has", () => {
+  const failed = ["a", "b"].map((id) => ({ id, text: id, listId: null, problem: "No.", after: null }));
+  const now = { draft: "for three", failed };
+  const a: ChatMessage = { id: "a", role: "user", text: "a" };
+  const error = (id: string): ChatMessage => ({ id, role: "assistant", text: "Used up.", error: { messageId: "a", seen: null } });
+  expect(withoutReceived(now, [a])).toEqual({ draft: "for three", failed: [failed[1]] });
+  expect(withoutReceived(now, [])).toBe(now);
+  // Another tab can try again meanwhile, and then the planner's new error counts.
+  const again = { draft: "", failed: [{ ...failed[0]!, after: "e1" }] };
+  expect(withoutReceived(again, [a, error("e1")])).toBe(again);
+  expect(withoutReceived(again, [a, error("e2")]).failed).toEqual([]);
+});
+
+describe("a message that got no answer", () => {
+  const messages: ChatMessage[] = [
+    { id: "m1", role: "user", text: "to Rome" },
+    { id: "e1", role: "assistant", text: "The allowance is used up.", error: { messageId: "m1", seen: "search-1" } },
+  ];
+  const show = (onSend: (text: string, list: string | null, id: string) => Promise<string | null>, changes: Partial<TripState> = {}, conversationId = "error") =>
+    render(<Chat conversationId={conversationId} {...idle} trip={{ ...empty, messages, ...changes }} onSend={onSend} />);
+
+  it("looks like an error, with the reason in the middle and not as an answer", () => {
+    show(async () => null);
+    expect(screen.getByText("You, without an answer:").parentElement!.className).toContain("bg-destructive-soft");
+    const reason = screen.getByText("The allowance is used up.").closest("li")!;
+    expect(reason.className).toContain("self-center");
+    expect(reason.textContent).not.toContain("Planner:");
   });
-  const same = { draft: "", failed };
-  expect(withoutReceived(same, new Set())).toBe(same);
+
+  it("is sent again with its own ID and the list that was open then", async () => {
+    const onSend = vi.fn(async () => null);
+    show(onSend);
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(onSend).toHaveBeenCalledExactlyOnceWith("to Rome", "search-1", "m1");
+  });
+
+  it("shows the latest reason once when the next try fails too", async () => {
+    show(async () => "Not connected.", {}, "error-again");
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Not connected.")).toBeTruthy();
+    expect(screen.queryByText("The allowance is used up.")).toBeNull();
+    expect(screen.getAllByText("to Rome")).toHaveLength(1);
+  });
+
+  it("can't be sent again while the agent works, or when it was a button", async () => {
+    const onSend = vi.fn(async () => null);
+    const { unmount } = show(onSend, { busy: true });
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(onSend).not.toHaveBeenCalled();
+    unmount();
+    show(onSend, { messages: [{ ...messages[1]!, error: { messageId: null, seen: null } }] });
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("is gone after Discard when the agent never had it", async () => {
+    show(async () => "Not connected.", { messages: [] }, "discard");
+    await userEvent.type(box(), "to Rome{Enter}");
+    await userEvent.click(await screen.findByRole("button", { name: "Discard" }));
+    expect(screen.queryByText("to Rome")).toBeNull();
+  });
+});
+
+describe("the copy button", () => {
+  const messages: ChatMessage[] = [{ id: "m1", role: "user", text: "to Rome\nin May" }, { id: "m2", role: "assistant", text: "Where from?" }];
+  const copy = async (index: number, writeText: (text: string) => Promise<void>) => {
+    const user = userEvent.setup();
+    vi.spyOn(navigator.clipboard, "writeText").mockImplementation(writeText);
+    render(<Chat conversationId="copy" {...idle} trip={{ ...empty, messages }} onSend={async () => null} />);
+    await user.click(screen.getAllByRole("button", { name: "Copy message" })[index]!);
+  };
+
+  it.each([0, 1])("copies message %i as it was written", async (index) => {
+    const writeText = vi.fn(async () => {});
+    await copy(index, writeText);
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(messages[index]!.text);
+    expect(await screen.findByRole("button", { name: "Copied" })).toBeTruthy();
+  });
+
+  it("says so when the browser forbids it", async () => {
+    await copy(0, async () => Promise.reject(new Error("NotAllowedError")));
+    expect(await screen.findByRole("button", { name: "Couldn't copy" })).toBeTruthy();
+  });
 });
