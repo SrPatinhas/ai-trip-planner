@@ -40,6 +40,8 @@ export interface Choice<Option> {
   searchId: string | null;
   /** What was searched for. Another version of the app may have changed the trip since. */
   inputs: string | null;
+  /** The town actually sent to the stay provider, which may differ from the airport town. */
+  searchedTown?: string;
   /** Why the search failed, for the user. */
   problem: string | null;
   /** When it failed because a place was not clear: what the user called it, and what it can be. */

@@ -321,8 +321,6 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
   private readonly clearPlaces = new Set<string>();
   /** Done once the destinations to choose from have the names that travellers know. */
   private names: Promise<void> = Promise.resolve();
-  /** Where the last search for stays at the destination looked. */
-  private searchedTown: string | null = null;
 
   /** Every price of the stay searches, also of stays over the budget. Only the evals look here. */
   foundStayPrices: Money[] = [];
@@ -520,10 +518,13 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
         const said = checked.changes[question.field];
         // "Praia" alone could be another one, but the question is about these.
         const named = typeof said === "string" ? placeNamed(said, question.options) : null;
-        const isNumber = pick !== null && !pickKind && !named && !compare && !request;
-        if (isNumber && seen !== undefined && seen !== question.id) unpicked = "The options have changed since you chose, so I didn't select one.";
-        else if (isNumber && !question.options[pick - 1]) unpicked = `There is no option ${pick}.`;
-        const option = named ?? (isNumber && !unpicked ? question.options[pick! - 1]! : null);
+        const isNumber = pick !== null && !pickKind && !compare && !request;
+        if (isNumber && seen !== undefined && seen !== question.id) {
+          unpicked = named
+            ? "The options have changed since you chose, so I ignored the number."
+            : "The options have changed since you chose, so I didn't select one.";
+        } else if (isNumber && !named && !question.options[pick - 1]) unpicked = `There is no option ${pick}.`;
+        const option = named ?? (isNumber && !unpicked ? question.options[pick - 1] : null);
         if (option) checked.changes[question.field] = option.name;
       }
       const tripLengthText = withoutRejectedLengths(withoutStopLengths(message, [...before.stops, ...(stops ?? [])]));
@@ -569,7 +570,8 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       }
       const problems = [...checked.problems, ...this.applyDetails(checked.changes)];
       const settled = this.placeSettled(question);
-      if (settled || unpicked) problems.push((settled ?? unpicked)!);
+      if (unpicked) problems.push(unpicked);
+      if (settled) problems.push(settled);
       for (const request of stops ?? []) {
         const { changes: safe, problems: invented } = withoutInventedPrices({ destination: request.destination }, message);
         problems.push(...(safe.destination ? [this.changeStop(request).text ?? ""] : invented));
@@ -1914,7 +1916,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     while (this.state.busy) await this.current;
     const { stays, booking, cleared } = this.state;
     const isOpen = ["ready", "failed"].includes(stays.status) && !selected(stays) && !booking?.running && !isHeld(booking, FIRST_STAY);
-    if (cleared || !isOpen || staysIn(this.state) !== town || this.searchedTown === town) return;
+    if (cleared || !isOpen || staysIn(this.state) !== town || stays.searchedTown === town) return;
     await this.work(async () => {
       this.reset("stays");
       await this.continueTrip([`Travellers know this place as ${cityOf(town)}, so I looked for stays there.`]);
@@ -2373,14 +2375,14 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     const dates = stayDates(trip, key);
     const stop = stops.find((candidate) => stayKey(candidate) === key);
     if (!hasBasics(details) || !hasStayWishes(details) || !dates) throw new Error("The trip is not ready for a stay search");
-    return this.search("stays", optionId, "The stay search didn't answer.", async () => {
+    return this.search("stays", optionId, "The stay search didn't answer.", async (searchedIn) => {
       // The lookup for the flag may still run, or have failed.
       const known = placeOf(this.state)?.country;
       const country = known ?? (await placeProvider(this.env).countryOf(details.destination, this.searches.signal));
       if (!stop) await atMost(this.names, MAX_STAY_NAMES_WAIT_MS);
       this.searches.signal.throwIfAborted();
       const wishes = { ...details, ...dates, destination: staysIn(this.state) ?? details.destination, ...(stop && { destination: stop.destination, stayArea: stop.area }) };
-      if (!stop) this.searchedTown = wishes.destination;
+      searchedIn(wishes.destination);
       const query: StayQuery = { ...wishes, ...(stop ? { near: country } : { country }) };
       const offers = await stayProvider(this.env).search(query, this.searches.signal);
       const prices = offers.flatMap((offer) =>
@@ -2430,7 +2432,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     part: Part,
     optionId: string,
     fallback: string,
-    find: () => Promise<Searches[Part]["options"]>,
+    find: (searchedIn: (town: string) => void) => Promise<Searches[Part]["options"]>,
     key = FIRST_STAY,
   ): Promise<void> {
     const inputs = searchInputs(part, viewOf(this.state, optionId), key);
@@ -2441,16 +2443,17 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       if (optionId === option.id) return this.update(changes(moreStays));
       this.update({ alternatives: alternatives.map((one) => (one.id === optionId ? { ...one, ...changes(one.moreStays) } : one)) });
     };
+    let searchedTown: string | undefined;
     store({ ...noChoice, status: "searching" });
     try {
       if (!(await this.mayUse(part))) throw new ProviderError(limitMessage(part));
-      const options = await find();
-      store({ ...noChoice, status: "ready", options, searchId: crypto.randomUUID(), inputs });
+      const options = await find((town) => (searchedTown = town));
+      store({ ...noChoice, status: "ready", options, searchId: crypto.randomUUID(), inputs, searchedTown });
     } catch (error) {
       if (this.state.cleared) throw error;
       if (!(error instanceof ProviderError)) console.error(`Search failed: ${part}`, error);
       const unclear = error instanceof UnclearPlaceError ? { place: error.place, choices: error.choices } : null;
-      store({ ...noChoice, status: "failed", inputs, problem: messageFor(error, fallback), ...(unclear && { unclear }) });
+      store({ ...noChoice, status: "failed", inputs, searchedTown, problem: messageFor(error, fallback), ...(unclear && { unclear }) });
     }
   }
 

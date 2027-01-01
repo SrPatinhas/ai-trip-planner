@@ -322,6 +322,16 @@ describe("a trip to a place that is not clear", () => {
     }
   });
 
+  it("explains that a stale number was ignored even when it can use the place name", async () => {
+    const { say, read } = await start();
+    await say("I want to go to Cape Verde");
+    await read({ pick: 2, changes: { destination: "Sal" } });
+    const after = await say("number two, Sal, please", "older");
+    expect(after.details.destination).toBe("Espargos, Cape Verde");
+    expect(last(after)).toContain("The options have changed since you chose, so I ignored the number.");
+    expect(last(after)).toContain("Your trip now goes to Espargos, Cape Verde.");
+  });
+
   it("forgets the question when the trip goes somewhere else", async () => {
     const { say } = await start();
     await say("I want to go to Cape Verde");
@@ -383,30 +393,54 @@ describe("a trip to a place that is not clear", () => {
     expect((await state()).stayTown!.name).toBe("Sal, Cape Verde");
   });
 
-  it("looks for stays again when the name comes after the list", async () => {
+  it.each([false, true])("looks for stays again when the name comes after the list (while pricing other dates: %s)", async (otherDates) => {
+    const searched: string[] = [];
+    const realStays = DemoStays.prototype.search;
+    vi.spyOn(DemoStays.prototype, "search").mockImplementation(function (this: DemoStays, query) {
+      searched.push(query.destination);
+      return realStays.call(this, query);
+    });
     const { agent, say, inside, state } = await start();
     await agent.updateDetails({ origin: "Lisbon", ...LATER, travellers: 2, budget: 900, needsTransport: false, stayType: "hotel", stayArea: "anywhere", nightlyBudget: 300 });
     const question = (await say("I want to go to Cape Verde")).placeQuestion!;
     const { flights } = await say("Sal");
-    const nameIt = async () => {
-      await inside((instance) => {
-        Object.assign(instance, { searchedTown: "Espargos, Cape Verde" });
-        instance.setState({ ...instance.state, stayTown: { destination: "Espargos, Cape Verde", name: "Espargos, Cape Verde" } });
-        (instance as unknown as { nameStayTown: (...given: unknown[]) => void }).nameStayTown(question, question.options);
-      });
-      await vi.waitFor(async () => expect((await state()).busy).toBe(false));
+    const airportTown = (instance: TripAgent) => {
+      instance.setState({ ...instance.state, stayTown: { destination: "Espargos, Cape Verde", name: "Espargos, Cape Verde" } });
     };
+    const nameIt = (instance: TripAgent) =>
+      (instance as unknown as { nameStayTown: (...given: unknown[]) => void }).nameStayTown(question, question.options);
+    await inside(airportTown);
     await agent.selectFlight(flights.options[0]!.id, flights.searchId);
     const before = (await state()).stays;
-    await nameIt();
-    await vi.waitFor(async () => expect((await state()).stays).toMatchObject({ status: "ready" }));
+    expect(searched).toEqual(["Espargos, Cape Verde"]);
+    if (otherDates) {
+      const realFlights = DemoFlights.prototype.search;
+      await inside(async (instance) => {
+        vi.spyOn(DemoFlights.prototype, "search").mockImplementationOnce(function (this: DemoFlights, ...args) {
+          nameIt(instance);
+          return realFlights.apply(this, args);
+        });
+        expect(await instance.addDates({ action: "shift", days: 7 })).toBeNull();
+      });
+      expect((await state()).alternatives).toMatchObject([{ letter: "B", stays: { status: "ready" } }]);
+    } else await inside(nameIt);
+    await vi.waitFor(async () => {
+      const { busy, stays } = await state();
+      expect(busy).toBe(false);
+      expect(stays.status).toBe("ready");
+      expect(stays.searchId).not.toBe(before.searchId);
+    });
     const after = await state();
-    expect(after.stays.searchId).not.toBe(before.searchId);
+    expect(searched.slice(1)).toEqual(otherDates ? ["Sal, Cape Verde", "Sal, Cape Verde"] : ["Sal, Cape Verde"]);
     expect(last(after)).toMatch(/^Travellers know this place as Sal/);
 
     // One that was chosen stays.
     await agent.selectStay(after.stays.options[0]!.id, after.stays.searchId);
-    await nameIt();
+    await inside((instance) => {
+      airportTown(instance);
+      nameIt(instance);
+    });
+    await vi.waitFor(async () => expect((await state()).busy).toBe(false));
     expect((await state()).stays).toMatchObject({ searchId: after.stays.searchId, selectedId: after.stays.options[0]!.id });
   });
 
