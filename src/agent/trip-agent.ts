@@ -29,9 +29,8 @@ import {
   type DateResearch,
   datesToTake,
   describeResearch,
-  FEES_LEFT_OUT,
+  describeFees,
   foundNothing,
-  hasFees,
   isDone,
   namedDates,
   needsNights,
@@ -2043,7 +2042,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       `I compared ${new Intl.ListFormat("en").format(done.options.map(({ label }) => label))} for ${plural(trip.travellers, "traveller")} from ${trip.origin} to ${trip.destination}, with ${trip.stayType}s ${where}.`,
       ...done.options.map(describeResearch),
       partly.length > 0 ? `Not every date had both prices: ${partly.map((option) => `${answered(option)} of ${option.dates.length} in ${option.label}`).join(", ")}.` : null,
-      done.options.some(hasFees) ? FEES_LEFT_OUT : null,
+      describeFees(done.options),
       done.onlyFirst ? `All nights count as nights in ${trip.destination}, without your other places.` : null,
       done.options.some(({ isMonth }) => isMonth) ? WHICH_DATES : "Which one would you like?",
     );
@@ -2139,12 +2138,12 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       if (!done) return refuse(text);
     }
     const match = find()!;
+    // It may have been there for a while.
+    if (costsOf(match).expired) await this.priceOption(match.id);
     if (match.id === this.state.option.id) {
       this.update({ research: null });
       return this.continueTrip([...lead, `Your trip already has these dates, ${when}.`]);
     }
-    // It may have been there for a while.
-    if (costsOf(match).expired) await this.priceOption(match.id);
     const { done, text } = this.chooseOption(match.id);
     return done ? this.continueTrip([...lead, text]) : refuse(text);
   }

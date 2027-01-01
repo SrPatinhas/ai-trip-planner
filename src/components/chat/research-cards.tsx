@@ -1,5 +1,5 @@
 import type { RefObject } from "react";
-import { answered, bestDates, type DateResearch, datesToTake, describeStay, FEES_LEFT_OUT, hasFees, lowestOf, lowestOption, type PriceRange, rangesOf, type ResearchOption } from "../../domain/date-research";
+import { answered, bestDates, type DateResearch, datesToTake, describeFees, describeStay, lowestOf, lowestOption, type PriceRange, rangesOf, type ResearchOption } from "../../domain/date-research";
 import { formatDateRange, formatMoney, plural } from "../../domain/format";
 import { ActionButton } from "../action-button";
 import { Hint, SourceNote } from "../section";
@@ -42,6 +42,7 @@ export function ResearchCards({ research, busy, onTake, next }: ResearchCardsPro
 function Prices({ research, option }: { research: DateResearch; option: ResearchOption }) {
   const { flights, stays } = rangesOf(option);
   const counts = [flights && plural(flights.count, "flight price"), stays && plural(stays.count, "stay price")].filter(Boolean).join(" and ");
+  const fees = describeFees([option]);
   const left = (flights?.left ?? 0) + (stays?.left ?? 0);
   const problem = option.dates.flatMap((one) => one.flights.problem ?? one.stays.problem ?? [])[0];
   return (
@@ -65,7 +66,7 @@ function Prices({ research, option }: { research: DateResearch; option: Research
         {counts ? `From ${counts}` : "No prices"}
         {option.isMonth && `, for ${answered(option)} of ${plural(option.dates.length, "date")}`}.{left > 0 && ` ${plural(left, "price")} in another currency left out.`}
       </Hint>
-      {hasFees(option) && <Hint>{FEES_LEFT_OUT}</Hint>}
+      {fees && <Hint>{fees}</Hint>}
       {answered(option) < option.dates.length && problem && <Hint>{problem}</Hint>}
       <div>
         <SourceNote>Test prices</SourceNote>

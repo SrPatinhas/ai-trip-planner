@@ -41,12 +41,13 @@ describe("the cards of a comparison", () => {
 
   it("say how long each option is, and when a fee is missing", () => {
     const options = planResearch([{ departOn: "2027-05-01", returnOn: "2027-05-08" }, { departOn: "2027-06-01", returnOn: "2027-06-06" }], 4, "2027-01-01");
-    const withFee = options.map((option, index) => ({ ...option, dates: option.dates.map((one) => ({ ...one, flights: found(100), stays: { ...found(200), fees: index } })) }));
+    const withFee = options.map((option, index) => ({ ...option, dates: option.dates.map((one) => ({ ...one, flights: found(100), stays: { ...found(200), ...(index && { fees: 1, feePrices: tally([{ amount: 20, currency: "USD" }]) }) } })) }));
     render(chat(trip(research({ options: withFee }))));
     expect(card("1 – 8 May 2027").getByText(/7 nights, 2 travellers/)).toBeTruthy();
     expect(card("1 – 6 Jun 2027").getByText(/5 nights, 2 travellers/)).toBeTruthy();
     expect(card("1 – 8 May 2027").queryByText(/another currency/)).toBeNull();
-    expect(card("1 – 6 Jun 2027").getByText(/also charge a fee there in another currency/)).toBeTruthy();
+    expect(card("1 – 6 Jun 2027").getByText(/Fees payable at the stay: .*20[.]00/)).toBeTruthy();
+    expect(card("1 – 6 Jun 2027").queryByText(/lowest together/i)).toBeNull();
   });
 
   it("choose the best dates, or another one of the month", async () => {

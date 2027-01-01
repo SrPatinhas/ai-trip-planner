@@ -224,15 +224,18 @@ describe("a comparison", () => {
     expect((await say("leave on that one for 3 people")).details).toMatchObject({ departOn, returnOn, travellers: 3 });
   });
 
-  it("looks up new prices when it chooses a date option whose prices have expired", async () => {
+  it.each([false, true])("looks up new prices for an expired date option (already current: %s)", async (current) => {
     const { agent, say, inside } = await start();
     await agent.updateDetails({ origin: "Lisbon", destination: "Rome", departOn: `${year}-03-02`, returnOn: `${year}-03-06`, travellers: 2, budget: 900, needsTransport: false });
     await agent.addDates({ action: "add", departOn: `${year}-05-12`, returnOn: `${year}-05-16` });
+    if (current) await agent.chooseDates((await inside((instance) => instance.state)).alternatives[0]!.id);
     await say(`Should we go on 12 May ${year} or 9 June ${year}?`);
     await inside((instance) => {
-      const [option] = instance.state.alternatives;
-      const options = option!.flights.options.map((flight) => ({ ...flight, expiresAt: "2020-01-01T00:00:00Z" }));
-      instance.setState({ ...instance.state, alternatives: [{ ...option!, flights: { ...option!.flights, options } }] });
+      const state = instance.state;
+      const option = current ? state : state.alternatives[0]!;
+      const options = option.flights.options.map((flight) => ({ ...flight, expiresAt: "2020-01-01T00:00:00Z" }));
+      const flights = { ...option.flights, options };
+      instance.setState({ ...state, ...(current ? { flights } : { alternatives: [{ ...state.alternatives[0]!, flights }] }) });
     });
     const after = await say("the first one");
     expect(after.details.departOn).toBe(`${year}-05-12`);
@@ -248,6 +251,8 @@ describe("a comparison", () => {
     const after = await say(QUESTION);
     expect(after.research!.options[0]!.dates[0]!.stays.fees).toBe(3);
     expect(lowestOption(after.research!.options)).toBeNull();
+    expect(after.research!.options.every((option) => bestDates(option) === null)).toBe(true);
+    expect(last(after)).toMatch(/Fees payable at the stay: .*20[.]00/);
     expect(last(after)).toContain("Some stays also charge a fee there in another currency, which is not in these prices.");
   });
 

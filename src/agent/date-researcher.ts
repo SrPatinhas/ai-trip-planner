@@ -113,9 +113,8 @@ export class DateResearcher extends Agent<Env> {
           await turn();
           return (stays ??= stayProvider(this.env)).search(query);
         });
-        const prices = stayPrices(offers);
-        const fees = offers.filter(({ price, payAtStay }) => payAtStay && payAtStay.currency !== price.currency).length;
-        await report({ departOn, changes: { stays: prices.length > 0 ? { status: "done", prices: tally(prices), problem: null, ...(fees > 0 && { fees }) } : failed("No stays on these days.") } });
+        const found = stayPrices(offers);
+        await report({ departOn, changes: { stays: found.prices.length > 0 ? { status: "done", ...found, problem: null } : failed("No stays on these days.") } });
       } catch (error) {
         console.error("A stay search for a comparison failed", error);
         await report({ departOn, changes: { stays: failed(messageFor(error, "The stay search didn't answer.")) } });

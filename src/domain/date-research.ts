@@ -46,6 +46,8 @@ export interface SearchTask {
   problem: string | null;
   /** How many of the stays also charge a fee in another currency, which their price leaves out. */
   fees?: number;
+  /** Separate amounts for the fees included in that count. */
+  feePrices?: Tally[];
 }
 
 export interface SearchedDates {
@@ -199,9 +201,22 @@ export const flightPrices = (offers: FlightOffer[], departOn: string, returnOn: 
   offers
     .filter(({ outbound, inbound }) => outbound.departAt.startsWith(departOn) && inbound.departAt.startsWith(returnOn) && outbound.from !== outbound.to)
     .map(({ price }) => price);
-export const FEES_LEFT_OUT = "Some stays also charge a fee there in another currency, which is not in these prices.";
+const FEES_LEFT_OUT = "Some stays also charge a fee there in another currency, which is not in these prices.";
 export const hasFees = ({ dates }: Pick<ResearchOption, "dates">): boolean => dates.some(({ stays }) => Boolean(stays.fees));
-export const stayPrices = (offers: StayOffer[]): Money[] => offers.map(fullPrice);
+export function stayPrices(offers: StayOffer[]) {
+  const fees = offers.flatMap(({ price, payAtStay }) => payAtStay && payAtStay.currency !== price.currency ? [payAtStay] : []);
+  return { prices: tally(offers.map(fullPrice)), ...(fees.length && { fees: fees.length, feePrices: tally(fees) }) };
+}
+
+export function describeFees(options: ResearchOption[]): string | null {
+  if (!options.some(hasFees)) return null;
+  const fees = merge(options.flatMap(({ dates }) => dates.flatMap(({ stays }) => stays.feePrices ?? [])));
+  const amounts = fees.map(({ currency, lowest, highest }) => {
+    const low = formatMoney({ amount: lowest, currency });
+    return lowest === highest ? low : `${low} to ${formatMoney({ amount: highest, currency })}`;
+  });
+  return amounts.length ? `${FEES_LEFT_OUT} Fees payable at the stay: ${new Intl.ListFormat("en").format(amounts)}.` : FEES_LEFT_OUT;
+}
 
 export interface PriceRange {
   lowest: Money;
@@ -236,7 +251,7 @@ export const rangesOf = ({ dates }: Pick<ResearchOption, "dates">) => ({
 /** The lowest flight and stay of one date, and both together when they have one currency. */
 export function lowestOf({ flights, stays }: Pick<SearchedDates, "flights" | "stays">) {
   const [flight, stay] = [rangeOf(flights.prices)?.lowest ?? null, rangeOf(stays.prices)?.lowest ?? null];
-  const totals = flight && stay ? addUp([flight, stay]) : [];
+  const totals = flight && stay && !stays.fees ? addUp([flight, stay]) : [];
   return { flight, stay, total: totals.length === 1 ? totals[0]! : null };
 }
 
