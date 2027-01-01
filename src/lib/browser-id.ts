@@ -9,6 +9,7 @@ const PARTY = "trip-planner:party";
 
 /** Each one is an agent that a page can connect to. Deleting them all has to stay quick. */
 export const MAX_CONVERSATIONS = 20;
+export const MAX_NAME_LENGTH = 60;
 
 /** What the list shows, so that it doesn't have to connect to every trip. */
 export interface Conversation {
@@ -24,6 +25,8 @@ export interface Conversation {
   lastMessageId: string | null;
   /** When something last happened, or null for a conversation that nobody has used. */
   usedAt: number | null;
+  /** What the user calls it. Without one, it has the name of the destination. */
+  name?: string;
   /** Kept above the others. */
   pinned?: boolean;
   /** How far the trip is. Lists from before these were shown don't have them. */
@@ -111,6 +114,12 @@ export async function rememberOpen(id: string): Promise<void> {
 /** Keeps a conversation above the others, or no longer. */
 export async function pinConversation(id: string, pinned: boolean): Promise<void> {
   await change((list) => ({ list: list.map((conversation) => (conversation.id === id ? { ...conversation, pinned } : conversation)) }));
+}
+
+/** Gives a conversation a name. An empty one brings back the name of the destination. */
+export async function renameConversation(id: string, name: string): Promise<void> {
+  const next = name.trim().slice(0, MAX_NAME_LENGTH) || undefined;
+  await change((list) => ({ list: list.map((conversation) => (conversation.id === id ? { ...conversation, name: next } : conversation)) }));
 }
 
 /** Updates what the list shows. A new message or another trip counts as use, but not a flag that was looked up. */

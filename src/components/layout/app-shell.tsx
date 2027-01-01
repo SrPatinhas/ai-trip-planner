@@ -9,6 +9,8 @@ import { TripHeader } from "./trip-header";
 
 interface AppShellProps {
   trip: ComponentProps<typeof TripHeader>["trip"];
+  /** What the user calls this conversation. */
+  name?: string;
   sidebar: SidebarContent;
   /** Whether the user just moved here from another conversation. */
   moved: boolean;
@@ -28,7 +30,7 @@ interface AppShellProps {
  * Three columns: conversations, chat and trip. Below 1024 px the trip opens in
  * a sheet, and below 640 px the conversations do too.
  */
-export function AppShell({ trip, sidebar, moved, notices, modes, chat, planner, onTab }: AppShellProps) {
+export function AppShell({ trip, name, sidebar, moved, notices, modes, chat, planner, onTab }: AppShellProps) {
   const hasSidebar = useMediaQuery("(min-width: 40rem)");
   const hasPlanner = useMediaQuery("(min-width: 64rem)");
   const [expanded, setExpanded] = usePreference("sidebar", window.innerWidth >= 1280);
@@ -108,6 +110,13 @@ export function AppShell({ trip, sidebar, moved, notices, modes, chat, planner, 
                 setDrawer(false);
                 sidebar.onSettings();
               }}
+              onRename={
+                sidebar.onRename &&
+                ((id) => {
+                  setDrawer(false);
+                  sidebar.onRename?.(id);
+                })
+              }
               onDelete={
                 sidebar.onDelete &&
                 ((id) => {
@@ -123,6 +132,7 @@ export function AppShell({ trip, sidebar, moved, notices, modes, chat, planner, 
       <main className="flex min-w-0 flex-1 flex-col">
         <TripHeader
           trip={trip}
+          name={name}
           onMenu={hasSidebar ? undefined : () => setDrawer(true)}
           menuButtonRef={menuButton}
           modes={modes}

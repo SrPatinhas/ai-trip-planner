@@ -129,7 +129,7 @@ A new interface in the Coastal Blue style, with several conversations, date alte
 | E5. Failed messages | A message without an answer looks like an error, says why and can be sent again. Every message can be copied | The used-up AI allowance of the day has its own text | None new |
 | E6. Usage | Below the message box: about how many free Neurons are used, and what is left of each daily limit | The numbers change after an answer, and say that they are an estimate | None new |
 | E7. Trip map | A tab with the line of the flight from the start to the destination, with its stops, and a map of the places to stay | It shows a preview before a flight is chosen, and the real airports after | None new |
-| E8. Sidebar and settings | Every chat in the collapsed sidebar with a tooltip, a menu to pin or delete one, marks for what a trip has, settings in a popup | A chat that is not open can be deleted, and its bookings are shown first | None new |
+| E8. Sidebar and settings | Every chat in the collapsed sidebar with a tooltip, a menu to pin, rename or delete one, marks for what a trip has, settings in a popup | A chat that is not open can be deleted, and its bookings are shown first | None new |
 | E9. Calmer start | A welcome in the middle of an empty chat, the planner closed until there is a trip, details to read in the planner and to fill in from the chat, usage in the header | The whole trip can still be filled in without the LLM | None new |
 | E10. Language and currency | A language for the chat, calls and page, and a currency to show prices in | Approvals always show the provider's own price | Exchange rates |
 

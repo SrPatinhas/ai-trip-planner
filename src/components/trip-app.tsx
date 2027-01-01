@@ -247,6 +247,7 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
           details: { ...emptyDetails, destination, departOn, returnOn },
           place: destination ? { name: destination, country, photo: null } : null,
         }}
+        name={summary?.name}
         sidebar={sidebar}
         moved={moved}
         onTab={() => {}}
@@ -296,6 +297,7 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
     <CallProvider conversationId={id}>
       <AppShell
         trip={trip}
+        name={summary?.name}
         sidebar={sidebar}
         moved={moved}
         onTab={(tab) => setAsked({ tab })}

@@ -1,4 +1,4 @@
-import { BedDouble, Check, Ellipsis, MessageSquareText, PanelLeftClose, PanelLeftOpen, Pin, PinOff, Plane, Plus, Settings, Ticket, Trash2 } from "lucide-react";
+import { BedDouble, Check, Ellipsis, MessageSquareText, PanelLeftClose, PanelLeftOpen, PencilLine, Pin, PinOff, Plane, Plus, Settings, Ticket, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { formatDateRange } from "../../domain/format";
@@ -18,6 +18,7 @@ export interface SidebarContent {
   onOpen?: (id: string) => void;
   onStart?: () => void;
   onPin?: (id: string, pinned: boolean) => void;
+  onRename?: (id: string) => void;
   onDelete?: (id: string) => void;
   onSettings: () => void;
 }
@@ -30,7 +31,9 @@ interface SidebarProps extends SidebarContent {
 
 type Summary = Pick<Conversation, "destination" | "departOn" | "returnOn">;
 
-export const tripTitle = ({ destination }: Pick<Summary, "destination">): string => destination ?? "New trip";
+/** The name of a trip that the user gave none. */
+export const autoTitle = ({ destination }: Pick<Summary, "destination">): string => destination ?? "New trip";
+export const tripTitle = ({ name, destination }: Pick<Conversation, "name" | "destination">): string => name ?? autoTitle({ destination });
 
 export const tripDates = ({ departOn, returnOn }: Pick<Summary, "departOn" | "returnOn">): string | null =>
   departOn && returnOn ? formatDateRange(departOn, returnOn) : null;
@@ -42,7 +45,7 @@ export const Logo = () => (
 );
 
 /** The app's name and the conversations. Collapsed, it is a narrow bar of icons. */
-export function Sidebar({ expanded, onToggle, conversations, openId, name, onOpen, onStart, onPin, onDelete, onSettings }: SidebarProps) {
+export function Sidebar({ expanded, onToggle, conversations, openId, name, onOpen, onStart, onPin, onRename, onDelete, onSettings }: SidebarProps) {
   const isFull = conversations.length >= MAX_CONVERSATIONS && !conversations.some(({ usedAt }) => usedAt === null);
   return (
     <div className={cn("flex h-full flex-col gap-5 py-4", expanded ? "px-4" : "items-center px-2")}>
@@ -86,6 +89,7 @@ export function Sidebar({ expanded, onToggle, conversations, openId, name, onOpe
                 isOpen={conversation.id === openId}
                 onOpen={onOpen}
                 onPin={onPin}
+                onRename={onRename}
                 onDelete={onDelete}
               />
             ))}
@@ -103,14 +107,14 @@ export function Sidebar({ expanded, onToggle, conversations, openId, name, onOpe
   );
 }
 
-interface TripProps extends Pick<SidebarContent, "onOpen" | "onPin" | "onDelete"> {
+interface TripProps extends Pick<SidebarContent, "onOpen" | "onPin" | "onRename" | "onDelete"> {
   conversation: Conversation;
   expanded: boolean;
   isOpen: boolean;
 }
 
 /** One conversation. Its menu opens with a right click, a long press, the menu key or the button with the dots. */
-function Trip({ conversation, expanded, isOpen, onOpen, onPin, onDelete }: TripProps) {
+function Trip({ conversation, expanded, isOpen, onOpen, onPin, onRename, onDelete }: TripProps) {
   const { id, country, pinned = false } = conversation;
   const title = tripTitle(conversation);
   const dates = tripDates(conversation) ?? "No dates yet";
@@ -125,13 +129,17 @@ function Trip({ conversation, expanded, isOpen, onOpen, onPin, onDelete }: TripP
     ),
   };
   const icon = <Flag country={country} fallback={<MessageSquareText aria-hidden className="size-5 shrink-0" />} />;
-  const menu = onPin && onDelete && (
+  const menu = onPin && onRename && onDelete && (
     <MenuContent>
       <MenuGroup>
         <MenuLabel>{title}</MenuLabel>
         <MenuItem onClick={() => onPin(id, !pinned)}>
           {pinned ? <PinOff aria-hidden /> : <Pin aria-hidden />}
           {pinned ? "Unpin" : "Pin to the top"}
+        </MenuItem>
+        <MenuItem onClick={() => onRename(id)}>
+          <PencilLine aria-hidden />
+          Rename
         </MenuItem>
         <MenuItem className="text-destructive" onClick={() => onDelete(id)}>
           <Trash2 aria-hidden />
