@@ -130,12 +130,12 @@ it("shows the other icon until a flag has loaded", async () => {
 
 describe("the chat", () => {
   const nothing = async () => null;
-  const chat = (state: TripState, onSend = vi.fn(async () => true)) => (
+  const chat = (state: TripState, onSend = vi.fn(async () => null)) => (
     <Chat conversationId="dates" trip={state} onSend={onSend} onChoose={nothing} onSearch={nothing} onPlace={nothing} onPlanner={() => {}} dates={actions()} onView={nothing} />
   );
   it("shows the dates instead of the flights while they are compared, and says which list a message is about", async () => {
     Element.prototype.scrollTo = vi.fn() as never;
-    const onSend = vi.fn(async (_text: string, _list: string | null) => true);
+    const onSend = vi.fn(async (_text: string, _list: string | null) => null);
     const { rerender } = render(chat({ ...trip, comparing: true }, onSend as never));
     expect(screen.getByRole("region", { name: "Dates to choose from" })).toBeTruthy();
     expect(screen.queryByRole("region", { name: "Flights to choose from" })).toBeNull();

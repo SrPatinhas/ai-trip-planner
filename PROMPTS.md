@@ -3033,3 +3033,16 @@ E3, this pull request, from the plan of entry 041: one agent for each month or d
 **Outcome**
 
 E4, this pull request: the planner checks a place as soon as it is named. For a country, a region or a town without an airport it shows a map and cards, with texts from Wikivoyage and photos from Wikipedia.
+
+## 044: Errors in the chat, and copying messages
+
+- **Date:** 2027-01-01
+- **Tool:** Claude Code (Claude Opus 5.6)
+
+**Prompt**
+
+> also, if the limit of the daily AI or other error occurs, it should show a error message, in the middle, like the "thinking" UI, change the background of the sent message to a "error" like state and a "error" icon on the top left, and then allow to retry the message. Also, add the feature to copy each message.
+
+**Outcome**
+
+E5, this pull request: a failed message turns red with an icon, the reason is in the middle of the chat with "Try again", and each message has a copy button.

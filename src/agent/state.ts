@@ -19,7 +19,17 @@ export interface ChatMessage {
   id: string;
   role: "user" | "assistant";
   text: string;
+  /** Set when this is no answer, but says why there is none. */
+  error?: {
+    /** The message of the user that got no answer, which can be sent again. Null when it was a button. */
+    messageId: string | null;
+    /** The list that the user had on screen then, because a number only counts for that one. */
+    seen: string | null;
+  };
 }
+
+/** The error that a message of the user ended in, or null. */
+export const errorOf = (messages: ChatMessage[], id: string): ChatMessage | null => messages.find(({ error }) => error?.messageId === id) ?? null;
 
 /** One searchable part of the trip. */
 export interface Choice<Option> {

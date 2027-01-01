@@ -19,7 +19,7 @@ const question = (changes: Partial<PlaceQuestion> = {}): PlaceQuestion => ({
 });
 const trip = (asked: PlaceQuestion, changes: Partial<TripState> = {}): TripState => ({ ...initialTripState, details: { ...initialTripState.details, destination: "Cape Verde" }, placeQuestion: asked, ...changes });
 const chat = (state: TripState, onPlace = vi.fn(nothing)) => (
-  <Chat conversationId="p" trip={state} onSend={async () => true} onChoose={nothing} onSearch={nothing} onPlace={onPlace} onPlanner={() => {}} onView={nothing} dates={{ onAdd: nothing, onChoose: nothing, onPrice: nothing, onRemove: nothing, onTake: nothing }} />
+  <Chat conversationId="p" trip={state} onSend={async () => null} onChoose={nothing} onSearch={nothing} onPlace={onPlace} onPlanner={() => {}} onView={nothing} dates={{ onAdd: nothing, onChoose: nothing, onPrice: nothing, onRemove: nothing, onTake: nothing }} />
 );
 const card = (name: string) => within(screen.getByRole("listitem", { name }));
 const map = () => within(screen.getByRole("group", { name: "Map of the places" }));

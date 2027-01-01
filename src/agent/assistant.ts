@@ -182,6 +182,23 @@ function readRequest(request: z.infer<typeof readingSchema>["request"]): TripReq
   return { action, ...(part && { part }), ...(number && { number }), ...(name?.trim() && { name: name.trim() }) };
 }
 
+/** Workers AI has no class of its own for this, and the AI SDK puts the error inside others. */
+const USED_UP = /\b4006\b|daily free allocation/i;
+const MAX_DEPTH = 5;
+
+/** Whether the AI can't be used any more today. */
+export function isAiUsedUp(error: unknown, depth = 0): boolean {
+  if (typeof error !== "object" || error === null || depth > MAX_DEPTH) return false;
+  const { message, cause, lastError, responseBody } = error as Record<string, unknown>;
+  return [message, responseBody].some((text) => typeof text === "string" && USED_UP.test(text)) || [cause, lastError].some((inner) => isAiUsedUp(inner, depth + 1));
+}
+
+/** Tells the user why an action failed, without anything from the error itself. */
+export const explainFailure = (error: unknown): string =>
+  isAiUsedUp(error)
+    ? "The free AI allowance for today is used up, so I can't read messages until midnight UTC. Until then, you can fill in the trip details and choose from the lists."
+    : "Something went wrong, so that didn't work. Please try again.";
+
 export class LlmAssistant implements Assistant {
   constructor(private readonly model: LanguageModel) {}
 

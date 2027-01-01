@@ -1,5 +1,5 @@
 import { Hand, Mic, MicOff, PhoneOff, Volume2, VolumeX } from "lucide-react";
-import { useRef } from "react";
+import { Fragment, useRef } from "react";
 import { cn } from "@/lib/utils";
 import { type Searches, shownList, shownListId, type TripState } from "../../agent/state";
 import { DAILY_LIMITS, MAX_CALL_MINUTES } from "../../domain/limits";
@@ -7,7 +7,7 @@ import { quickActions } from "../../lib/quick-actions";
 import type { PlannerTab } from "../../lib/stage";
 import { type Send, useUnsent } from "../../lib/unsent";
 import { workingOn } from "../../lib/working";
-import { NotSent } from "../chat/not-sent";
+import { ErrorLine, errorActions, unsentActions } from "../chat/message";
 import { ResearchTasks } from "../chat/research-tasks";
 import { ShownList } from "../chat/shown-list";
 import { QuickActions } from "../chat/quick-actions";
@@ -38,12 +38,12 @@ const LINES_WITH_CARDS = 1;
 /** Talking to the planner. Opening it starts no call, because there are only a few a day. */
 export function VoiceMode({ conversationId, trip, onSend, onChoose, onSearch, onPlace, onPlanner, onView, dates }: VoiceModeProps) {
   const call = useCall();
-  const { failed, inBox, retry, discard, say } = useUnsent(conversationId, onSend, trip.messages);
-  // There is no message box here, so a message that went back to it is shown with the others.
-  const notSent = inBox ? [...failed, inBox] : failed;
+  const { failed, send, discard, say } = useUnsent(conversationId, onSend, trip.messages);
   const view = useRef<HTMLDivElement>(null);
   const list = shownList(trip);
   const working = workingOn(trip);
+  const actions = { busy: trip.busy, onRetry: send, onDiscard: discard, next: view };
+  const unsent = failed.filter(({ id }) => !trip.messages.some((message) => message.id === id));
   const lines = trip.messages.slice(-(list ? LINES_WITH_CARDS : LINES));
 
   return (
@@ -63,18 +63,30 @@ export function VoiceMode({ conversationId, trip, onSend, onChoose, onSearch, on
           </p>
           {trip.research?.status === "searching" && <ResearchTasks research={trip.research} />}
           <ol className="grid w-full gap-2 text-center" aria-live="polite" aria-label="Last messages">
-            {lines.map(({ id, role, text }, index) => (
-              <li
-                key={id}
-                className={cn("wrap-anywhere", index === lines.length - 1 ? "text-lg" : "text-sm text-muted-foreground")}
-              >
-                <span className="font-semibold">{role === "user" ? "You: " : "Planner: "}</span>
-                {text}
-              </li>
+            {lines.map((message, index) =>
+              message.error ? (
+                <ErrorLine key={message.id} className="justify-self-center" {...errorActions(message, trip.messages, failed, actions)} />
+              ) : (
+                <li
+                  key={message.id}
+                  className={cn("wrap-anywhere", index === lines.length - 1 ? "text-lg" : "text-sm text-muted-foreground")}
+                >
+                  <span className="font-semibold">{message.role === "user" ? "You: " : "Planner: "}</span>
+                  {message.text}
+                </li>
+              ),
+            )}
+            {unsent.map((message) => (
+              <Fragment key={message.id}>
+                <li className="text-lg wrap-anywhere">
+                  <span className="font-semibold">You: </span>
+                  {message.text}
+                </li>
+                <ErrorLine className="justify-self-center" {...unsentActions(message, actions)} />
+              </Fragment>
             ))}
           </ol>
           {call.hearing && <p className="text-center text-muted-foreground italic">{call.hearing}</p>}
-          {notSent.length > 0 && <NotSent messages={notSent} busy={trip.busy} onRetry={retry} onDiscard={discard} next={view} />}
         </div>
         {list && (
           <div className="pt-4">
