@@ -174,6 +174,7 @@ describe("deleting one chat of the list", () => {
     render(<App />);
     const first = await openId();
     await act(() => use(first, `trip-${first}`));
+    localStorage.setItem("trip-planner:party", "{}");
     const order: string[] = [];
     vi.mocked(connectTrip).mockImplementation(async (id) => ({
       id, state: { tripId: `trip-${id}`, booking: null } as never, close: () => {},
@@ -189,6 +190,8 @@ describe("deleting one chat of the list", () => {
     expect(order).toEqual([first, now]);
     expect((await browser.openBrowser())).toMatchObject({ openId: now, conversations: [{ id: now }] });
     expect(screen.queryByText("Rome")).toBeNull();
+    // It was the only trip, and the new chat is none yet, so the traveller details go too.
+    expect(localStorage.getItem("trip-planner:party")).toBeNull();
   });
 
   it("shows the bookings that would stay behind, and names them to the server", async () => {
