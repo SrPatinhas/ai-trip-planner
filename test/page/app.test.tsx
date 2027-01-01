@@ -227,6 +227,31 @@ describe("deleting one chat of the list", () => {
     expect((await screen.findByRole("alert")).textContent).toMatch(/may not be deleted yet/);
     expect((await browser.openBrowser()).conversations.map(({ id }) => id)).toContain(second);
   });
+
+  it("goes back to the trip when a full list has no room for its replacement after all", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(connectTrip).mockImplementation(async (id) => ({
+      id, state: { tripId: `trip-${id}`, booking: null } as never, close: () => {}, delete: async () => { throw new Error("offline"); },
+    }));
+    for (let count = 0; count < browser.MAX_CONVERSATIONS; count++) {
+      const id = (await browser.startConversation())!;
+      await browser.describeConversation(id, { ...summary, destination: `Place ${count}.` }, true);
+      await browser.keepTrip(id, `trip-${id}`);
+    }
+    render(<App />);
+    const first = await openId();
+    const last = `Place ${browser.MAX_CONVERSATIONS - 1}.`;
+    await userEvent.click(await screen.findByRole("button", { name: `Options for ${last}` }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Delete it" }));
+    await screen.findByRole("alert");
+    expect(await openId()).not.toBe(first);
+    await userEvent.click(screen.getByRole("button", { name: /Keep the trip|Close/ }));
+    await waitFor(async () => expect(await openId()).toBe(first));
+    const after = await browser.openBrowser();
+    expect(after.openId).toBe(first);
+    expect(after.conversations).toHaveLength(browser.MAX_CONVERSATIONS);
+  });
 });
 
 it("finishes when an earlier deletion ended after the page gave up on it", async () => {
