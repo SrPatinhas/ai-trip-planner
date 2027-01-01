@@ -6,7 +6,7 @@ import { openPlace, shownList, shownListId } from "../src/agent/state";
 import type { TripAgent } from "../src/agent/trip-agent";
 import type { CityMatch } from "../src/domain/cities";
 import { around, fitMap, kmBetween } from "../src/domain/geo";
-import { askForPlace, chosenPlace, describeChoice, firstSentences, isArea, pageFor, placeLabel, type PlaceOption, placeOptions, sightScore, stayTown } from "../src/domain/place-choice";
+import { askForPlace, chosenPlace, describeChoice, firstSentences, isArea, mentionsPlace, pageFor, placeLabel, type PlaceOption, placeOptions, sightScore, stayTown } from "../src/domain/place-choice";
 import { DemoFlights } from "../src/providers/demo-flights";
 import { DemoStays } from "../src/providers/demo-stays";
 import { DuffelFlights } from "../src/providers/duffel";
@@ -84,6 +84,16 @@ describe("the options", () => {
     ["Is Sal nice?", null], ["Sal for 3 people", null], ["Lisbon", null], ["the ninth one", null], ["8", null], ["Cape Verde", null],
   ])("understand %j as %s", (answer, city) => {
     expect(chosenPlace(answer, options, "destination")?.option.city ?? null).toBe(city);
+  });
+
+  it("requires an explicit airport code in a longer reply", () => {
+    const guangzhou = { city: "Guangzhou", known: null, code: "CAN", airport: "Guangzhou Baiyun International Airport" };
+    expect(mentionsPlace("can you take the second one for 3 people", guangzhou)).toBe(false);
+    expect(mentionsPlace("CAN YOU TAKE THE SECOND ONE", guangzhou)).toBe(false);
+    expect(mentionsPlace("the airport code can be changed", guangzhou)).toBe(false);
+    for (const reply of ["CAN", "use (CAN) for 3 people", "airport code: can for 3 people", "Guangzhou for 3 people"]) {
+      expect(mentionsPlace(reply, guangzhou)).toBe(true);
+    }
   });
 
   it("are for the end of the trip that the question is about", () => {
