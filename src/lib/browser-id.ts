@@ -96,12 +96,16 @@ export async function openBrowser(): Promise<Browser> {
   }
 }
 
-/** Opens a new conversation, or one that nobody has used yet. Returns its ID, or undefined when the list is full. */
-export const startConversation = (): Promise<string | undefined> =>
+/**
+ * Opens a new conversation, or one that nobody has used yet. Returns its ID, or
+ * undefined when the list is full. `replacing` names one that is about to be
+ * deleted, so that the new one always fits.
+ */
+export const startConversation = (replacing?: string): Promise<string | undefined> =>
   change((list) => {
-    const unused = list.find(({ usedAt }) => usedAt === null);
+    const unused = list.find(({ id, usedAt }) => usedAt === null && id !== replacing);
     if (unused) return { list, openId: unused.id };
-    if (list.length >= MAX_CONVERSATIONS) return { list };
+    if (list.length >= MAX_CONVERSATIONS && !replacing) return { list };
     const conversation = newConversation();
     return { list: [...list, conversation], openId: conversation.id };
   });

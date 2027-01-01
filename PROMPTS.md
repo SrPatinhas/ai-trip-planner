@@ -3105,3 +3105,16 @@ Three steps. E8, this pull request: the sidebar and the settings popup. The two 
 **Outcome**
 
 Part of E8, this pull request: "Rename" in the menu of a chat opens a popup with its name. The name also shows at the top of the chat, and stays in the browser.
+
+## 049: Delete and start chats without a jump
+
+- **Date:** 2027-01-01
+- **Tool:** Claude Code (Claude Opus 5.6)
+
+**Prompt**
+
+> and when deleting a chat, the page does a weird refresh, it should just be an overlay, without any flash of the page refreshing. If its the selected chat, then it will select and show a new chat. When clicking on a new chat, it should not add a new item to the sidebar until a message is sent
+
+**Outcome**
+
+Part of E8, this pull request: deleting stays in its popup, and a new chat opens behind it when the open one goes. A new chat joins the sidebar with its first message.
