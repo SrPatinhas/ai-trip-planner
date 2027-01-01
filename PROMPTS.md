@@ -3118,3 +3118,16 @@ Part of E8, this pull request: "Rename" in the menu of a chat opens a popup with
 **Outcome**
 
 Part of E8, this pull request: deleting stays in its popup, and a new chat opens behind it when the open one goes. A new chat joins the sidebar with its first message.
+
+## 050: Work through the review comments
+
+- **Date:** 2027-01-01
+- **Tool:** Claude Code (Claude Opus 5.6)
+
+**Prompt**
+
+> check the comments of coderabbit on the PRs, fix what needs to be fixed and wait for everything to be fixed so I can then merge the PRs
+
+**Outcome**
+
+Fixes in #37 to #41, each in the pull request that it belongs to. In E8, this pull request: a deletion no longer waits without end for another tab, and a failed one never leaves more chats than the limit.

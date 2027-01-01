@@ -1,8 +1,11 @@
 import { claimPush, getPushOwner, releasePush } from "./browser-id";
 
-/** All tabs share one push address, so only one of them may change it at a time. */
-const oneTabAtATime = <Result>(action: () => Promise<Result>): Promise<Result> =>
-  navigator.locks.request("trip-planner:push", action) as Promise<Result>;
+/** How long a deletion waits for another tab that is changing the push address. */
+const WAIT_MS = 5_000;
+
+/** All tabs share one push address, so only one of them may change it at a time. The signal ends the wait for the others. */
+const oneTabAtATime = <Result>(action: () => Promise<Result>, signal?: AbortSignal): Promise<Result> =>
+  navigator.locks.request("trip-planner:push", { signal }, action) as Promise<Result>;
 
 /**
  * Asks for permission and returns this browser's push address, or null when the
@@ -29,7 +32,8 @@ export async function subscribeToPush(publicKey: string, tripId: string): Promis
 
 /**
  * Stops this browser from accepting notifications for one trip. If a new trip
- * has turned them on in the meantime, they stay on.
+ * has turned them on in the meantime, they stay on. Throws when another tab
+ * takes too long, so that the page never waits without end.
  */
 export async function unsubscribeFromPush(tripId: string): Promise<void> {
   if (!supportsPush()) return;
@@ -39,7 +43,7 @@ export async function unsubscribeFromPush(tripId: string): Promise<void> {
     if ((await getPushOwner()) !== tripId) return;
     await (await registration.pushManager.getSubscription())?.unsubscribe();
     await releasePush();
-  });
+  }, AbortSignal.timeout(WAIT_MS));
 }
 
 function usesKey({ options }: PushSubscription, publicKey: string): boolean {
