@@ -109,7 +109,7 @@ function Finder({ trip, visits, onFind, onAdd }: { trip: TripState; visits: Retu
               <strong>{found.visit.place}</strong>, {when(found.visit)}
             </p>
             <Filters experiences={found.options} filter={filter} onFilter={setFilter} />
-            <Results trip={trip} experiences={filterExperiences(found.options, filter)} searchId={found.searchId} onAdd={onAdd} next={results} />
+            <Results trip={trip} experiences={filterExperiences(found.options, filter)} found={found.options} searchId={found.searchId} onAdd={onAdd} next={results} />
           </>
         )}
       </div>
@@ -155,17 +155,19 @@ function Filters({ experiences, filter, onFilter }: { experiences: Experience[];
 interface ResultsProps {
   trip: TripState;
   experiences: Experience[];
+  /** Everything that was found. A filter on this page does not change the numbers that the user can say. */
+  found: Experience[];
   searchId: string | null;
   onAdd: ExperienceActions["onAdd"];
   next: RefObject<HTMLElement | null>;
 }
 
-function Results({ trip, experiences, searchId, onAdd, next }: ResultsProps) {
+function Results({ trip, experiences, found, searchId, onAdd, next }: ResultsProps) {
   if (experiences.length === 0) return <p>Nothing fits these filters. Change one to see the others.</p>;
   return (
     <ul aria-label="Experiences" className="grid gap-3">
       {experiences.map((experience) => (
-        <Card key={experience.id} experience={experience} travellers={trip.details.travellers ?? 1}>
+        <Card key={experience.id} experience={experience} number={found.indexOf(experience) + 1} travellers={trip.details.travellers ?? 1}>
           {experience.description && <Hint className="line-clamp-3">{experience.description}</Hint>}
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             {trip.added.some(({ id }) => id === experience.id) ? (
@@ -208,7 +210,7 @@ function Added({ trip, onRemove, next }: { trip: TripState; onRemove: Experience
   );
 }
 
-function Card({ experience, travellers, children }: { experience: Experience; travellers: number; children: ReactNode }) {
+function Card({ experience, number, travellers, children }: { experience: Experience; number?: number; travellers: number; children: ReactNode }) {
   const { title, photo, rating, reviews, freeCancellation, price } = experience;
   const reviewCount = plural(reviews, "review");
   const reviewSummary = reviews === 0 ? "No reviews yet" : rating === null ? `${reviewCount} (rating unavailable)` : `${rating}/5 from ${reviewCount}`;
@@ -218,7 +220,7 @@ function Card({ experience, travellers, children }: { experience: Experience; tr
       <div className="flex flex-wrap items-start gap-3">
         <Picture src={photo} alt={`Photo of ${title}`} className={box} fallback={<Hint className={cn("grid place-items-center", box)}>No photo</Hint>} />
         <span className="grid min-w-0 flex-[1_1_9rem] gap-0.5">
-          <strong>{title}</strong>
+          <strong>{number && `${number}. `}{title}</strong>
           <Hint>{[lengthSaid(experience), reviewSummary].join(" · ")}</Hint>
           {freeCancellation && <Hint>Free cancellation, see the terms there</Hint>}
         </span>

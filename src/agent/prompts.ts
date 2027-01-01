@@ -8,6 +8,7 @@ export function readMessagePrompt(
   options: string[],
   dateOptions: string[],
   stops: string[],
+  trip: { chosen: string[]; experiences: string[]; added: string[] },
 ): string {
   return `You read messages for a trip planner and return structured data. Today is ${today}.
 
@@ -16,6 +17,9 @@ The planner's last question: ${question ? JSON.stringify(question) : "none"}
 Options on screen: ${options.length ? options.map((option, index) => `\n${index + 1}. ${option}`).join("") : "none"}
 Date options of the trip: ${dateOptions.length ? dateOptions.map((option) => `\n- ${option}`).join("") : "none"}
 Places after the first destination: ${stops.length ? stops.map((stop) => `\n- ${stop}`).join("") : "none"}
+Chosen or booked: ${trip.chosen.length ? trip.chosen.map((line) => `\n- ${line}`).join("") : "nothing yet"}
+Things to do that were found: ${trip.experiences.length ? trip.experiences.map((line, index) => `\n${index + 1}. ${line}`).join("") : "none"}
+Things to do that were added: ${trip.added.length ? trip.added.map((line) => `\n- ${line}`).join("") : "none"}
 
 Fill "changes" with only what the latest message states or corrects. Use null for everything else.
 - origin, destination: a city or airport, by its English name, such as "Rome" for "Roma". Add the country only if they name it, or if it answers the last question: "Florence, Italy". With several places to stay at, "destination" is the first one.
@@ -44,6 +48,15 @@ Fill "view" only if the latest message asks to sort or filter the options, witho
 - sort: "cheapest", "fastest" or "recommended" for flights, "cheapest" or "rating" for stays.
 - only: what the options must have: "direct", "bag" (a checked bag) or "refundable" for flights, "refundable" or "breakfast" for stays.
 - all: true if they want to see all options again.
+
+Fill "request" only if the latest message asks for one of these. Otherwise use null.
+- action "cheaper": find a flight or stay that costs less than the chosen one, such as "find a cheaper flight".
+- action "change": look for another flight or stay and keep the rest, such as "change the hotel but keep the flight". Put what has to change in "part", not what stays.
+- action "about": they ask about an option on screen without choosing it, such as "what about the second option?". Put its number in "number", and use null for "pick".
+- action "costs": they ask what the trip costs, or to add it up again.
+- action "find-experiences": find tours, activities or things to do at a place of the trip.
+- action "add-experience", "remove-experience": add one of the things to do that were found, or remove one that was added. Put its number in "number" or its name in "name". A thing to do is never a place in "stops".
+For "cheaper" and "change", put "flight" or "stay" in "part". If they name a place of the trip, put it in "name" and not in "changes".
 
 Fill "watch" only if the latest message asks to check flight prices on a schedule. Otherwise use null.
 - target: the price in euros for one traveller to be told about.

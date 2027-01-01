@@ -41,6 +41,7 @@ flowchart LR
 |---|---|---|
 | Conversation, current trip, options found | Agent storage | Must survive a refresh or restart |
 | Price watches and price history | Agent storage | Checks run while the browser is closed |
+| What happened to the trip, and the prices that its searches found | Agent storage | A new search can show what changed |
 | List of conversations with their random IDs, owner ID, optional name, preferences | Browser storage | Only this browser needs them. The owner ID also goes to each agent, which never shows it |
 | Traveller names, birth dates, contacts | Browser storage | Sent only to book an approved item, and never to the LLM |
 | The same details, after an approval | Booking workflow, deleted with the trip or one hour after it ends | A booking must survive a restart |

@@ -11,6 +11,7 @@ import type { CompareRow } from "./compare-table";
 import { ListControls, type OnView } from "./list-controls";
 import { OptionList } from "./option-list";
 import { Picture } from "./picture";
+import { PriceChange } from "./price-change";
 import { Each, Hint } from "./section";
 
 interface StayOptionsProps {
@@ -27,7 +28,7 @@ interface StayOptionsProps {
 export const STAYS_NOTE = { demo: "Invented stays", test: "Sandbox stays: test bookings only" };
 
 const ROWS: CompareRow<StayOffer>[] = [
-  { label: "Price", value: ({ price }) => <strong>{formatMoney(price)}</strong> },
+  { label: "Price", value: (stay) => <><strong>{formatMoney(stay.price)}</strong><PriceChange offer={stay} all /></> },
   { label: "Paid there", value: ({ payAtStay }) => (payAtStay ? formatMoney(payAtStay) : "Nothing stated") },
   { label: "Guest rating", value: ({ rating }) => (rating ? `${rating}/10` : "Not rated") },
   { label: "Room", value: ({ room }) => room },
@@ -109,6 +110,7 @@ export function StayPrice({ stay, trip, of }: { stay: StayOffer; trip: TripState
     <>
       <strong className="text-base">{formatMoney(stay.price)}</strong>
       <Hint>for {length}</Hint>
+      <PriceChange offer={stay} />
       {stay.payAtStay && <Hint>+ {formatMoney(stay.payAtStay)} paid there</Hint>}
       <Each prices={whole} travellers={trip.details.travellers ?? 1} />
       {together && <Hint className="font-medium text-foreground">{together.map(formatMoney).join(" + ")} with your flight{others.length > 0 && ` and ${plural(others.length, "other stay")}`}</Hint>}

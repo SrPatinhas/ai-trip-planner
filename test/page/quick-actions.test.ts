@@ -39,7 +39,7 @@ it.each<[string, object, string[]]>([
   ["the kind of place to stay", { flights: chosen }, ["Hotel", "Apartment", "Hostel"]],
   ["nothing while the area has to be typed", { flights: chosen, details: { ...details, stayType: "hotel" } }, []],
   ["another try for the stays", { flights: chosen, details: { ...details, ...wishes }, stays: failed }, ["Search stays again"]],
-  ["the booking once all is chosen", { flights: chosen, stays: chosen, details: { ...details, ...wishes } }, ["Go to booking"]],
+  ["the booking once all is chosen", { flights: chosen, stays: chosen, details: { ...details, ...wishes } }, ["Go to booking", "Find a cheaper flight", "Change the stay"]],
   ["an approval before an open list", { flights: ready, booking: { id: "b", running: true, items: [item] } }, ["Approve the flight"]],
   ["a booking that is not confirmed", { flights: chosen, booking: { id: "b", running: false, items: [{ ...item, status: "unknown" }] } }, ["Settle the flight"]],
   ["nothing while a booking runs", { flights: chosen, stays: chosen, booking: { id: "b", running: true, items: [{ ...item, status: "booking" }] } }, []],
@@ -47,7 +47,10 @@ it.each<[string, object, string[]]>([
 
 it("only shows the booking, and never starts or approves it", () => {
   for (const changes of [{ flights: chosen, stays: chosen, details: { ...details, ...wishes } }, { booking: { id: "b", running: true, items: [item] } }]) {
-    expect(actions(changes)).toEqual([expect.objectContaining({ kind: "planner", tab: "overview" })]);
+    const [first, ...others] = actions(changes);
+    expect(first).toMatchObject({ kind: "planner", tab: "overview" });
+    // The others only ask the agent something.
+    expect(others.every(({ kind }) => kind === "say")).toBe(true);
   }
 });
 

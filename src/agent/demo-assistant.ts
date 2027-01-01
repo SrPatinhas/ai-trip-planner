@@ -1,6 +1,7 @@
 import { namesOtherCurrency } from "../domain/amounts";
 import { ANYWHERE, type DetailChanges, STAY_TYPES } from "../domain/trip";
-import type { Assistant, Reading, ReadingContext, ViewRequest } from "./assistant";
+import { simple } from "../domain/cities";
+import type { Assistant, Reading, ReadingContext, TripRequest, ViewRequest } from "./assistant";
 import { samePlace, type StopRequest } from "../domain/stops";
 import type { DateRequest } from "./date-options";
 
@@ -36,6 +37,9 @@ export class DemoAssistant implements Assistant {
         (_match, day, month) => `${day} ${month}`,
       );
 
+    const request = readRequest(text, context);
+    if (request) return { ...onlyChanges({}), request };
+
     const { stops, rest } = readStops(text, context);
     if (stops.length > 0) {
       const { changes: others, dates, view } = await this.read(rest, context);
@@ -63,7 +67,7 @@ export class DemoAssistant implements Assistant {
     if (from ?? pair) changes.origin = (from ?? pair)![1];
     if (to) changes.destination = to[1];
 
-    const dates = other ? [] : [...text.matchAll(DATE)].map((match) => toIsoDate(match, context.today));
+    const dates = other ? [] : readAllDates(text, context.today);
     if (dates.length > 1) [changes.departOn, changes.returnOn] = dates;
     else if (dates.length === 1) {
       const returning = context.asked === "returnOn" || /\b(return|back)/i.test(text);
@@ -110,12 +114,14 @@ export class DemoAssistant implements Assistant {
       delete changes.stayType;
       return { ...onlyChanges(changes), view };
     }
-    const choice = context.options.length > 0 ? readPick(text) : null;
+    // With no list to choose from, a number is about the things to do.
+    const list = context.options.length > 0 ? context.options : (context.experiences ?? []);
+    const choice = list.length > 0 ? readPick(text) : null;
     // Date options are in the order of their letters, so the first one is not the cheapest.
-    if (choice?.isCheapest && /^Option [A-D]\b/.test(context.options[0]!)) return onlyChanges(changes);
+    if (choice?.isCheapest && /^Option [A-D]\b/.test(list[0]!)) return onlyChanges(changes);
     // "The second hotel" chooses from the list. It does not change the kind of stay.
     if (choice) delete changes.stayType;
-    const pick = choice?.isCheapest ? cheapestOf(context.options) : (choice?.pick ?? null);
+    const pick = choice?.isCheapest ? cheapestOf(list) : (choice?.pick ?? null);
     return { changes, pick, pickKind: choice?.pickKind, watch: null, answer: null };
   }
 }
@@ -142,7 +148,7 @@ function readDates(text: string, { today, details }: ReadingContext): DateReques
   const letter = NAMES_OPTION.exec(text.replaceAll("’", "'"))?.[1];
   if (letter) return { action: "choose", letter: letter.toUpperCase() };
   if (!details.departOn || !details.returnOn) return null;
-  const dates = [...text.matchAll(DATE)].map((match) => toIsoDate(match, today));
+  const dates = readAllDates(text, today);
   const shift = SHIFT.exec(text);
   if (shift && dates.length === 0) {
     const count = !shift[1] || /^an?$/i.test(shift[1]) ? 1 : toNumber(shift[1])!;
@@ -178,6 +184,44 @@ function readStops(text: string, { details, stops: known = [] }: ReadingContext)
   const stops = first ? found.filter(({ destination }) => known.length > 0 || !samePlace(destination, first)) : [];
   if (stops.length === 0) return none;
   return { stops, rest: text.replace(NIGHTS_IN, "") };
+}
+
+const NAMED_PLACE = new RegExp(`\\bin ${NAME}`, "u");
+const PART = "(flight|hotel|apartment|hostel|stay|place to stay|room)s?";
+const CHEAPER = new RegExp(`\\b(?:cheaper|less expensive) ${PART}\\b|\\b(?:find|get|show)\\b.*\\b(?:cheaper|less expensive)\\b(?: ${PART}\\b)?`, "i");
+const CHANGE = new RegExp(`\\b(?:change|swap|replace|switch)\\s+(?:the |my |our )?${PART}\\b(?! to\\b)|\\b(?:another|a different|other) ${PART}\\b`, "i");
+const ABOUT = new RegExp("^(?:and )?(?:what|how) about (?:the )?(?:(first|second|third|fourth|fifth)(?: (?:one|option|flight|hotel|stay))?|(?:option|number) (\\d))[?.!]*$|^tell me (?:more )?about (?:the )?(?:(first|second|third|fourth|fifth)(?: \\w+)?|(?:option|number) (\\d))[?.!]*$", "i");
+/** With case, because Tours is a city too. */
+const FIND = /\b(?:[Tt]hings to do|[Ww]hat can (?:we|I) do|[Aa]ctivities|[Ee]xperiences|tours)\b/;
+const COSTS = /\b(?:how much (?:is|does|will) (?:it|the trip|my trip|everything|the whole trip)\b.*|(?:recalculate|add up|what are|what is|what's) (?:the |my |our )?(?:trip |total )?(?:costs?|total|price))\b/i;
+
+/** Understands "find a cheaper flight", "change the hotel", "what about the second option?" and "add the food tasting". */
+function readRequest(text: string, { experiences = [], added = [], chosen = [], options }: ReadingContext): TripRequest | null {
+  const about = ABOUT.exec(text);
+  if (about) {
+    const word = about[1] ?? about[3];
+    return { action: "about", number: word ? ORDINALS.indexOf(word.toLowerCase()) + 1 : Number(about[2] ?? about[4]) };
+  }
+  const edit = /^(?:please )?(add|remove|drop) (?:the )?(?:(?:experience|activity|tour|number) (\d+)|(.+?))[.!]*$/i.exec(text);
+  if (edit) {
+    const isAdd = edit[1]!.toLowerCase() === "add";
+    const list = isAdd ? experiences : added;
+    if (list.length > 0 && edit[2]) return { action: isAdd ? "add-experience" : "remove-experience", number: Number(edit[2]) };
+    const name = edit[3] ?? "";
+    if (name.length > 3 && list.some((one) => simple(one).includes(simple(name)))) return { action: isAdd ? "add-experience" : "remove-experience", name };
+  }
+  // Before there is a choice, such words describe what to look for.
+  if (chosen.length === 0 && options.length === 0) return null;
+  const name = NAMED_PLACE.exec(text)?.[1];
+  const place = name ? { name } : {};
+  for (const [action, pattern] of [["cheaper", CHEAPER], ["change", CHANGE]] as const) {
+    const match = pattern.exec(text);
+    if (!match) continue;
+    const named = match[1] ?? match[2];
+    return { action, ...(named && { part: /flight/i.test(named) ? "flight" : "stay" }), ...place };
+  }
+  if (COSTS.test(text)) return { action: "costs" };
+  return FIND.test(text) ? { action: "find-experiences", ...place } : null;
 }
 
 const SORTS: [RegExp, string][] = [
@@ -310,6 +354,20 @@ function toNumber(text: string): number | undefined {
   if (word >= 0) return word + 1;
   const digits = /\d[\d.,]*/.exec(text)?.[0].replace(/[.,](?=\d{3}\b)/g, "").replace(",", ".");
   return digits ? Number.parseFloat(digits) : undefined;
+}
+
+/** In "28 May to 3 June 2028", the year is about both dates. */
+function readAllDates(text: string, today: string): string[] {
+  const matches = [...text.matchAll(DATE)];
+  const dates = matches.map((match) => toIsoDate(match, today));
+  return dates.map((date, index) => {
+    const [match, next, end] = [matches[index]!, matches[index + 1], dates[index + 1]];
+    const hasYear = (one: RegExpExecArray) => Boolean(one[1] ?? one[4] ?? one[7]);
+    if (!next || !end || hasYear(match) || !hasYear(next)) return date;
+    if (!/^ ?(?:to|until|till|-|–) ?$/i.test(text.slice(match.index + match[0].length, next.index))) return date;
+    const year = Number(end.slice(0, 4));
+    return `${date.slice(5) <= end.slice(5) ? year : year - 1}${date.slice(4)}`;
+  });
 }
 
 function toIsoDate(match: RegExpExecArray, today: string): string {

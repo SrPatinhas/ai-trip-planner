@@ -23,10 +23,25 @@ export interface Reading {
   stops?: StopRequest[] | null;
   /** A request to sort or filter a list, if the message has one. */
   view?: ViewRequest | null;
+  /** Something to do with what the trip has, such as "find a cheaper flight". */
+  request?: TripRequest | null;
   /** A request to watch the price, if the message has one. */
   watch: WatchRequest | null;
   /** A reply to something the user asked, if anything. */
   answer: string | null;
+}
+
+export const REQUESTS = ["cheaper", "change", "about", "costs", "find-experiences", "add-experience", "remove-experience"] as const;
+
+/** Something to do with the trip as it is, without naming its details again. Code decides whether and how. */
+export interface TripRequest {
+  action: (typeof REQUESTS)[number];
+  /** For "cheaper" and "change", if the user names it. */
+  part?: "flight" | "stay";
+  /** The number of an option or experience on screen, starting at 1. */
+  number?: number;
+  /** A place of the trip, or an experience. */
+  name?: string;
 }
 
 export interface ViewRequest {
@@ -50,6 +65,12 @@ export interface ReadingContext {
   dateOptions?: string[];
   /** The places after the first destination, one line each. */
   stops?: string[];
+  /** What is chosen or booked, one line each. */
+  chosen?: string[];
+  /** The things to do that were found, in the order of their numbers. */
+  experiences?: string[];
+  /** The things to do that the user added. */
+  added?: string[];
   /** Earlier messages, oldest first. */
   history: ChatMessage[];
 }
@@ -105,6 +126,14 @@ const readingSchema = z.object({
       all: z.boolean().nullish(),
     })
     .nullish(),
+  request: z
+    .object({
+      action: z.enum(REQUESTS),
+      part: z.enum(["flight", "stay"]).nullish(),
+      number: z.number().int().nullish(),
+      name: z.string().nullish(),
+    })
+    .nullish(),
   watch: watchRequestSchema.nullable(),
   pickKind: z.enum(["flight", "stay"]).nullish(),
   answer: z.string().nullable(),
@@ -126,6 +155,12 @@ function readView(view: z.infer<typeof readingSchema>["view"]): ViewRequest | nu
   return { ...(list && { list }), ...(sort && { sort }), ...(only?.length && { only }), ...(all && { all }) };
 }
 
+function readRequest(request: z.infer<typeof readingSchema>["request"]): TripRequest | undefined {
+  if (!request) return undefined;
+  const { action, part, number, name } = request;
+  return { action, ...(part && { part }), ...(number && { number }), ...(name?.trim() && { name: name.trim() }) };
+}
+
 export class LlmAssistant implements Assistant {
   constructor(private readonly model: LanguageModel) {}
 
@@ -144,6 +179,7 @@ export class LlmAssistant implements Assistant {
         context.options,
         context.dateOptions ?? [],
         context.stops ?? [],
+        { chosen: context.chosen ?? [], experiences: context.experiences ?? [], added: context.added ?? [] },
       ),
       messages: [
         ...context.history.slice(-HISTORY_LENGTH).map(({ role, text }) => ({ role, content: text })),
@@ -154,7 +190,7 @@ export class LlmAssistant implements Assistant {
       maxRetries: 1,
       timeout: 30_000,
     });
-    return { ...output, dates: readDates(output.dates), view: readView(output.view), stops: output.stops?.slice(0, MAX_STOPS * 2) ?? null, answer: safeAnswer(output.answer) };
+    return { ...output, dates: readDates(output.dates), view: readView(output.view), request: readRequest(output.request), stops: output.stops?.slice(0, MAX_STOPS * 2) ?? null, answer: safeAnswer(output.answer) };
   }
 }
 

@@ -170,6 +170,9 @@ describe("DemoAssistant", () => {
     expect(await read("May 12 to May 16")).toEqual(dates);
     expect(await read("from May 12 to May 16", "departOn")).toEqual(dates);
     expect(await read("12 to 16 May")).toEqual(dates);
+    // The year at the end is about both dates.
+    expect(await read("12 to 16 May 2029")).toEqual({ departOn: "2029-05-12", returnOn: "2029-05-16" });
+    expect(await read("28 December to 3 January 2029")).toEqual({ departOn: "2028-12-28", returnOn: "2029-01-03" });
     expect(await read("May 12 to May 16, Lisbon to Rome")).toMatchObject({ ...dates, destination: "Rome" });
     expect(await read("Lisbon to Marseille 5 June")).toEqual({
       origin: "Lisbon",
