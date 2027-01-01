@@ -73,6 +73,48 @@ describe("DuffelFlights", () => {
     expect(found!.inbound).toMatchObject({ departZone: null, arriveZone: null });
   });
 
+  it("says where the airports on the way are, but not when one is missing", async () => {
+    const place = (iata_code: string, latitude?: number) => ({ iata_code, latitude, longitude: 1 });
+    const found = offer("a", "100.00");
+    const [first, second] = found.slices[0]!.segments;
+    const withPlaces = (middle?: number) => ({ ...found, slices: [{ ...found.slices[0]!, segments: [{ ...first!, origin: place("LIS", 38), destination: place("MAD", middle) }, { ...second!, origin: place("MAD", middle), destination: place("FCO", 41) }] }, found.slices[1]!] });
+    stubDuffel([withPlaces(40), withPlaces()]);
+    const [known, unknown] = await new DuffelFlights("duffel_test_x").search(query);
+    expect(known!.outbound.path).toEqual([{ code: "LIS", at: { lat: 38, lng: 1 } }, { code: "MAD", at: { lat: 40, lng: 1 } }, { code: "FCO", at: { lat: 41, lng: 1 } }]);
+    expect(unknown!.outbound).not.toHaveProperty("path");
+  });
+
+  it("counts a stop without a change of plane as an airport on the way", async () => {
+    const place = (iata_code: string, latitude: number) => ({ iata_code, latitude, longitude: 1 });
+    const found = offer("a", "100.00");
+    const withStop = (stop: object) => ({ ...found, slices: [{ ...found.slices[0]!, segments: [{ ...found.slices[0]!.segments[0]!, origin: place("LIS", 38), destination: place("FCO", 41), stops: [stop] }] }, found.slices[1]!] });
+    stubDuffel([withStop({ airport: place("NCE", 43) }), withStop({ id: "stp_1" })]);
+    const [known, unknown] = await new DuffelFlights("duffel_test_x").search(query);
+    expect(known!.outbound).toMatchObject({ stops: 1, path: [{ code: "LIS" }, { code: "NCE" }, { code: "FCO" }] });
+    expect(unknown!.outbound.stops).toBe(1);
+    expect(unknown!.outbound).not.toHaveProperty("path");
+  });
+
+  it("includes both airports when a connection changes airports", async () => {
+    const found = offer("transfer", "100.00");
+    const [first, second] = found.slices[0]!.segments;
+    const withTransfer = (latitude?: number) => ({
+      ...found,
+      slices: [{
+        ...found.slices[0]!,
+        segments: [
+          { ...first!, origin: { iata_code: "LIS", latitude: 38.8, longitude: -9.1 }, destination: { iata_code: "LHR", latitude: 51.5, longitude: -0.5 } },
+          { ...second!, origin: { iata_code: "LGW", latitude, longitude: -0.2 }, destination: { iata_code: "FCO", latitude: 41.8, longitude: 12.2 } },
+        ],
+      }, found.slices[1]!],
+    });
+    stubDuffel([withTransfer(51.1), withTransfer()]);
+    const [known, unknown] = await new DuffelFlights(TOKEN).search(query);
+    expect(known!.outbound.stops).toBe(1);
+    expect(known!.outbound.path?.map(({ code }) => code)).toEqual(["LIS", "LHR", "LGW", "FCO"]);
+    expect(unknown!.outbound).not.toHaveProperty("path");
+  });
+
   it("searches both directions for every traveller", async () => {
     const calls = stubDuffel([offer("off_1", "180.40")]);
     const [found] = await new DuffelFlights(TOKEN).search(query);

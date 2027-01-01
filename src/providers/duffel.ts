@@ -6,7 +6,8 @@ import type { Offer, Order, Quote } from "./booking";
 import { messageFor, ProviderError, UnclearPlaceError } from "./errors";
 import { choiceAirportCode, type CityMatch, cityOf, countryCode, findCity, type FoundCity, simple } from "../domain/cities";
 import { countryName } from "../domain/format";
-import type { Point } from "../domain/geo";
+import { around, type Point } from "../domain/geo";
+import type { Spot } from "../domain/place";
 import { type PlaceChoices, placeOptions } from "../domain/place-choice";
 import type { FlightProvider } from "./flights";
 import { HttpError, httpsUrl, isRefusal, type RequestOptions, requestJson } from "./http";
@@ -22,7 +23,7 @@ export type Unclear = Pick<PlaceChoices, "options"> & { problem: "country" | "na
 /** Airlines can take up to 120 seconds to confirm. */
 const BOOKING_TIMEOUT_MS = 130_000;
 
-const airport = z.object({ iata_code: z.string(), time_zone: z.string().nullish() });
+const airport = z.object({ iata_code: z.string(), time_zone: z.string().nullish(), latitude: z.number().nullish(), longitude: z.number().nullish() });
 const baggage = z.object({ type: z.string(), quantity: z.number() });
 const condition = z
   .object({ allowed: z.boolean(), penalty_amount: z.string().nullish(), penalty_currency: z.string().nullish() })
@@ -32,7 +33,7 @@ const segment = z.object({
   destination: airport,
   departing_at: z.string(),
   arriving_at: z.string(),
-  stops: z.array(z.unknown()).nullish(),
+  stops: z.array(z.object({ airport: airport.nullish().catch(null) })).nullish(),
   passengers: z.array(z.object({ baggages: z.array(baggage).nullish() })).nullish(),
 });
 const slice = z.object({ duration: z.string().nullish(), segments: z.array(segment).min(1) });
@@ -205,6 +206,18 @@ export class DuffelFlights implements FlightProvider {
     return (await this.locate(name, signal))?.country ?? null;
   }
 
+  /** Where the airport for this name is. For a city with several, that is the middle of them. It fails when the name isn't clear. */
+  async spot(name: string, signal?: AbortSignal): Promise<Omit<Spot, "name"> | null> {
+    const { found, matches } = await this.look(name, signal);
+    if (found.status === "unsure") throw new UnclearPlaceError(name, found.choices, found.isShared);
+    if (found.status !== "found") return null;
+    const { code, country, city, at, isCity } = found.match;
+    if (at) return { code, at };
+    if (!isCity) return null;
+    const airports = matches.flatMap((match) => (!match.isCity && match.at && match.city === city && match.country === country ? [match.at] : []));
+    return airports.length > 0 ? { code, at: around(airports).middle } : null;
+  }
+
   /** Turns "Lisbon" into LIS. A city code covers all of its airports. */
   private async findPlace(name: string, signal?: AbortSignal): Promise<string> {
     const code = (await this.locate(name, signal))?.code;
@@ -349,7 +362,17 @@ function toLeg({ segments, duration }: DuffelOffer["slices"][number]): FlightLeg
   const first = segments[0]!;
   const last = segments.at(-1)!;
   const stopsOnTheWay = segments.reduce((total, { stops }) => total + (stops?.length ?? 0), 0);
+  // Include both airports of a transfer when the next segment leaves from a different airport.
+  const airports = segments.flatMap(({ origin, stops, destination }, index) => [
+    ...(origin.iata_code !== segments[index - 1]?.destination.iata_code ? [origin] : []),
+    ...(stops ?? []).map(({ airport }) => airport),
+    destination,
+  ]);
+  const path = airports.flatMap((known) =>
+    known?.latitude != null && known.longitude != null ? [{ code: known.iata_code, at: { lat: known.latitude, lng: known.longitude } }] : [],
+  );
   return {
+    ...(path.length === airports.length && { path }),
     from: first.origin.iata_code,
     to: last.destination.iata_code,
     departAt: first.departing_at,

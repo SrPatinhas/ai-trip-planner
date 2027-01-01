@@ -18,6 +18,32 @@ function unbroken(points: Point[]): Point[] {
   return points.map(({ lat, lng }) => ({ lat, lng: lng - first > 180 ? lng - 360 : lng - first < -180 ? lng + 360 : lng }));
 }
 
+/** The same for a route, where each point follows the one before it. Also long ones, such as London to Sydney over Los Angeles. */
+function unbrokenRoute(points: Point[]): Point[] {
+  let before = points[0]?.lng ?? 0;
+  return points.map(({ lat, lng }) => {
+    before = lng + 360 * Math.round((before - lng) / 360);
+    return { lat, lng: before };
+  });
+}
+
+/** Points on the shortest way over the globe, which a flight roughly follows. A flat map shows it as a curve. */
+export function shortestWay(a: Point, b: Point, steps = 48): Point[] {
+  const angle = kmBetween(a, b) / 6371;
+  const sine = Math.sin(angle);
+  if (sine < 1e-6) return [a, b];
+  const [latA, lngA, latB, lngB] = [rad(a.lat), rad(a.lng), rad(b.lat), rad(b.lng)];
+  return Array.from({ length: steps + 1 }, (_, step) => {
+    if (step === 0) return a;
+    if (step === steps) return b;
+    const [near, far] = [Math.sin((1 - step / steps) * angle) / sine, Math.sin((step / steps) * angle) / sine];
+    const x = near * Math.cos(latA) * Math.cos(lngA) + far * Math.cos(latB) * Math.cos(lngB);
+    const y = near * Math.cos(latA) * Math.sin(lngA) + far * Math.cos(latB) * Math.sin(lngB);
+    const z = near * Math.sin(latA) + far * Math.sin(latB);
+    return { lat: (Math.atan2(z, Math.hypot(x, y)) * 180) / Math.PI, lng: (Math.atan2(y, x) * 180) / Math.PI };
+  });
+}
+
 /** The middle of some points, and how far the farthest is from it. */
 export function around(points: Point[]): { middle: Point; km: number } {
   const all = unbroken(points);
@@ -30,6 +56,16 @@ export function around(points: Point[]): { middle: Point; km: number } {
 const TILE = 256;
 const MAX_ZOOM = 9;
 
+export interface Frame {
+  width: number;
+  height: number;
+  margin: number;
+  /** How close the map can get. */
+  maxZoom?: number;
+  /** Whether the points are a route, in its order. */
+  isRoute?: boolean;
+}
+
 export interface MapView {
   zoom: number;
   /** Every square picture of the map that is in view, with its place in the frame. */
@@ -39,16 +75,16 @@ export interface MapView {
 }
 
 /** Fits the points in a frame of this size, as close as they allow. Maps of this kind are cut into tiles of 256 pixels. */
-export function fitMap(points: Point[], { width, height, margin }: { width: number; height: number; margin: number }): MapView {
-  const places = unbroken(points).map(({ lat, lng }) => {
+export function fitMap(points: Point[], { width, height, margin, maxZoom = MAX_ZOOM, isRoute = false }: Frame): MapView {
+  const places = (isRoute ? unbrokenRoute : unbroken)(points).map(({ lat, lng }) => {
     const sine = Math.sin(rad(Math.max(-85, Math.min(85, lat))));
     return { x: lng / 360 + 0.5, y: 0.5 - Math.log((1 + sine) / (1 - sine)) / (4 * Math.PI) };
   });
   const [xs, ys] = [places.map(({ x }) => x), places.map(({ y }) => y)];
   const [left, right, top, bottom] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-  let zoom = MAX_ZOOM;
+  let zoom = maxZoom;
   const isTooWide = () => (right - left) * TILE * 2 ** zoom > width - 2 * margin || (bottom - top) * TILE * 2 ** zoom > height - 2 * margin;
-  while (zoom > 1 && isTooWide()) zoom--;
+  while (zoom > (isRoute ? 0 : 1) && isTooWide()) zoom--;
 
   const count = 2 ** zoom;
   const size = TILE * count;

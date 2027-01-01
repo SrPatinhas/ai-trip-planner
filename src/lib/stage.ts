@@ -1,7 +1,7 @@
 import { isAllHeld, isComplete, openList, type TripState, type WithStays } from "../agent/state";
 import { itemName, unconfirmed } from "../domain/booking";
 
-export type PlannerTab = "overview" | "flights" | "stays" | "experiences";
+export type PlannerTab = "overview" | "map" | "flights" | "stays" | "experiences";
 
 export interface Stage {
   /** The tab with what the trip needs now. */

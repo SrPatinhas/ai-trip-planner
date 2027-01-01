@@ -10,6 +10,7 @@ import { askForPlace, chosenPlace, describeChoice, firstSentences, isArea, menti
 import { DemoFlights } from "../src/providers/demo-flights";
 import { DemoStays } from "../src/providers/demo-stays";
 import { DuffelFlights } from "../src/providers/duffel";
+import { flightRoute, stayPlaces } from "../src/lib/trip-map";
 import { DemoPlaces, LivePlaces, placeProvider } from "../src/providers/places";
 
 const airport = (city: string, country: string, code: string, lat: number, lng: number, name = `${city} Airport`): CityMatch => ({ city, country, code, name, isCity: false, at: { lat, lng } });
@@ -224,7 +225,7 @@ describe("what a name can mean", () => {
     const near = vi.fn(async ({ lat }: { lat: number }) => lat === 51
       ? [airport("Cardiff", "GB", "CWL", 51, -3)]
       : [airport("Providence", "US", "PVD", 41, -71)]);
-    const provider = new LivePlaces(async () => null, { unclear: async () => ({ problem: "unknown", options: [] }), near });
+    const provider = new LivePlaces(async () => null, { unclear: async () => ({ problem: "unknown", options: [] }), near, spot: async () => null });
     world({ pages: [first, { ...second, coordinates: [{ ...second.coordinates[0]!, country: "GB" }] }] });
     expect((await provider.choices("Newport, United Kingdom"))?.options[0]?.code).toBe("CWL");
     expect(near.mock.calls.map(([point]) => point.lat)).toEqual([51]);
@@ -426,6 +427,11 @@ describe("a trip to a place that is not clear", () => {
     const { flights } = await say("Sal");
     await inside((instance) => instance.selectFlight(flights.options[0]!.id, flights.searchId));
     expect(asked).toEqual(["Sal, Cape Verde"]);
+    await vi.waitFor(async () => {
+      const maps = await inside(({ state }) => ({ flight: flightRoute(state), stays: stayPlaces(state) }));
+      expect(maps.flight?.to.name).toBe("Espargos");
+      expect(maps.stays[0]?.name).toBe("Sal");
+    });
     const [tenerife] = placeOptions([airport("Tenerife", "ES", "TFS", 28, -16.6), airport("Tenerife", "ES", "TFN", 28.5, -16.3)]);
     expect(stayTown({ problem: "area" }, tenerife!)).toBe("Tenerife, Spain");
     // Two cities of one name can be a continent apart.

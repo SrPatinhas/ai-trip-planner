@@ -46,7 +46,7 @@ import {
 import { MAX_EXPERIENCES } from "../domain/experiences";
 import { askForPlace, chosenPlace, describeChoice, mentionsPlace, placeNamed, type PlaceOption, type PlaceQuestion, stayTown } from "../domain/place-choice";
 import { bestFlights, type FlightOffer } from "../domain/flights";
-import { cityOf, choiceAirportCode, chosenCity, isChoiceCountry, isCountryReply, simple, withoutChoiceAirportCode } from "../domain/cities";
+import { cityOf, choiceAirportCode, chosenCity, isChoiceCountry, isCountryReply, simple, withCountry, withoutChoiceAirportCode } from "../domain/cities";
 import { countryName, formatDate, formatDateRange, formatEuros, formatMoney, forSpeech, plural } from "../domain/format";
 import { canView, filtersSaid, type ListName, type ListView, MAX_SHOWN, sortSaid } from "../domain/list-view";
 import type { AiUse, DailyUsage } from "../domain/ai-use";
@@ -92,6 +92,7 @@ import { bookingProvider } from "../providers/booking";
 import { messageFor, ProviderError, UnclearPlaceError } from "../providers/errors";
 import { experienceProvider } from "../providers/experiences";
 import { flightProvider } from "../providers/flights";
+import type { Spot } from "../domain/place";
 import { placeProvider } from "../providers/places";
 import { priceProvider } from "../providers/prices";
 import { canPush, type Notice, sendPush, subscriptionSchema } from "../providers/push";
@@ -155,8 +156,11 @@ import {
   type TripState,
   unclearPlace,
   openPlace,
+  spotOf,
   errorOf,
   staysIn,
+  stopMapContext,
+  stopMapName,
   withoutOutdated,
 } from "./state";
 import { activityBetween, MAX_ACTIVITY } from "./activity";
@@ -326,6 +330,8 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
 
   /** The destination that was looked up last, so that one that can't be found isn't looked up again and again. */
   private lookedUp: string | null = null;
+  /** Names that are being looked for on the map, or that are not on it. */
+  private readonly unplaced = new Set<string>();
   /** Places that are clear, so that not every message checks them again. */
   private readonly clearPlaces = new Set<string>();
   /** Done once the destinations to choose from have the names that travellers know. */
@@ -1294,6 +1300,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       if (!saved) await this.dropWatch();
     }
     this.lookUpPlace();
+    this.findSpots();
     // Last, because it can fail, and the rest must be known by then.
     if (isRandomId(owner)) await this.setOwner(owner);
   }
@@ -1805,6 +1812,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     // Everything else depends on where the trip goes, so nothing is asked or searched before that is clear.
     const question = await this.findUnclearPlace();
     if (question) return reply(askForPlace(question));
+    this.findSpots();
     if (research?.status === "waiting") return this.compareDates(research, lead);
     // A restart cut it off, and the user went on.
     if (research) this.update({ research: null });
@@ -1948,6 +1956,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     const name = stayTown(question, option);
     if (name === this.state.stayTown.name) return;
     this.update({ stayTown: { destination: option.name, name } });
+    this.findSpots();
     this.ctx.waitUntil(this.searchNamedTown(name).catch((error) => console.warn("Could not look for stays again", error)));
   }
 
@@ -1978,6 +1987,8 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     const option = question?.options.find(({ name }) => name === this.state.details[question.field]);
     if (!question || !option) return null;
     const isGoal = question.field === "destination";
+    const { name, code, at } = option;
+    if (at) this.addSpot({ name, code, at });
     this.update({ placeQuestion: null, ...(isGoal && { stayTown: { destination: option.name, name: stayTown(question, option) } }) });
     return describeChoice(question, option);
   }
@@ -1994,6 +2005,44 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     const problems = this.applyDetails({ [question.field]: chosen.option.name });
     await this.continueTrip([lead, ...problems, this.placeSettled(question)]);
     return true;
+  }
+
+  /** The names of the trip that a map can show. */
+  private mapNames(): string[] {
+    const { details, stops } = this.state;
+    const names = [details.destination, details.origin, staysIn(this.state), ...stops.map((stop) => stopMapName(this.state, stop))];
+    return [...new Set(names.filter((name) => name !== null))];
+  }
+
+  private addSpot(spot: Spot): void {
+    const names = this.mapNames();
+    this.update({ spots: [...this.state.spots.filter(({ name }) => name !== spot.name && names.includes(name)), spot] });
+  }
+
+  /** Finds the places of the trip on the map. The trip never waits for them, or fails without them. */
+  private findSpots(): void {
+    if (openPlace(this.state)) return;
+    const wanted = this.mapNames();
+    const spots = this.state.spots.filter(({ name }) => wanted.includes(name));
+    if (spots.length !== this.state.spots.length) this.update({ spots });
+    const names = wanted.filter((name) => !spotOf(this.state, name) && !this.unplaced.has(name));
+    if (names.length === 0) return;
+    for (const name of names) this.unplaced.add(name);
+    const find = async (name: string) => {
+      try {
+        // The demo's own list costs nothing.
+        if (!this.state.demo && !(await this.mayUse("places"))) return this.unplaced.delete(name);
+        const spot = await placeProvider(this.env).spot(name, this.searches.signal);
+        if (!spot) return;
+        this.unplaced.delete(name);
+        if (this.mapNames().includes(name)) this.addSpot(spot);
+      } catch (error) {
+        // The next change of the trip tries again.
+        this.unplaced.delete(name);
+        if (!this.state.cleared) console.warn("Could not find a place on the map", error);
+      }
+    };
+    this.ctx.waitUntil(Promise.all(names.map(find)));
   }
 
   /** Finds the country and a photo of the destination. The trip never waits for them, or fails without them. */
@@ -2077,7 +2126,10 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     }
 
     if (booking?.running) return refused(this.lockedReason(null));
-    const after = { ...this.state, stops: next };
+    const stopMapLocations = Object.fromEntries(Object.entries(this.state.stopMapLocations ?? {}).filter(([id, found]) =>
+      next.some((stop) => stop.id === id && found.context === stopMapContext(details.destination, stop)),
+    ));
+    const after = { ...this.state, stops: next, stopMapLocations };
     for (const key of stayKeys(this.state).filter((candidate) => isHeld(booking, candidate))) {
       // What is booked keeps its place, area and nights.
       const [now, then] = [searchedStayDates(atStay(this.state, key)), stayDates(after, key)];
@@ -2435,7 +2487,15 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       const wishes = { ...details, ...dates, destination: staysIn(this.state) ?? details.destination, ...(stop && { destination: stop.destination, stayArea: stop.area }) };
       if (!stop) this.searchedTowns.set(optionId, wishes.destination);
       const query: StayQuery = { ...wishes, ...(stop ? { near: country } : { country }) };
-      const offers = await stayProvider(this.env).search(query, this.searches.signal);
+      const onPlaceCountry = stop && !stop.destination.includes(",") ? (resolvedCountry: string | null) => {
+        const current = this.state.stops.find(({ id }) => id === stop.id);
+        const context = stopMapContext(details.destination, stop);
+        if (this.state.cleared || !current || stopMapContext(this.state.details.destination, current) !== context) return;
+        const name = resolvedCountry ? withCountry(stop.destination, resolvedCountry) : null;
+        this.update({ stopMapLocations: { ...this.state.stopMapLocations, [stop.id]: { context, name } } });
+        this.findSpots();
+      } : undefined;
+      const offers = await stayProvider(this.env).search(query, this.searches.signal, onPlaceCountry);
       const prices = offers.flatMap((offer) =>
         offer.payAtStay ? [offer.price, offer.payAtStay, fullPrice(offer)] : [offer.price],
       );

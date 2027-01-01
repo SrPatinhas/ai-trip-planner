@@ -4,7 +4,7 @@ import type { AddedExperience, Experience, Visit } from "../domain/experiences";
 import type { FlightOffer } from "../domain/flights";
 import { arrange, defaultView, type ListName, type ListView } from "../domain/list-view";
 import { cheapest } from "../domain/money";
-import type { Place } from "../domain/place";
+import type { Place, Spot } from "../domain/place";
 import type { PlaceQuestion } from "../domain/place-choice";
 import type { StayOffer } from "../domain/stays";
 import type { TransportLink } from "../domain/transport";
@@ -65,6 +65,16 @@ export const openPlace = ({ placeQuestion, details }: Pick<TripState, "details">
 export const staysIn = ({ stayTown, details }: Pick<TripState, "stayTown" | "details">): string | null =>
   stayTown && stayTown.destination === details.destination ? stayTown.name : details.destination;
 
+/** A bare stop needs the country found by its stay search before it can be pinned. */
+export const stopMapContext = (destination: string | null, stop: Stop): string =>
+  JSON.stringify([destination, stop.destination, stop.area]);
+
+export function stopMapName(trip: Pick<TripState, "details" | "stopMapLocations" | "demo">, stop: Stop): string | null {
+  if (trip.demo || stop.destination.includes(",")) return stop.destination;
+  const found = trip.stopMapLocations?.[stop.id];
+  return found?.context === stopMapContext(trip.details.destination, stop) ? found.name : null;
+}
+
 export const noChoice = { status: "idle", options: [], selectedId: null, searchId: null, inputs: null, problem: null } satisfies Choice<never>;
 
 /** One set of dates for the trip, with what was found for them. Everything else about the trip is shared. */
@@ -95,6 +105,10 @@ export interface TripState {
   messages: ChatMessage[];
   /** What is known about the destination. It can be about an earlier one while the lookup runs, so use `placeOf`. */
   place: Place | null;
+  /** Where the start, the destination and the stops are, as far as that is known. It can have names that have left the trip. Use `spotOf`. */
+  spots: Spot[];
+  /** Country-qualified lookup names from the current stay search, keyed by stop ID. */
+  stopMapLocations?: Record<string, { context: string; name: string | null }>;
   /** A start or destination that is not one clear place, with what it can be. Use `openPlace`. */
   placeQuestion: PlaceQuestion | null;
   /** Where the stays of a chosen destination are, when its airport has another name. Use `staysIn`. */
@@ -154,6 +168,7 @@ export const initialTripState: TripState = {
     },
   ],
   place: null,
+  spots: [],
   placeQuestion: null,
   stayTown: null,
   option: { id: "first", letter: "A" },
@@ -244,6 +259,8 @@ export function shownListId(trip: TripState): string | null {
 
 export const placeOf = ({ place, details }: Pick<TripState, "place" | "details">): Place | null =>
   place && place.name === details.destination ? place : null;
+
+export const spotOf = ({ spots }: Pick<TripState, "spots">, name: string | null): Spot | null => spots.find((spot) => spot.name === name) ?? null;
 
 /** The searchable parts of the trip and what each one finds. */
 export type Searches = Pick<TripState, "flights" | "transport" | "stays">;

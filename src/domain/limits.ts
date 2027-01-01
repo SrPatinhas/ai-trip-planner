@@ -10,7 +10,7 @@ export const DAILY_LIMITS = {
   /** Each transport search costs AI Gateway credits. */
   transport: { browser: 10, total: 100 },
   /**
-   * A trip looks up its start once and its destination twice. Each asks Duffel once or twice. A photo takes two
+   * A trip looks up its start twice, its destination three times and each stop once. Each asks Duffel once or twice. A photo takes two
    * questions to Wikipedia, and a place that isn't clear about a dozen to Wikipedia and Wikivoyage.
    */
   places: { browser: 60, total: 600 },
