@@ -741,7 +741,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     if (this.state.cleared) return;
     // What is said has no limit of its own, and the patterns are slow on long text.
     const short = role === "user" ? text.slice(0, MAX_MESSAGE_LENGTH) : text;
-    super.saveMessage(role, removePrivateDetails(short, this.tripToday()).text);
+    super.saveMessage(role, role === "user" ? this.withoutPrivate(short).text : removePrivateDetails(short, this.tripToday()).text);
   }
 
   override onCallStart(connection: Connection): void {
@@ -831,7 +831,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
         let local: string | null = null;
         try {
           // The user may have gone back to English in the meantime.
-          if (language !== "en") local = await this.translator!.fromEnglish(text, language, (use) => this.countAi(use));
+          if (language !== "en" && (await this.mayUse("translations"))) local = await this.translator!.fromEnglish(text, language, (use) => this.countAi(use));
         } catch (error) {
           this.recordAiRefusal(error);
           console.error("Could not translate a reply", error);

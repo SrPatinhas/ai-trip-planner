@@ -5,6 +5,8 @@
 export const DAILY_LIMITS = {
   /** Each message is one LLM call of about 45 Neurons, so 200 stay near the 10,000 free ones. In another language than English it also takes two translations. */
   messages: { browser: 60, total: 200 },
+  /** Answers that the LLM translates, also those to a button, which are no message. One takes about 20 Neurons. */
+  translations: { browser: 80, total: 250 },
   flights: { browser: 20, total: 200 },
   stays: { browser: 20, total: 200 },
   /** Each transport search costs AI Gateway credits. */
@@ -36,6 +38,7 @@ export const MAX_CALL_MINUTES = 5;
 
 export const LIMIT_NAMES: Record<Limited, string> = {
   messages: "messages",
+  translations: "translated answers",
   flights: "flight searches",
   stays: "stay searches",
   transport: "transport searches",

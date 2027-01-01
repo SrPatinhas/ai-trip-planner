@@ -14,7 +14,7 @@ const FEW_MESSAGES = 10;
 /** How often the numbers are read during a call, which uses the AI all the time. */
 const CALL_REFRESH_MS = 20_000;
 
-const SHOWN = ["messages", "calls", "flights", "stays", "comparisons", "experiences", "transport", "places", "prices", "manualPrices", "bookings"] as const satisfies Limited[];
+const SHOWN = ["messages", "translations", "calls", "flights", "stays", "comparisons", "experiences", "transport", "places", "prices", "manualPrices", "bookings"] as const satisfies Limited[];
 
 const number = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 0 });
 const time = new Intl.DateTimeFormat("en-GB", { timeStyle: "short" });
@@ -122,7 +122,7 @@ export function UsageMeter({ usage, busy, onRefresh }: UsageMeterProps) {
         <section aria-label="Left for you today" className="grid gap-1">
           <h3 className="font-semibold">Left for you today</h3>
           <dl className="grid grid-cols-2 gap-x-6 gap-y-1 sm:grid-cols-3">
-            {SHOWN.filter((what) => ai || what !== "calls").map((what) => (
+            {SHOWN.filter((what) => ai || (what !== "calls" && what !== "translations")).map((what) => (
               <div key={what} className="flex justify-between gap-2">
                 <dt className="text-muted-foreground">{capital(LIMIT_NAMES[what])}</dt>
                 <dd className={cn("font-semibold tabular-nums", left[what] === 0 && "text-warning")}>{left[what]}</dd>
