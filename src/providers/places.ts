@@ -13,8 +13,8 @@ export interface PlaceProvider {
   countryOf(name: string, signal?: AbortSignal): Promise<string | null>;
   /** What the user can choose from when a name is not one clear place to fly to, or null when it is. */
   choices(name: string, signal?: AbortSignal): Promise<PlaceChoices | null>;
-  /** Adds texts, and then what there is to see, to the options. It calls `tell` after each step. */
-  describe(options: PlaceOption[], tell: (options: PlaceOption[]) => void, signal?: AbortSignal): Promise<void>;
+  /** Adds texts, then sights. Reports when the name lookup ends, even if the guide wasn't available. */
+  describe(options: PlaceOption[], tell: (options: PlaceOption[]) => void, signal?: AbortSignal, namesDone?: () => void): Promise<void>;
 }
 
 /** What the flight provider knows about airports. */
@@ -58,7 +58,7 @@ const articlePage = z.object({
 const articles = z.object({ query: z.object({ pages: z.array(articlePage) }).optional() });
 const text = z.object({ value: z.coerce.string() }).optional();
 const spot = z.object({ lat: z.number(), lon: z.number() });
-const located = z.object({ query: z.object({ pages: z.array(z.object({ title: z.string(), description: z.string().optional(), coordinates: z.array(spot).optional() })) }).optional() });
+const located = z.object({ query: z.object({ pages: z.array(z.object({ title: z.string(), description: z.string().optional(), coordinates: z.array(spot.extend({ country: z.string().optional() })).optional() })) }).optional() });
 const guides = z.object({
   query: z.object({
     redirects: z.array(z.object({ from: z.string(), to: z.string() })).default([]),
@@ -102,12 +102,8 @@ export class LivePlaces implements PlaceProvider {
     if (!unclear) return null;
     if (unclear.problem !== "unknown") return { ...unclear, at: null };
     // Without an answer, a place with a similar name would be a wild guess. So this fails, and the next message tries again.
-    const spot = await this.locate(name, signal);
-    const nearby = spot ? await this.airports!.near(spot.at, signal) : [];
-    const country = namedCountry(name);
-    // "Springfield, Japan" is not the one in Ohio.
-    const isThere = !country || nearby.some((airport) => airport.country === country);
-    const near = spot && isThere ? placeOptions(nearby, spot.at) : [];
+    const spot = await this.locate(name, namedCountry(name), signal);
+    const near = spot ? placeOptions(await this.airports!.near(spot.at, signal), spot.at) : [];
     if (spot && near.length > 0) {
       // The middle of a region is no place to measure from.
       return spot.isArea ? { problem: "area", at: null, options: near.map((option) => ({ ...option, km: null })) } : { problem: "near", at: spot.at, options: near };
@@ -117,24 +113,28 @@ export class LivePlaces implements PlaceProvider {
   }
 
   /** Where a place without an airport is. */
-  private async locate(name: string, signal?: AbortSignal): Promise<{ at: Point; isArea: boolean } | null> {
-    // A country in the name is checked with the airports there, because the page may only say "Portuguese".
-    const wanted = simple(namedCountry(name) ? cityOf(name) : name).split(" ");
-    const pointOf = ({ query }: z.infer<typeof located>) => {
-      const page = query?.pages[0];
-      const [at] = page?.coordinates ?? [];
-      return page && at ? { title: page.title, at: { lat: at.lat, lng: at.lon }, isArea: isArea(page.description ?? "") } : null;
+  private async locate(name: string, country: string | null, signal?: AbortSignal): Promise<{ at: Point; isArea: boolean } | null> {
+    const wanted = simple(country ? name.slice(0, name.lastIndexOf(",")) : name).split(" ");
+    const pointOf = ({ query }: z.infer<typeof located>, matchTitle: boolean) => {
+      for (const page of query?.pages ?? []) {
+        const [at] = page.coordinates ?? [];
+        if (!at || (country && at.country !== country)) continue;
+        const words = new Set(simple(page.title).split(" "));
+        if (matchTitle && !wanted.every((word) => words.has(word))) continue;
+        return { at: { lat: at.lat, lng: at.lon }, isArea: isArea(page.description ?? "") };
+      }
+      return null;
     };
-    const ask = (params: Record<string, string>) => patiently(() => this.ask(located, signal, { ...params, prop: "coordinates|description" }), SHORT_WAITS_MS, signal);
-    const exact = pointOf(await ask({ titles: name, redirects: "1" }));
+    const ask = (params: Record<string, string>) => patiently(() => this.ask(located, signal, {
+      ...params, prop: "coordinates|description", ...(country && { coprop: "country" }),
+    }), SHORT_WAITS_MS, signal);
+    const exact = pointOf(await ask({ titles: name, redirects: "1" }), false);
     if (exact) return exact;
-    const found = pointOf(await ask({ generator: "search", gsrsearch: name, gsrlimit: "1" }));
-    // The search always finds something, also for a name that nobody has.
-    const words = new Set(simple(found?.title ?? "").split(" "));
-    return found && wanted.every((word) => words.has(word)) ? found : null;
+    // Search can return namesakes and unrelated pages. Check both the town and any given country.
+    return pointOf(await ask({ generator: "search", gsrsearch: name, gsrlimit: country ? "5" : "1" }), true);
   }
 
-  async describe(options: PlaceOption[], tell: (options: PlaceOption[]) => void, signal?: AbortSignal): Promise<void> {
+  async describe(options: PlaceOption[], tell: (options: PlaceOption[]) => void, signal?: AbortSignal, namesDone?: () => void): Promise<void> {
     let current = options;
     const centres = new Map<string, Point>();
     try {
@@ -155,6 +155,8 @@ export class LivePlaces implements PlaceProvider {
     } catch (error) {
       signal?.throwIfAborted();
       console.warn("Could not read the travel guide", error);
+    } finally {
+      namesDone?.();
     }
 
     // Two airports of one island can share a page, and then they share what there is to see.

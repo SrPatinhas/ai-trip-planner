@@ -121,7 +121,7 @@ describe("texts from Wikimedia", () => {
 });
 
 /** Answers as Duffel and Wikimedia do. `busy` makes Wikimedia refuse that many questions first. */
-function world({ busy = 0, pages = [{ title: "Sintra", description: "Municipality in the Lisbon Region, Portugal", coordinates: [{ lat: 38.8, lon: -9.39 }] }] as object[] } = {}) {
+function world({ busy = 0, pages = [{ title: "Sintra", description: "Municipality in the Lisbon Region, Portugal", coordinates: [{ lat: 38.8, lon: -9.39, country: "PT" }] }] as object[] } = {}) {
   const asked: URL[] = [];
   const known: Record<string, CityMatch[]> = { "Cape Verde": CAPE_VERDE, Praia: [CAPE_VERDE[0]!], "Praia, Cape Verde": [CAPE_VERDE[0]!], Lisbon: [airport("Lisbon", "PT", "LIS", 38.78, -9.14)], Sintra: [airport("Sintang-Borneo Island", "ID", "SQG", 0, 111)], Mexico: [airport("Mexico City", "MX", "MEX", 19.4, -99), airport("Cancún", "MX", "CUN", 21, -86.9)] };
   vi.stubGlobal("fetch", async (input: URL | string) => {
@@ -170,14 +170,18 @@ describe("what a name can mean", () => {
     expect(found!.options).toMatchObject([{ city: "Lisbon", km: 22 }, { city: "Porto" }]);
   });
 
-  it("is the same town with its country, but not one in another country", async () => {
-    world();
-    // The guide has no page with this exact title, so it is a search result.
-    const exact = () => vi.spyOn(LivePlaces.prototype as unknown as { ask: () => Promise<unknown> }, "ask").mockResolvedValueOnce({ query: { pages: [{ title: "Sintra, Portugal" }] } });
-    exact();
-    expect(await live().choices("Sintra, Portugal")).toMatchObject({ problem: "near", options: [{ city: "Lisbon" }, { city: "Porto" }] });
-    exact();
-    expect((await live().choices("Sintra, Japan"))!.problem).not.toBe("near");
+  it("uses the article country to distinguish towns with the same title", async () => {
+    const portuguese = { title: "Sintra", coordinates: [{ lat: 38.8, lon: -9.39, country: "PT" }] };
+    const namesake = { title: "Sintra", coordinates: [{ lat: 1, lon: 1, country: "BR" }] };
+    const asked = world({ pages: [namesake, portuguese] });
+    expect(await live().choices("Sintra, Portugal")).toMatchObject({
+      problem: "near", at: { lat: 38.8, lng: -9.39 }, options: [{ city: "Lisbon" }, { city: "Porto" }],
+    });
+    expect(asked.some((url) => url.searchParams.get("coprop") === "country")).toBe(true);
+
+    const mismatched = world({ pages: [namesake] });
+    expect((await live().choices("Sintra, Portugal"))?.problem).not.toBe("near");
+    expect(mismatched.some((url) => url.searchParams.has("lat"))).toBe(false);
   });
 
   it("has no distances in a region", async () => {
@@ -209,14 +213,17 @@ describe("the cards", () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const asked = world({ busy });
     const steps: PlaceOption[][] = [];
-    const done = live().describe(placeOptions(CAPE_VERDE), (found) => steps.push(found));
+    const namesDone = vi.fn(() => steps.length);
+    const done = live().describe(placeOptions(CAPE_VERDE), (found) => steps.push(found), undefined, namesDone);
     await vi.runAllTimersAsync();
     await done;
-    return { asked, steps, card: (city: string) => steps.at(-1)?.find((option) => option.city === city) };
+    return { asked, steps, namesDone, card: (city: string) => steps.at(-1)?.find((option) => option.city === city) };
   }
 
   it("get texts first, then sights with photos", async () => {
-    const { steps, card } = await described();
+    const { steps, namesDone, card } = await described();
+    expect(namesDone).toHaveReturnedWith(1);
+    expect(steps.length).toBeGreaterThan(1);
     expect(steps[0]!.find(({ city }) => city === "Espargos")).toMatchObject({ known: "Sal", about: "Sal is an island.", guide: "https://en.wikivoyage.org/wiki/Sal", sights: [] });
     expect(card("São Filipe")).toMatchObject({ known: "Fogo", about: "Fogo has a volcano." });
     expect(card("Espargos")!.sights).toEqual([{ name: "Buracona", text: "Bay", photo: { url: "https://thumb.wikimedia.org/blue.jpg", author: "Jo", license: "CC0", page: "https://commons.wikimedia.org/wiki/File:Blue_eye.jpg" } }]);
@@ -225,7 +232,8 @@ describe("the cards", () => {
   it("wait and try again while Wikimedia is too busy, and give up in the end", async () => {
     expect((await described(2)).card("Espargos")!.sights).toHaveLength(1);
     vi.useRealTimers();
-    const { steps, asked } = await described(999);
+    const { steps, asked, namesDone } = await described(999);
+    expect(namesDone).toHaveBeenCalledOnce();
     expect(steps).toEqual([]);
     expect(asked.length).toBeLessThan(12);
   });
