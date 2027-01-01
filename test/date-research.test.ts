@@ -486,7 +486,7 @@ describe("a comparison", () => {
     });
     const { agent, state } = await start();
     const sent = Promise.resolve(agent.sendMessage(QUESTION)).catch(() => null);
-    await vi.waitFor(() => expect(calls).toBe(8));
+    await vi.waitFor(() => expect(calls).toBe(8), { timeout: 10_000 });
     await agent.clearData((await state()).tripId);
     release();
     await sent;

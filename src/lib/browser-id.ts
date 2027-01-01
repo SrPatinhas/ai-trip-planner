@@ -111,6 +111,16 @@ export const startConversation = (replacing?: string): Promise<string | undefine
     return { list: [...list, conversation], openId: conversation.id };
   });
 
+/**
+ * Takes back a replacement when the deletion did not happen and the list would
+ * stay above its limit. Returns the conversation to open again, if so.
+ */
+export const undoReplacement = (kept: string): Promise<string | undefined> =>
+  change((list) => {
+    const extra = list.length > MAX_CONVERSATIONS ? list.find(({ id, usedAt }) => usedAt === null && id !== kept) : undefined;
+    return extra ? { list: list.filter((conversation) => conversation !== extra), openId: kept } : { list };
+  });
+
 /** Remembers which conversation to open after a refresh. */
 export async function rememberOpen(id: string): Promise<void> {
   await change((list) => ({ list, openId: list.find((conversation) => conversation.id === id)?.id }));

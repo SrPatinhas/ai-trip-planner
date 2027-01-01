@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { initialTripState, type TripState } from "../../src/agent/state";
 import { ActionButton } from "../../src/components/action-button";
@@ -61,6 +61,24 @@ it("closes the sheet when the planner leads to the chat", async () => {
   expect(screen.getByRole("dialog", { name: "Trip planner" })).toBeTruthy();
   rerender(page(1));
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Trip planner" })).toBeNull());
+});
+
+it("leaves the focus in the form that the closing sheet made room for", async () => {
+  setWidth(390);
+  function Form() {
+    const form = useRef<HTMLElement>(null);
+    useEffect(() => form.current?.focus(), []);
+    return <section ref={form} data-trip-form tabIndex={-1} aria-label="Form"><input aria-label="From" /></section>;
+  }
+  const page = (toChat: number) => (
+    <AppShell trip={trip} sidebar={sidebar} moved={false} toChat={toChat} notices={null} onTab={() => {}} chat={() => toChat > 0 && <Form />} planner={<p>Planner</p>} />
+  );
+  const { rerender } = render(page(0));
+  await userEvent.click(screen.getByRole("button", { name: "Show the trip planner" }));
+  rerender(page(1));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Trip planner" })).toBeNull());
+  await act(async () => {});
+  expect(document.activeElement).toBe(screen.getByRole("region", { name: "Form" }));
 });
 
 describe("a trip without any details", () => {

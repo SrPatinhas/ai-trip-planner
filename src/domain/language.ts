@@ -94,14 +94,18 @@ const NAMED = {
 } as const;
 const DOCUMENTS = "passaporte|pasaporte|passeport|reisepass(?:nummer)?|passnummer|passaporto|cart[ãa]o de cidad[ãa]o|dni|carte d['’]identité|personalausweis|carta d['’]identità";
 
-// These words signal that the sentence has moved on from the name.
-const AFTER_NAME = {
-  pt: "(?:e +)?(?:(?:eu|nós) +)?(?:quero|queremos|gostaria|preciso|vou|vamos|nasci)",
-  es: "(?:[ye] +)?(?:(?:yo|nosotros) +)?(?:quiero|queremos|quisiera|necesito|voy|vamos|nací)",
-  fr: "(?:et +)?(?:je|j['’]\\p{L}*|nous|mon +passeport|ma +carte)",
-  de: "(?:und +)?(?:ich|wir|geboren)",
-  it: "(?:e +)?(?:(?:io|noi) +)?(?:voglio|vogliamo|vorrei|devo|andiamo|sono)",
+/** Words that start the next part of a sentence, so that a name or a birth date ends before them. */
+const GOES_ON = {
+  pt: "(?:eu |nós )?(?:quero|queremos|gostaria|gostaríamos|preciso|precisamos|procuro|procuramos|vou|vamos|parto|partimos|saio|saímos|viajo|viajamos|volto|voltamos|sou|somos|estou|estamos|tenho|temos)",
+  es: "(?:yo |nosotros )?(?:quiero|queremos|quisiera|quisiéramos|necesito|necesitamos|busco|buscamos|voy|vamos|salgo|salimos|viajo|viajamos|regreso|regresamos|soy|somos|estoy|estamos|tengo|tenemos)",
+  fr: "(?:je|nous|on|j['’]\\p{L}+|veux|voulons|pars|partons|voyage|voyageons|reviens|revenons)",
+  de: "(?:ich|wir|möchte|möchten|will|wollen|suche|suchen|brauche|brauchen|fahre|fahren|reise|reisen|fliege|fliegen|bin|sind|habe|haben)",
+  it: "(?:io |noi )?(?:voglio|vogliamo|vorrei|vorremmo|devo|dobbiamo|cerco|cerchiamo|vado|andiamo|parto|partiamo|viaggio|viaggiamo|torno|torniamo|sono|siamo|abbiamo)",
 } as const;
+/** These follow a name, but can also stand before a birth date. */
+const AFTER_NAME = { pt: "para|em", es: "para|en", fr: "pour|à", de: "für|nach|in", it: "per|in" } as const;
+const AND = { pt: "e", es: "y|e", fr: "et", de: "und", it: "e|ed" } as const;
+const MY = "(?:o meu|meu|mi|mon|ma|mein|il mio|la mia)";
 
 /**
  * Takes out names, birth dates and document numbers that are introduced in
@@ -110,13 +114,17 @@ const AFTER_NAME = {
  */
 export function withoutForeignDetails(text: string, language: Language): string {
   if (language === "en") return text;
-  const boundary = AFTER_NAME[language].replaceAll(" +", "\\s+");
+  const goesOn = `(?<!\\p{L})(?:${GOES_ON[language]})(?!\\p{L})`;
+  const next = `(?:${goesOn}|(?:${BORN[language]}|${NAMED[language]}|${AFTER_NAME[language]})(?!\\p{L})|(?:${MY}\\s+)?(?:${DOCUMENTS})(?!\\p{L}))`;
+  const word = "\\p{L}[\\p{L}\\p{M}'’-]*";
+  const space = "[^\\S\\r\\n]";
+  const separator = `(?:${space}*[,/&]${space}*|${space}+)(?!(?:${AND[language]})\\s+${next})`;
   return text
     .replace(new RegExp(`(?<!\\p{L})(${DOCUMENTS})(?!\\p{L})[^.;!?\\n\\d]{0,25}?(?=[a-z]*\\d)[a-z0-9]{5,}`, "giu"), `$1 ${REMOVED}`)
-    .replace(new RegExp(`(?<!\\p{L})(${BORN[language]})(?!\\p{L})[^.;!?\\n\\d]{0,20}\\d{1,4}(?:[./ -]+(?:de |del )?[\\p{L}\\d]+\\.?(?:[./ -]*(?:de |del )?\\d{2,4})?)?`, "giu"), `$1 ${REMOVED}`)
-    // Redact whole names regardless of case, including particles and joined names.
+    .replace(new RegExp(`(?<!\\p{L})(${BORN[language]})(?!\\p{L})(?:(?!${goesOn})[^,.;!?\\n\\d]){0,20},?${space}*\\d{1,4}(?:[./ -]+(?:de |del )?[\\p{L}\\d]+\\.?(?:[./ -]*(?:de |del )?\\d{2,4})?)?`, "giu"), `$1 ${REMOVED}`)
+    // "And" can join names or start the next part. Small letters don't tell, because many people type without capitals.
     .replace(
-      new RegExp(`(?<!\\p{L})(${NAMED[language]})\\s*\\p{L}[\\p{L}\\p{M}'’-]*(?:\\s+(?!(?:${boundary})(?!\\p{L}))\\p{L}[\\p{L}\\p{M}'’-]*)*`, "giu"),
+      new RegExp(`(?<!\\p{L})(${NAMED[language]})(?:(?<=:)|(?!\\p{L}))\\s*${word}(?:${separator}(?!${next})${word})*`, "giu"),
       `$1 ${REMOVED}`,
     );
 }

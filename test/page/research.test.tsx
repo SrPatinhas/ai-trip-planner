@@ -5,6 +5,7 @@ import { initialTripState, type TripState } from "../../src/agent/state";
 import { Chat } from "../../src/components/chat";
 import { type DateResearch, noTask, planResearch, type SearchTask, tally } from "../../src/domain/date-research";
 import { quickActions } from "../../src/lib/quick-actions";
+import { ExchangeContext } from "../../src/lib/use-money";
 
 const nothing = async () => null;
 const found = (...amounts: number[]): SearchTask => ({ status: "done", prices: tally(amounts.map((amount) => ({ amount, currency: "EUR" }))), problem: null });
@@ -48,6 +49,17 @@ describe("the cards of a comparison", () => {
     expect(card("1 – 8 May 2027").queryByText(/another currency/)).toBeNull();
     expect(card("1 – 6 Jun 2027").getByText(/Fees payable at the stay: .*20[.]00/)).toBeTruthy();
     expect(card("1 – 6 Jun 2027").queryByText(/lowest together/i)).toBeNull();
+  });
+
+  it("show the fees in the chosen currency too", () => {
+    const options = planResearch([{ departOn: "2027-05-01", returnOn: "2027-05-08" }, { departOn: "2027-06-01", returnOn: "2027-06-06" }], 4, "2027-01-01")
+      .map((option) => ({ ...option, dates: option.dates.map((one) => ({ ...one, flights: found(100), stays: { ...found(200), fees: 1, feePrices: tally([{ amount: 20, currency: "GBP" }]) } })) }));
+    render(
+      <ExchangeContext value={{ to: "USD", date: "2027-01-01", rates: { USD: 1.25, GBP: 0.8 } }}>
+        {chat(trip(research({ options })))}
+      </ExchangeContext>,
+    );
+    expect(card("1 – 8 May 2027").getByText(/which is not in these prices[.] Fees payable at the stay: ≈\sUS[$]31[.]25/)).toBeTruthy();
   });
 
   it("choose the best dates, or another one of the month", async () => {
