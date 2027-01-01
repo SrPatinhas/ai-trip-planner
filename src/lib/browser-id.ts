@@ -26,6 +26,8 @@ export interface Conversation {
   lastMessageId: string | null;
   /** When something last happened, or null for a conversation that nobody has used. */
   usedAt: number | null;
+  /** A deletion created this chat and no other open has adopted it yet. */
+  canRollBack?: true;
   /** What the user calls it. Without one, it has the name of the destination. */
   name?: string;
   /** Kept above the others. */
@@ -69,14 +71,20 @@ const latestFirst = (list: Conversation[]) =>
 const pinnedFirst = (list: Conversation[]) =>
   latestFirst(list).sort((a, b) => Number(b.pinned ?? false) - Number(a.pinned ?? false));
 
+const adoptConversation = (list: Conversation[], id: string) =>
+  list.map((conversation) => conversation.id === id && conversation.canRollBack
+    ? { ...conversation, canRollBack: undefined }
+    : conversation);
+
 /**
  * The conversations of this browser, with at least one in them.
  *
  * They are kept in IndexedDB, not localStorage, because the browser runs write
  * transactions one at a time across tabs. Two tabs that open together
  * therefore always get the same first conversation.
+ * Set adoptOpen when a tab opens the saved chat, rather than refreshing its list.
  */
-export async function openBrowser(): Promise<Browser> {
+export async function openBrowser({ adoptOpen = false } = {}): Promise<Browser> {
   try {
     const browser = await withStore(async (store) => {
       const { list, openId } = await readConversations(store);
@@ -84,10 +92,11 @@ export async function openBrowser(): Promise<Browser> {
       const owner = typeof savedOwner === "string" ? savedOwner : crypto.randomUUID();
       const open = list.find(({ id }) => id === openId) ?? list[0] ?? newConversation();
       if (list.length === 0) list.push(open);
+      const conversations = adoptOpen ? adoptConversation(list, open.id) : list;
       store.put(owner, OWNER);
-      store.put(list, CONVERSATIONS);
+      store.put(conversations, CONVERSATIONS);
       store.put(open.id, OPEN);
-      return { owner, conversations: pinnedFirst(list), openId: open.id };
+      return { owner, conversations: pinnedFirst(conversations), openId: open.id };
     });
     return { ...browser, saved: true };
   } catch (error) {
@@ -112,9 +121,10 @@ async function startWithResult(replacing?: string): Promise<{ id: string; create
   let created = false;
   const id = await change((list) => {
     const unused = list.find(({ id, usedAt }) => usedAt === null && id !== replacing);
-    if (unused) return { list, openId: unused.id };
+    if (unused) return { list: adoptConversation(list, unused.id), openId: unused.id };
     if (list.length >= MAX_CONVERSATIONS && !replacing) return { list };
     const conversation = newConversation();
+    if (replacing) conversation.canRollBack = true;
     created = true;
     return { list: [...list, conversation], openId: conversation.id };
   });
@@ -128,13 +138,13 @@ async function startWithResult(replacing?: string): Promise<{ id: string; create
 export const undoReplacement = (kept: string, replacement: string): Promise<string | undefined> =>
   change((list) => {
     if (list.length <= MAX_CONVERSATIONS || !list.some(({ id }) => id === kept)) return { list };
-    const extra = list.find(({ id, usedAt }) => id === replacement && id !== kept && usedAt === null);
+    const extra = list.find(({ id, usedAt, canRollBack }) => id === replacement && id !== kept && usedAt === null && canRollBack);
     return extra ? { list: list.filter((conversation) => conversation !== extra), openId: kept } : { list };
   });
 
 /** Remembers which conversation to open after a refresh. */
 export async function rememberOpen(id: string): Promise<void> {
-  await change((list) => ({ list, openId: list.find((conversation) => conversation.id === id)?.id }));
+  await change((list) => ({ list: adoptConversation(list, id), openId: list.find((conversation) => conversation.id === id)?.id }));
 }
 
 /** Keeps a conversation above the others, or no longer. */

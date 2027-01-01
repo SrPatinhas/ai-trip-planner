@@ -1,5 +1,5 @@
 import "fake-indexeddb/auto";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { IDBFactory } from "fake-indexeddb";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -311,7 +311,7 @@ describe("deleting one chat of the list", () => {
     expect((await browser.openBrowser()).conversations.map(({ id }) => id)).toEqual(expect.arrayContaining([pending, first]));
   });
 
-  it("goes back to the trip when a full list has no room for its replacement after all", async () => {
+  it.each(["none", "new chat", "startup"] as const)("rolls back a replacement only without another open (%s)", async (adoption) => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     vi.mocked(connectTrip).mockImplementation(async (id) => ({
       id, state: { tripId: `trip-${id}`, booking: null } as never, close: () => {}, delete: async () => { throw new Error("offline"); },
@@ -324,12 +324,22 @@ describe("deleting one chat of the list", () => {
     await userEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
     await userEvent.click(await screen.findByRole("button", { name: "Delete it" }));
     await screen.findByRole("alert");
-    expect(await openId()).not.toBe(first);
+    const replacement = await openId();
+    expect(replacement).not.toBe(first);
+    if (adoption === "new chat") {
+      await act(async () => expect(await browser.startConversation()).toBe(replacement));
+    } else if (adoption === "startup") {
+      const other = render(<App />);
+      expect((await within(other.container).findByTestId("open")).textContent).toBe(replacement);
+      other.unmount();
+    }
     await userEvent.click(screen.getByRole("button", { name: /Keep the trip|Close/ }));
-    await waitFor(async () => expect(await openId()).toBe(first));
+    const expectedOpen = adoption === "none" ? first : replacement;
+    await waitFor(async () => expect(await openId()).toBe(expectedOpen));
     const after = await browser.openBrowser();
-    expect(after.openId).toBe(first);
-    expect(after.conversations).toHaveLength(browser.MAX_CONVERSATIONS);
+    expect(after.openId).toBe(expectedOpen);
+    expect(after.conversations.some(({ id }) => id === replacement)).toBe(adoption !== "none");
+    expect(after.conversations).toHaveLength(browser.MAX_CONVERSATIONS + Number(adoption !== "none"));
   });
 });
 
