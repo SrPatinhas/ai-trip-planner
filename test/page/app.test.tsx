@@ -3,6 +3,10 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { IDBFactory } from "fake-indexeddb";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { initialTripState, type TripState } from "../../src/agent/state";
+import { BookingPanel } from "../../src/components/booking-panel";
+import { unsubscribeFromPush } from "../../src/lib/notifications";
+import { saveParty } from "../../src/lib/party";
 import { App } from "../../src/components/app";
 import { BookingsLeft } from "../../src/components/bookings-left";
 import type { SidebarContent } from "../../src/components/layout/sidebar";
@@ -17,6 +21,8 @@ vi.mock("../../src/components/trip-app", () => ({
     <>
       <p data-testid="open">{id}</p>
       <Sidebar expanded {...sidebar} />
+      {bookingTrip && <BookingPanel trip={bookingTrip} saved online onStart={nothing} onApprove={nothing}
+        onDecline={nothing} onCancel={nothing} onNotBooked={nothing} />}
     </>
   ),
 }));
@@ -24,6 +30,8 @@ vi.mock("../../src/lib/all-trips", () => ({ connectTrip: vi.fn() }));
 vi.mock("../../src/lib/notifications", () => ({ unsubscribeFromPush: vi.fn(async () => {}) }));
 vi.mock("../../src/lib/browser-id", async (original) => ({ ...(await original<typeof browser>()) }));
 
+const nothing = async () => null;
+let bookingTrip: TripState | undefined;
 const removed: string[] = [];
 const summary = { destination: "Rome", departOn: null, returnOn: null, lastMessageId: "m1" };
 const openId = async () => (await screen.findByTestId("open")).textContent!;
@@ -44,6 +52,8 @@ beforeEach(() => {
   vi.restoreAllMocks();
   globalThis.indexedDB = new IDBFactory();
   removed.length = 0;
+  bookingTrip = undefined;
+  vi.mocked(unsubscribeFromPush).mockReset().mockResolvedValue(undefined);
   vi.mocked(connectTrip).mockImplementation(async (id) => ({
     id,
     state: { tripId: `trip-${id}`, booking: null } as never,
@@ -170,28 +180,64 @@ describe("deleting one chat of the list", () => {
     await waitFor(() => expect(screen.queryByText("Paris")).toBeNull());
   });
 
-  it("opens a new chat behind the popup when the open one goes, without loading the page again", async () => {
+  it("clears the booking panel of a replacement chat that connects before deletion finishes", async () => {
+    bookingTrip = {
+      ...initialTripState,
+      details: { ...initialTripState.details, travellers: 1 },
+      booking: { id: "booking", running: true, items: [
+        {
+          kind: "flight", offerId: "flight-1", title: "LIS to ROM", price: { amount: 100, currency: "EUR" },
+          status: "approval", approvalId: "approve-1", previousPrice: null, providerId: null, reference: null, problem: null,
+        },
+      ] },
+    };
+    saveParty({
+      travellers: [{ title: "ms", givenName: "Test", familyName: "Traveller", gender: "f", bornOn: "1990-01-01" }],
+      email: "test@example.com",
+      phone: "+351210000000",
+    });
     render(<App />);
     const first = await openId();
     await act(() => use(first, `trip-${first}`));
-    localStorage.setItem("trip-planner:party", "{}");
     const order: string[] = [];
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    const approve = () => screen.getByRole("button", { name: /^Approve/, hidden: true });
     vi.mocked(connectTrip).mockImplementation(async (id) => ({
       id, state: { tripId: `trip-${id}`, booking: null } as never, close: () => {},
-      delete: async () => void order.push(id, screen.getByTestId("open").textContent!),
+      delete: async () => {
+        order.push(id, screen.getByTestId("open").textContent!);
+        await pending;
+      },
     }));
     await userEvent.click(await screen.findByRole("button", { name: "Options for Rome" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
     await userEvent.click(await screen.findByRole("button", { name: "Delete it" }));
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    await waitFor(() => expect(order).toHaveLength(2));
     const now = await openId();
     expect(now).not.toBe(first);
+    expect(approve().getAttribute("aria-disabled")).toBe("false");
+    finish();
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(approve().getAttribute("aria-disabled")).toBe("true");
     // The page had left the trip before anything was deleted.
     expect(order).toEqual([first, now]);
     expect((await browser.openBrowser())).toMatchObject({ openId: now, conversations: [{ id: now }] });
     expect(screen.queryByText("Rome")).toBeNull();
     // It was the only trip, and the new chat is none yet, so the traveller details go too.
     expect(localStorage.getItem("trip-planner:party")).toBeNull();
+  });
+
+  it("forgets the chat even when push cleanup fails and retries only the failed cleanup", async () => {
+    vi.mocked(unsubscribeFromPush).mockRejectedValueOnce(new Error("push unavailable"));
+    const { second } = await open();
+    await userEvent.click(await screen.findByRole("button", { name: "Delete it" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/couldn't remove price notifications/);
+    expect((await browser.openBrowser()).conversations.map(({ id }) => id)).not.toContain(second);
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(removed).toEqual([second]);
+    expect(unsubscribeFromPush).toHaveBeenCalledTimes(2);
   });
 
   it("shows the bookings that would stay behind, and names them to the server", async () => {

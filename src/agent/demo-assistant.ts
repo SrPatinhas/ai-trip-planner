@@ -322,11 +322,14 @@ function cheapestOf(options: string[]): number {
   return prices.indexOf(Math.min(...prices)) + 1;
 }
 
-const FILL_IN = /\b(?:fill|filling|enter|type|put)\b[^.?!]*\b(?:manually|by hand|myself|ourselves|form|fields?)\b|\b(?:show|open|give|use|want|need|see)\b[^.?!]*\bform\b|\bmanually\b/i;
-const NOT_NOW = /\b(?:don['’]?t|not|no|never|without|close|hide)\b/i;
+const FORM_ONLY = [
+  /^(?:(?:please|(?:can|could|would) you) )?(?:(?:show|give) me|(?:open|use)|(?:i (?:want|need)(?: to (?:see|use|open))?)) (?:a|the) (?:trip(?: details)? )?form(?: please)?$/i,
+  /^(?:(?:please|let me|(?:can|could|may) i|i (?:want to|will|can)|i['’](?:ll|d rather)) )?(?:fill(?: in)?|(?:enter|type)(?: in)?) (?:it(?: in)?|(?:a|the|my|our) (?:form|fields|(?:trip )?details))(?: (?:in|manually|by hand|myself|ourselves))*$/i,
+  /^(?:i['’]d rather|i (?:want to|will)|let me) do it (?:manually|by hand|myself|ourselves)$/i,
+];
 
-/** Whether someone only asks to fill in the trip themselves. With a number in it, the message has details of its own. */
-export const asksForForm = (text: string): boolean => text.length <= 120 && !/\d/.test(text) && FILL_IN.test(text) && !NOT_NOW.test(text);
+/** Match the entire request before bypassing the parser. */
+export const asksForForm = (text: string): boolean => FORM_ONLY.some((pattern) => pattern.test(text.trim().replace(/[.!?]+$/, "")));
 
 const ASKS_TO_WATCH = /\b(?:check|watch|monitor|track|tell|let me know|notify|alert|warn|drops?|falls?)\b/i;
 const FLIGHT_PRICE = /\b(?:flights?|fares?|tickets?|prices?|it)\b/i;

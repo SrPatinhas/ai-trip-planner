@@ -1,5 +1,5 @@
 import { Hand, Mic, MicOff, PhoneOff, Volume2, VolumeX } from "lucide-react";
-import { Fragment, type ReactNode, useRef } from "react";
+import { Fragment, type ReactNode, useEffect, useRef } from "react";
 import { cn } from "@/lib/utils";
 import { type Searches, shownList, shownListId, type TripState, WELCOME, withoutWelcome } from "../../agent/state";
 import { DAILY_LIMITS, MAX_CALL_MINUTES } from "../../domain/limits";
@@ -42,6 +42,13 @@ export function VoiceMode({ conversationId, trip, onSend, onChoose, onSearch, on
   const call = useCall();
   const { failed, send, discard, say } = useUnsent(conversationId, onSend, trip.messages);
   const view = useRef<HTMLDivElement>(null);
+  const hasForm = Boolean(form);
+  const hadForm = useRef(hasForm);
+  useEffect(() => {
+    if (!hadForm.current && hasForm) view.current?.querySelector<HTMLElement>("[data-trip-form]")?.focus({ preventScroll: true });
+    if (hadForm.current && !hasForm && document.activeElement === document.body) view.current?.focus({ preventScroll: true });
+    hadForm.current = hasForm;
+  }, [hasForm]);
   const list = shownList(trip);
   const messages = withoutWelcome(trip.messages);
   const working = workingOn(trip);

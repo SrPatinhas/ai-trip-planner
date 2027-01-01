@@ -61,6 +61,8 @@ export function Chat({ conversationId, trip, onSend, onChoose, onSearch, onPlace
 
   const hadForm = useRef(hasForm);
   useEffect(() => {
+    // A form appearing during this chat is an open request, even if its opener disappeared.
+    if (!hadForm.current && hasForm) scroller.current?.querySelector<HTMLElement>("[data-trip-form]")?.focus({ preventScroll: true });
     // The button that closed it went with it.
     if (hadForm.current && !hasForm && document.activeElement === document.body) scroller.current?.focus({ preventScroll: true });
     hadForm.current = hasForm;

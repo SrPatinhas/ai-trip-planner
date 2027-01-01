@@ -5,6 +5,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { type ChatMessage, initialTripState, type TripState, WELCOME } from "../../src/agent/state";
 import { Chat } from "../../src/components/chat";
 import { TripForm } from "../../src/components/chat/trip-form";
+import type { DateDraft } from "../../src/components/date-options";
+import type { StopDrafts } from "../../src/components/stops";
 import { DetailsList } from "../../src/components/details-list";
 import { withoutReceived } from "../../src/lib/unsent";
 
@@ -266,16 +268,21 @@ describe("an empty chat", () => {
   });
 });
 
-it("keeps what was typed in the form when it closes, and shows the details only to read", async () => {
-  const trip = { ...empty, details: { ...empty.details, destination: "Rome", budget: 900, needsTransport: false } };
+it.each(["Fill in a form", "Fill in the details"])("focuses and preserves drafts when opened with %s", async (opener) => {
+  const trip = { ...empty, details: { ...empty.details, destination: "Rome", departOn: "2028-04-03", returnOn: "2028-04-09", budget: 900, needsTransport: false } };
   const onSave = vi.fn(async () => ({ problems: [], refused: [] }));
   function Page() {
     const [edits, setEdits] = useState({});
     const [open, setOpen] = useState(false);
+    const stopDrafts = useState<StopDrafts>({});
+    const dateDraft = useState<DateDraft>({});
     return (
       <>
         <DetailsList details={trip.details} onChange={() => setOpen(true)} />
-        {open && <TripForm trip={trip} edits={edits} onEdits={setEdits} onSave={onSave} onStop={nothing} onAdd={nothing} onClose={() => setOpen(false)} />}
+        <Chat {...idle} conversationId="drafts" trip={trip} onSend={nothing} onForm={() => setOpen(true)}
+          form={open && <TripForm trip={trip} edits={edits} stopDrafts={stopDrafts} dateDraft={dateDraft}
+            onEdits={setEdits} onSave={onSave} onStop={nothing} onAdd={nothing} onClose={() => setOpen(false)} />}
+        />
       </>
     );
   }
@@ -283,13 +290,21 @@ it("keeps what was typed in the form when it closes, and shows the details only 
   const list = within(screen.getByRole("region", { name: "Trip details" }));
   expect(list.getByText(/^€900/)).toBeTruthy();
   expect(list.queryByRole("textbox")).toBeNull();
-  const open = () => userEvent.click(screen.getByRole("button", { name: "Fill in the details" }));
+  const open = () => userEvent.click(screen.getByRole("button", { name: opener }));
   await open();
   expect(document.activeElement).toBe(screen.getByRole("region", { name: "Fill in your trip" }));
   await userEvent.type(screen.getByLabelText("From"), "Lisbon");
+  await userEvent.type(screen.getByLabelText("Then stay in"), "Florence");
+  await userEvent.type(screen.getByLabelText("Nights there"), "2");
+  fireEvent.change(screen.getByLabelText("Other departure"), { target: { value: "2028-05-01" } });
+  fireEvent.change(screen.getByLabelText("Other return"), { target: { value: "2028-05-07" } });
   await userEvent.click(screen.getByRole("button", { name: "Close the form" }));
   await open();
   expect(screen.getByLabelText<HTMLInputElement>("From").value).toBe("Lisbon");
+  expect(screen.getByLabelText<HTMLInputElement>("Then stay in").value).toBe("Florence");
+  expect(screen.getByLabelText<HTMLInputElement>("Nights there").value).toBe("2");
+  expect(screen.getByLabelText<HTMLInputElement>("Other departure").value).toBe("2028-05-01");
+  expect(screen.getByLabelText<HTMLInputElement>("Other return").value).toBe("2028-05-07");
   await userEvent.click(screen.getByRole("button", { name: "Save details" }));
   expect(onSave).toHaveBeenCalledExactlyOnceWith({ origin: "Lisbon" });
 });
