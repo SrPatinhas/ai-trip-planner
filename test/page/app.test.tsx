@@ -108,6 +108,28 @@ describe("with another tab", () => {
   });
 });
 
+it("renames a chat in a popup that starts with its name, and goes back to the destination", async () => {
+  render(<App />);
+  const id = await openId();
+  await act(() => use(id, `trip-${id}`));
+  const open = async (now: string) => {
+    await userEvent.click(await screen.findByRole("button", { name: `Options for ${now}` }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Rename" }));
+    return screen.findByLabelText<HTMLInputElement>("Name");
+  };
+  const field = await open("Rome");
+  expect(field.value).toBe("Rome");
+  await userEvent.clear(field);
+  await userEvent.type(field, "  Summer with friends {Enter}");
+  expect(await screen.findByRole("button", { name: /^Summer with friends/ })).toBeTruthy();
+  // What the agent reports later must not take the name away.
+  await act(() => browser.describeConversation(id, { ...summary, destination: "Paris" }, true));
+  expect(screen.getByRole("button", { name: /^Summer with friends/ })).toBeTruthy();
+  await userEvent.clear(await open("Summer with friends"));
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  expect(await screen.findByRole("button", { name: /^Paris/ })).toBeTruthy();
+});
+
 describe("deleting one chat of the list", () => {
   const open = async () => {
     render(<App />);

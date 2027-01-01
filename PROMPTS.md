@@ -3091,4 +3091,17 @@ E7, this pull request: a "Map" tab in the trip planner with the flight as a line
 
 **Outcome**
 
-Three steps. E8, this pull request: the sidebar and the settings popup. The two map points were already fixed by the last commit of #36. E9, the next one: the start of a chat, the form in the chat and a planner to read. E10, after that: the language and the currency.
+Three steps. E8, this pull request: the sidebar and the settings popup. The two map points were already fixed by the last commit of #36. E9 is the start of a chat and the planner, and E10 the language and the currency.
+
+## 048: Rename a chat
+
+- **Date:** 2027-01-01
+- **Tool:** Claude Code (Claude Opus 5.6)
+
+**Prompt**
+
+> also allow to rename the chat item, showing a popup with the current chat name
+
+**Outcome**
+
+Part of E8, this pull request: "Rename" in the menu of a chat opens a popup with its name. The name also shows at the top of the chat, and stays in the browser.

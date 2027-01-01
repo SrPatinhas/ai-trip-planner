@@ -122,8 +122,8 @@ describe("the sidebar", () => {
   });
 
   it("pins and deletes a chat from the menu of the right button, or of the dots", async () => {
-    const [onPin, onDelete] = [vi.fn(), vi.fn()];
-    render(shell(idle, { conversations: [{ ...conversation("a", "Rome"), pinned: true }, conversation("b", "Paris")], onPin, onDelete }));
+    const [onPin, onRename, onDelete] = [vi.fn(), vi.fn(), vi.fn()];
+    render(shell(idle, { conversations: [{ ...conversation("a", "Rome"), pinned: true }, conversation("b", "Paris")], onPin, onRename, onDelete }));
     await userEvent.pointer({ keys: "[MouseRight]", target: screen.getByRole("button", { name: /^Paris/ }) });
     await userEvent.click(await screen.findByRole("menuitem", { name: "Pin to the top" }));
     expect(onPin).toHaveBeenLastCalledWith("b", true);
