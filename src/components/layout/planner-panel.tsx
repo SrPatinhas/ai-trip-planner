@@ -9,6 +9,7 @@ interface PlannerPanelProps {
   asked?: { tab: PlannerTab };
   /** What each tab shows. */
   overview: ReactNode;
+  map: ReactNode;
   flights: ReactNode;
   stays: ReactNode;
   experiences: ReactNode;
@@ -16,6 +17,7 @@ interface PlannerPanelProps {
 
 const TABS: { value: PlannerTab; label: string }[] = [
   { value: "overview", label: "Overview" },
+  { value: "map", label: "Map" },
   { value: "flights", label: "Flights" },
   { value: "stays", label: "Stays" },
   { value: "experiences", label: "Experiences" },

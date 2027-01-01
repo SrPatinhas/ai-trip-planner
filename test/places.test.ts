@@ -10,7 +10,7 @@ const file = {
   descriptionurl: "https://commons.wikimedia.org/wiki/File:Nice.jpg",
   extmetadata: { Artist: { value: '<a href="//x">Jo &amp; <b>Co</b></a>' }, LicenseShortName: { value: "CC BY-SA 4.0" } },
 };
-const nice = { title: "Nice", index: 1, pageimage: "Nice.jpg", coordinates: [{ country: "FR" }] };
+const nice = { title: "Nice", index: 1, pageimage: "Nice.jpg", coordinates: [{ country: "FR", lat: 43.7, lon: 7.27 }] };
 
 /** Answers the search with these articles, and the question about the photo with this file. */
 function wikipedia(pages: object[], image: object | null = file) {
@@ -35,6 +35,7 @@ describe("looking up a destination", () => {
       name: "Nice",
       country: "FR",
       photo: { url: "https://thumb.wikimedia.org/nice.jpg", author: "Jo & Co", license: "CC BY-SA 4.0", page: file.descriptionurl },
+      at: { lat: 43.7, lng: 7.27 },
     });
     expect(asked.every(({ hostname }) => hostname === "en.wikipedia.org")).toBe(true);
   });
@@ -61,7 +62,7 @@ describe("looking up a destination", () => {
     ["a missing file", nice, null],
   ])("shows no photo for %s", async (_name, article, image) => {
     wikipedia([article], image);
-    expect(await find()).toEqual({ name: "Nice", country: "FR", photo: null });
+    expect(await find()).toEqual({ name: "Nice", country: "FR", photo: null, at: { lat: 43.7, lng: 7.27 } });
   });
 
   it("shows letters in a credit that are written as numbers", async () => {
@@ -90,16 +91,24 @@ describe("looking up a destination", () => {
     await expect(places(null).countryOf("Rome")).rejects.toThrow(/which country Rome is in.*"City, Country"/);
   });
 
+  it("tries again when Wikipedia is too busy", async () => {
+    wikipedia([nice]);
+    const answer = globalThis.fetch;
+    let refusals = 1;
+    vi.stubGlobal("fetch", async (url: URL) => (refusals-- > 0 ? new Response(null, { status: 429 }) : answer(url)));
+    expect(await find()).toMatchObject({ at: { lat: 43.7, lng: 7.27 }, photo: { author: "Jo & Co" } });
+  });
+
   it("asks for no photo without a country", async () => {
     const asked = wikipedia([nice]);
-    expect(await find(null)).toEqual({ name: "Nice", country: null, photo: null });
+    expect(await find(null)).toEqual({ name: "Nice", country: null, photo: null, at: null });
     expect(asked).toEqual([]);
   });
 
   it("keeps the country when Wikipedia is down", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     vi.stubGlobal("fetch", async () => new Response("Too many requests", { status: 429 }));
-    expect(await find()).toEqual({ name: "Nice", country: "FR", photo: null });
+    expect(await find()).toEqual({ name: "Nice", country: "FR", photo: null, at: null });
   });
 
   it("asks no service in demo mode", async () => {

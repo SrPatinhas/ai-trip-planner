@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { type CityMatch, cityOf, countryCode, simple } from "../domain/cities";
 import { around, type Point } from "../domain/geo";
-import type { Photo, Place } from "../domain/place";
+import type { Photo, Place, Spot } from "../domain/place";
 import { firstSentences, type GuidePage, isArea, pageFor, type PlaceChoices, type PlaceOption, placeOptions, type Sight, sightScore, withoutNote } from "../domain/place-choice";
 import { DuffelFlights, type Unclear } from "./duffel";
 import { ProviderError, UnclearPlaceError } from "./errors";
@@ -13,6 +13,8 @@ export interface PlaceProvider {
   countryOf(name: string, signal?: AbortSignal): Promise<string | null>;
   /** What the user can choose from when a name is not one clear place to fly to, or null when it is. */
   choices(name: string, signal?: AbortSignal): Promise<PlaceChoices | null>;
+  /** Where a start, a destination or a stop is, or null when that is not known or not clear. */
+  spot(name: string, signal?: AbortSignal): Promise<Spot | null>;
   /** Adds texts, then sights. Reports when the name lookup ends, even if the guide wasn't available. */
   describe(options: PlaceOption[], tell: (options: PlaceOption[]) => void, signal?: AbortSignal, namesDone?: () => void): Promise<void>;
 }
@@ -21,6 +23,7 @@ export interface PlaceProvider {
 export interface AirportSearch {
   unclear(name: string, signal?: AbortSignal): Promise<Unclear | null>;
   near(at: Point, signal?: AbortSignal): Promise<CityMatch[]>;
+  spot(name: string, signal?: AbortSignal): Promise<Omit<Spot, "name"> | null>;
 }
 
 export function placeProvider(env: Env): PlaceProvider {
@@ -53,7 +56,7 @@ const SIGHTS_METRES = 10_000;
 const articlePage = z.object({
   index: z.number(),
   pageimage: z.string().optional(),
-  coordinates: z.array(z.object({ country: z.string().optional() })).optional(),
+  coordinates: z.array(z.object({ country: z.string().optional(), lat: z.number().optional(), lon: z.number().optional() })).optional(),
 });
 const articles = z.object({ query: z.object({ pages: z.array(articlePage) }).optional() });
 const text = z.object({ value: z.coerce.string() }).optional();
@@ -300,15 +303,34 @@ export class LivePlaces implements PlaceProvider {
       throw error;
     });
     // Without the country, nothing says that an article is about this place.
-    const photo = country && (await this.findPhoto(name, country, signal).catch((error) => {
-      console.warn("Could not find a photo of the destination", error);
-      return null;
-    }));
-    return { name, country, photo: photo || null };
+    const article = country ? await this.findArticle(name, country, signal).catch(withoutIt) : null;
+    const [middle] = article?.coordinates ?? [];
+    const file = article?.pageimage;
+    const photos = file && isPhoto(file) ? await this.findPhotos([file], PHOTO_WIDTH, signal).catch(withoutIt) : null;
+    return {
+      name,
+      country,
+      photo: [...(photos?.values() ?? [])][0] ?? null,
+      at: middle?.lat != null && middle.lon != null ? { lat: middle.lat, lng: middle.lon } : null,
+    };
   }
 
-  private async findPhoto(name: string, country: string, signal?: AbortSignal): Promise<Photo | null> {
-    const { query } = await this.ask(articles, signal, {
+  async spot(name: string, signal?: AbortSignal): Promise<Spot | null> {
+    try {
+      const airport = await this.airports?.spot(name, signal);
+      if (airport) return { name, ...airport };
+    } catch (error) {
+      // The flight search asks the user which one they mean.
+      if (error instanceof UnclearPlaceError) return null;
+      throw error;
+    }
+    // Not every stop has an airport.
+    for await (const { at } of this.locations(name, namedCountry(name), signal)) return { name, code: null, at };
+    return null;
+  }
+
+  private async findArticle(name: string, country: string, signal?: AbortSignal) {
+    const { query } = await patiently(() => this.ask(articles, signal, {
       generator: "search",
       gsrsearch: name,
       gsrlimit: "6",
@@ -317,11 +339,8 @@ export class LivePlaces implements PlaceProvider {
       pilicense: "free",
       coprop: "country",
       colimit: "max",
-    });
-    const article = query?.pages.toSorted((a, b) => a.index - b.index)
-      .find(({ coordinates }) => coordinates?.[0]?.country === country);
-    if (!article?.pageimage || !isPhoto(article.pageimage)) return null;
-    return [...(await this.findPhotos([article.pageimage], PHOTO_WIDTH, signal)).values()][0] ?? null;
+    }), SHORT_WAITS_MS, signal);
+    return query?.pages.toSorted((a, b) => a.index - b.index).find(({ coordinates }) => coordinates?.[0]?.country === country) ?? null;
   }
 
   /** The photos that can be shown, by the names of their files. */
@@ -402,6 +421,12 @@ function decoded(entity: string): string | null {
   return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : null;
 }
 
+/** A destination without its photo or its middle is fine. */
+const withoutIt = (error: unknown): null => {
+  console.warn("Could not find the article or a photo of the destination", error);
+  return null;
+};
+
 /** The credit arrives as HTML. */
 const plainText = (html = ""): string =>
   html
@@ -415,6 +440,13 @@ const COUNTRIES: Record<string, string> = {
   amsterdam: "NL", athens: "GR", barcelona: "ES", berlin: "DE", copenhagen: "DK", dublin: "IE", lisbon: "PT",
   london: "GB", madrid: "ES", milan: "IT", "new york": "US", nice: "FR", oslo: "NO", paris: "FR", porto: "PT",
   prague: "CZ", rome: "IT", "san francisco": "US", tokyo: "JP", venice: "IT", vienna: "AT",
+};
+
+const POSITIONS: Record<string, [lat: number, lng: number]> = {
+  amsterdam: [52.37, 4.9], athens: [37.98, 23.73], barcelona: [41.39, 2.17], berlin: [52.52, 13.4], copenhagen: [55.68, 12.57],
+  dublin: [53.35, -6.26], florence: [43.77, 11.26], lisbon: [38.72, -9.14], london: [51.51, -0.13], madrid: [40.42, -3.7], milan: [45.46, 9.19],
+  "new york": [40.71, -74.01], nice: [43.71, 7.26], oslo: [59.91, 10.75], paris: [48.86, 2.35], porto: [41.15, -8.61], prague: [50.08, 14.44],
+  rome: [41.89, 12.48], "san francisco": [37.77, -122.42], siena: [43.32, 11.33], tokyo: [35.68, 139.65], venice: [45.44, 12.32], vienna: [48.21, 16.37],
 };
 
 const sight = (name: string, text: string): Sight => ({ name, text, photo: null });
@@ -451,6 +483,11 @@ export class DemoPlaces implements PlaceProvider {
 
   async countryOf(name: string): Promise<string | null> {
     return COUNTRIES[name.toLowerCase()] ?? null;
+  }
+
+  async spot(name: string): Promise<Spot | null> {
+    const at = POSITIONS[simple(cityOf(name))];
+    return at ? { name, code: null, at: { lat: at[0], lng: at[1] } } : null;
   }
 
   async choices(name: string): Promise<PlaceChoices | null> {

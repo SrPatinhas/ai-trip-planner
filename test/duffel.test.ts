@@ -73,6 +73,17 @@ describe("DuffelFlights", () => {
     expect(found!.inbound).toMatchObject({ departZone: null, arriveZone: null });
   });
 
+  it("says where the airports on the way are, but not when one is missing", async () => {
+    const place = (iata_code: string, latitude?: number) => ({ iata_code, latitude, longitude: 1 });
+    const found = offer("a", "100.00");
+    const [first, second] = found.slices[0]!.segments;
+    const withPlaces = (middle?: number) => ({ ...found, slices: [{ ...found.slices[0]!, segments: [{ ...first!, origin: place("LIS", 38), destination: place("MAD", middle) }, { ...second!, origin: place("MAD", middle), destination: place("FCO", 41) }] }, found.slices[1]!] });
+    stubDuffel([withPlaces(40), withPlaces()]);
+    const [known, unknown] = await new DuffelFlights("duffel_test_x").search(query);
+    expect(known!.outbound.path).toEqual([{ code: "LIS", at: { lat: 38, lng: 1 } }, { code: "MAD", at: { lat: 40, lng: 1 } }, { code: "FCO", at: { lat: 41, lng: 1 } }]);
+    expect(unknown!.outbound).not.toHaveProperty("path");
+  });
+
   it("searches both directions for every traveller", async () => {
     const calls = stubDuffel([offer("off_1", "180.40")]);
     const [found] = await new DuffelFlights(TOKEN).search(query);

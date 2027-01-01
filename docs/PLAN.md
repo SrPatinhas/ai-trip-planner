@@ -128,6 +128,7 @@ A new interface in the Coastal Blue style, with several conversations, date alte
 | E4. Choose a place | A map and cards when a country, a region or a town without an airport is named | Nothing else is asked or searched before one is chosen | None new |
 | E5. Failed messages | A message without an answer looks like an error, says why and can be sent again. Every message can be copied | The used-up AI allowance of the day has its own text | None new |
 | E6. Usage | Below the message box: about how many free Neurons are used, and what is left of each daily limit | The numbers change after an answer, and say that they are an estimate | None new |
+| E7. Trip map | A tab with the line of the flight from the start to the destination, with its stops, and a map of the places to stay | It shows a preview before a flight is chosen, and the real airports after | None new |
 
 ## Risks
 

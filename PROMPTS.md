@@ -3059,3 +3059,16 @@ E5, this pull request: a failed message turns red with an icon, the reason is in
 **Outcome**
 
 E6, this pull request: a line below the message box with the free Neurons used today and the messages left. It opens to the tokens, the call time and what is left of each daily limit.
+
+## 046: A map of the trip
+
+- **Date:** 2027-01-01
+- **Tool:** Claude Code (Claude Opus 5.6)
+
+**Prompt**
+
+> also, add a tab on the right side to show the map of the destiny, and also a line of the airplane from the origin to the destiny, so the user can have a preview
+
+**Outcome**
+
+E7, this pull request: a "Map" tab in the trip planner with the flight as a line, its stops once a flight is chosen, and a map of the places to stay.

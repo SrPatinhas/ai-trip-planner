@@ -13,7 +13,7 @@ What each service does, how to set it up and which variables it needs. Checked o
 | [SerpApi](#5-serpapi-live-flight-prices) | Live prices for price watches | `SERPAPI_API_KEY` | PR 7 | Free for 250 searches a month |
 | [Web Push](#6-browser-notifications) | Price drop notifications | `PUSH_NOTIFICATIONS`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | PR 7 | Free, no account |
 | [Wikipedia](#7-wikipedia-destination-photos) | Destination photos, and texts about places to choose from | None | R3, E4 | Free, no account |
-| [OpenStreetMap](#7-wikipedia-destination-photos) | The map of places to choose from | None | E4 | Free for light use, no account |
+| [OpenStreetMap](#7-wikipedia-destination-photos) | The map of places to choose from, and of the trip | None | E4, E7 | Free for light use, no account |
 | [Viator](#8-viator-experiences) | Things to do | `VIATOR_API_KEY`, `EXPERIENCES` | R6 | Free affiliate account |
 
 ## Without any account
@@ -225,7 +225,8 @@ Finds a photo of the destination. It needs no account and no variable.
 - Duffel lists the airports of a country, or those within 300 km of a place. Wikipedia says where a place without an airport is.
 - The texts come from [Wikivoyage](https://en.wikivoyage.org), and the sights and photos from Wikipedia pages within 10 km. Each text links to its page, and each photo shows its author and licence.
 - This takes about a dozen questions, which go one after another. In tests on 1 January 2027, Wikimedia refused more after about that many. The planner then waits and tries again for up to a minute. The cards work without texts and photos too. Wikimedia asks programs for a contact in their `User-Agent` and may then allow more. The app sends only a generic name.
-- The map's pictures load from [OpenStreetMap](https://operations.osmfoundation.org/policies/tiles/), without an account. It sees the visitor's IP address and the address of the site, but not of the page. Its servers are free for light use only, so a site with many visitors needs another map service. Without the pictures, the pins still work.
+- The map's pictures load from [OpenStreetMap](https://operations.osmfoundation.org/policies/tiles/), without an account. It sees the visitor's IP address and the address of the site, but not of the page. Its servers are free for light use only, so a site with many visitors needs another map service. Without the pictures, the pins still work. The Map tab asks for its pictures only when it is open.
+- The Map tab uses positions that the other requests already return: the airports from Duffel's offers and place search, and the middle of the city from the Wikipedia article. Finding the start, the destination and each stop takes one question more, which counts as a destination lookup.
 - "Cape Verde" and "Sintra" show this in demo mode, with its own texts and without map pictures.
 
 ## 8. Viator (experiences)

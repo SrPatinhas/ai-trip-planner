@@ -93,6 +93,7 @@ import { bookingProvider } from "../providers/booking";
 import { messageFor, ProviderError, UnclearPlaceError } from "../providers/errors";
 import { experienceProvider } from "../providers/experiences";
 import { flightProvider } from "../providers/flights";
+import type { Spot } from "../domain/place";
 import { placeProvider } from "../providers/places";
 import { priceProvider } from "../providers/prices";
 import { canPush, type Notice, sendPush, subscriptionSchema } from "../providers/push";
@@ -156,6 +157,7 @@ import {
   type TripState,
   unclearPlace,
   openPlace,
+  spotOf,
   errorOf,
   staysIn,
   withoutOutdated,
@@ -319,6 +321,8 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
 
   /** The destination that was looked up last, so that one that can't be found isn't looked up again and again. */
   private lookedUp: string | null = null;
+  /** Names that are being looked for on the map, or that are not on it. */
+  private readonly unplaced = new Set<string>();
   /** Places that are clear, so that not every message checks them again. */
   private readonly clearPlaces = new Set<string>();
   /** Done once the destinations to choose from have the names that travellers know. */
@@ -1279,6 +1283,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       if (!saved) await this.dropWatch();
     }
     this.lookUpPlace();
+    this.findSpots();
     // Last, because it can fail, and the rest must be known by then.
     if (isRandomId(owner)) await this.setOwner(owner);
   }
@@ -1790,6 +1795,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     // Everything else depends on where the trip goes, so nothing is asked or searched before that is clear.
     const question = await this.findUnclearPlace();
     if (question) return reply(askForPlace(question));
+    this.findSpots();
     if (research?.status === "waiting") return this.compareDates(research, lead);
     // A restart cut it off, and the user went on.
     if (research) this.update({ research: null });
@@ -1963,6 +1969,8 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     const option = question?.options.find(({ name }) => name === this.state.details[question.field]);
     if (!question || !option) return null;
     const isGoal = question.field === "destination";
+    const { name, code, at } = option;
+    if (at) this.addSpot({ name, code, at });
     this.update({ placeQuestion: null, ...(isGoal && { stayTown: { destination: option.name, name: stayTown(question, option) } }) });
     return describeChoice(question, option);
   }
@@ -1979,6 +1987,39 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     const problems = this.applyDetails({ [question.field]: chosen.option.name });
     await this.continueTrip([lead, ...problems, this.placeSettled(question)]);
     return true;
+  }
+
+  /** The names of the trip that a map can show. */
+  private mapNames(): string[] {
+    const { details, stops } = this.state;
+    return [details.destination, details.origin, ...stops.map(({ destination }) => destination)].filter((name) => name !== null);
+  }
+
+  private addSpot(spot: Spot): void {
+    const names = this.mapNames();
+    this.update({ spots: [...this.state.spots.filter(({ name }) => name !== spot.name && names.includes(name)), spot] });
+  }
+
+  /** Finds the places of the trip on the map. The trip never waits for them, or fails without them. */
+  private findSpots(): void {
+    const names = openPlace(this.state) ? [] : this.mapNames().filter((name) => !spotOf(this.state, name) && !this.unplaced.has(name));
+    if (names.length === 0) return;
+    for (const name of names) this.unplaced.add(name);
+    const find = async (name: string) => {
+      try {
+        // The demo's own list costs nothing.
+        if (!this.state.demo && !(await this.mayUse("places"))) return this.unplaced.delete(name);
+        const spot = await placeProvider(this.env).spot(name, this.searches.signal);
+        if (!spot) return;
+        this.unplaced.delete(name);
+        if (this.mapNames().includes(name)) this.addSpot(spot);
+      } catch (error) {
+        // The next change of the trip tries again.
+        this.unplaced.delete(name);
+        if (!this.state.cleared) console.warn("Could not find a place on the map", error);
+      }
+    };
+    this.ctx.waitUntil(Promise.all(names.map(find)));
   }
 
   /** Finds the country and a photo of the destination. The trip never waits for them, or fails without them. */

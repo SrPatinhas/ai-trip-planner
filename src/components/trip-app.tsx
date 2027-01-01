@@ -35,6 +35,7 @@ import { Hint } from "./section";
 import { StayOptions } from "./stay-options";
 import { Stops } from "./stops";
 import { Summary } from "./summary";
+import { TripMap } from "./trip-map";
 import { TripOverview } from "./trip-overview";
 import { TransportLinks } from "./transport-links";
 import { Button } from "./ui/button";
@@ -370,6 +371,12 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
                 <ActivityLog activity={trip.activity} />
                 <DeleteTrip bookings={unresolved(trip.booking)} onDelete={deleteTrip} />
                 <Hint>Test bookings only. Nothing is reserved and no money moves.</Hint>
+              </>
+            }
+            map={
+              <>
+                <TripMap trip={trip} />
+                <EmptyTab>A map appears here once the agent knows where you're going.</EmptyTab>
               </>
             }
             flights={

@@ -1,3 +1,4 @@
+import type { Point } from "./geo";
 import type { Money } from "./money";
 import { worthKeeping } from "./list-view";
 import type { EarlierPrice } from "./price-history";
@@ -15,6 +16,8 @@ export interface FlightLeg {
   arriveZone?: string | null;
   durationMinutes: number | null;
   stops: number;
+  /** Every airport on the way, with the first and the last. Missing when the provider does not say where one is. */
+  path?: { code: string; at: Point }[];
 }
 
 /** Whether something is allowed and for what fee. A null fee was not stated, which is not the same as free. */

@@ -217,7 +217,7 @@ describe("what a name can mean", () => {
     const near = vi.fn(async ({ lat }: { lat: number }) => lat === 51
       ? [airport("Cardiff", "GB", "CWL", 51, -3)]
       : [airport("Providence", "US", "PVD", 41, -71)]);
-    const provider = new LivePlaces(async () => null, { unclear: async () => ({ problem: "unknown", options: [] }), near });
+    const provider = new LivePlaces(async () => null, { unclear: async () => ({ problem: "unknown", options: [] }), near, spot: async () => null });
     world({ pages: [first, { ...second, coordinates: [{ ...second.coordinates[0]!, country: "GB" }] }] });
     expect((await provider.choices("Newport, United Kingdom"))?.options[0]?.code).toBe("CWL");
     expect(near.mock.calls.map(([point]) => point.lat)).toEqual([51]);

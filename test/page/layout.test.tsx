@@ -45,7 +45,7 @@ function Shell({ stage, content }: { stage: Stage; content?: Partial<SidebarCont
     notices={null}
     onTab={(tab) => setAsked({ tab })}
     chat={(open) => <button key={stage.action} onClick={() => open(stage.tab)}>{stage.action ?? "The chat"}</button>}
-    planner={<PlannerPanel stage={stage} asked={asked} overview={<input aria-label="Note" />} flights={<button>A flight</button>} stays="Stays" experiences="Things to do" />}
+    planner={<PlannerPanel stage={stage} asked={asked} overview={<input aria-label="Note" />} map="Map" flights={<button>A flight</button>} stays="Stays" experiences="Things to do" />}
     />
   );
 }
