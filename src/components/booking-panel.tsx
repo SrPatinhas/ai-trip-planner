@@ -58,14 +58,13 @@ export function BookingPanel({ trip, saved: tripSaved, online, onStart, onNotBoo
   const { booking, details } = trip;
   const [saved, setSaved] = useState(() => loadParty());
   const [kept, setKept] = useState(true);
-  const [cleared, setCleared] = useState(0);
+  const [formVersion, setFormVersion] = useState(0);
+  const panel = useRef<HTMLDivElement>(null);
   useEffect(() => onPartyCleared(() => {
     setSaved(null);
     setKept(true);
-    // The traveller fields are uncontrolled and may still display the old values.
-    setCleared((count) => count + 1);
+    setFormVersion((version) => version + 1);
   }), []);
-  const panel = useRef<HTMLDivElement>(null);
   // Details saved for another number of travellers have to be completed first.
   const party = saved?.travellers.length === details.travellers ? saved : null;
 
@@ -126,7 +125,7 @@ export function BookingPanel({ trip, saved: tripSaved, online, onStart, onNotBoo
       {expired && <p className="text-destructive">{EXPIRED_FLIGHT_PRICE}</p>}
       {hasTrip && !done && (
         <TravellersForm
-          key={`${details.travellers}:${cleared}`}
+          key={`${details.travellers}:${formVersion}`}
           count={details.travellers ?? 1}
           departOn={details.departOn}
           saved={saved}
