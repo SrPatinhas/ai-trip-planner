@@ -1,5 +1,6 @@
-import type { Transcriber, TTSProvider } from "agents/voice";
+import { type Transcriber, type TTSProvider, WorkersAITTS } from "agents/voice";
 import { type LanguageModelMiddleware, wrapLanguageModel } from "ai";
+import { z } from "zod";
 import type { AiUse } from "../domain/ai-use";
 
 export type OnAiUse = (use: Partial<AiUse>) => void;
@@ -57,11 +58,40 @@ export const meteredTranscriber = (transcriber: Transcriber, onUse: OnAiUse, onE
   },
 });
 
-/** Reports how much it says. */
-export const meteredSpeech = (tts: TTSProvider, onUse: OnAiUse): TTSProvider => ({
-  async synthesize(text, signal) {
-    const sound = await tts.synthesize(text, signal);
-    if (sound) onUse({ spoken: text.length });
-    return sound;
-  },
-});
+const speechErrors = z.object({ errors: z.array(z.unknown()) });
+
+async function readSpeechErrors(response: Response) {
+  try {
+    return speechErrors.safeParse(await response.clone().json());
+  } catch {
+    return null;
+  }
+}
+
+/** Reports how much it says, or observes a refusal before the provider discards its response. */
+export function meteredSpeech(ai: ConstructorParameters<typeof WorkersAITTS>[0], onUse: OnAiUse, onError: (error: unknown) => void): TTSProvider {
+  const tts = new WorkersAITTS({
+    async run(model, input, options) {
+      const response = await ai.run(model, input, options);
+      if (response instanceof Response && !response.ok) {
+        // Inspect a copy so the provider can handle the original response as before.
+        const errors = await readSpeechErrors(response);
+        if (errors?.success) for (const error of errors.data.errors) onError(error);
+      }
+      return response;
+    },
+  });
+  return {
+    async synthesize(text, signal) {
+      let sound: ArrayBuffer | null;
+      try {
+        sound = await tts.synthesize(text, signal);
+      } catch (error) {
+        onError(error);
+        throw error;
+      }
+      if (sound) onUse({ spoken: text.length });
+      return sound;
+    },
+  };
+}
