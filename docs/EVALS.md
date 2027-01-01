@@ -47,7 +47,7 @@ Set in `src/domain/limits.ts`. They reset at 00:00 UTC.
 | Flight searches | 20 | 200 |
 | Stay searches | 20 | 200 |
 | Transport searches | 10 | 100 |
-| Destination lookups, for the flag and photo | 30 | 300 |
+| Destination lookups, for places, the flag and photo | 60 | 600 |
 | Comparisons of months or dates, up to 16 searches of each kind | 2 | 10 |
 | Booking runs | 10 | 100 |
 | Price checks | 3 | 8 |

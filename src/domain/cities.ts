@@ -159,9 +159,9 @@ export function findCity(name: string, matches: CityMatch[]): FoundCity {
   return clarify(open.filter(({ city }) => simple(city).slice(0, 3) === wanted.slice(0, 3)), false);
 }
 
-/** Oregon and Maine both have a Portland, and "Portland, United States" would not tell them apart. */
+/** Oregon and Maine both have a Portland, and "Portland, United States" would not tell them apart. A region in the name doesn't help, because `choiceName` leaves it out. */
 const isOnlyOne = ({ city, country }: CityMatch, all: CityMatch[]): boolean => {
-  const same = all.filter((other) => simple(other.city) === simple(city) && other.country === country);
+  const same = all.filter((other) => simple(cityOf(other.city)) === simple(cityOf(city)) && other.country === country);
   return new Set(same.map(({ code }) => code)).size === 1 || same.some(({ isCity }) => isCity);
 };
 
