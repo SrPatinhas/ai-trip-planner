@@ -199,13 +199,17 @@ const APPROVAL_RULE =
   "I can't book or cancel anything from the chat. You approve each item and its price on the screen first.";
 const BOOKING_CLAIM = /\b(booked|reserved|purchased|paid|cancell?ed)\b/i;
 
+/** The planner never needs a link in an answer. One could come from a provider's text. */
+const LINK = /\b(?:https?:|www\.)|\b[\p{L}\d-]+\.(?:\p{L}{2,}\/|(?:com|net|org|io|co|info|app|link|xyz|site|online|shop|top)\b)/iu;
+
 /**
- * Replaces an answer that has any number or claims a booking. The prompt
- * forbids both, but a prompt is not a guarantee.
+ * Replaces an answer that has any number, a link or claims a booking. The prompt
+ * forbids them, but a prompt is not a guarantee.
  */
 export function safeAnswer(answer: string | null): string | null {
   if (!answer?.trim()) return null;
   if (mayStatePrice(answer)) return "I'd rather not guess at numbers. I only quote prices from a real search.";
   if (BOOKING_CLAIM.test(answer)) return APPROVAL_RULE;
+  if (LINK.test(answer)) return "I can't share links in the chat. The ones on the screen come from the search.";
   return answer.trim();
 }
