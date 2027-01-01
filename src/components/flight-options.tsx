@@ -1,7 +1,7 @@
 import { flightTerms, flightTermsSaid } from "../agent/replies";
 import { selected, shownFlights, type TripState } from "../agent/state";
 import type { FlightLeg, FlightOffer } from "../domain/flights";
-import { formatDate, formatDuration, formatMoney, formatTime, plural } from "../domain/format";
+import { formatDate, formatDuration, formatTime, plural } from "../domain/format";
 import type { BookingLock } from "./booking-lock";
 import type { CompareRow } from "./compare-table";
 import { ListControls, type OnView } from "./list-controls";
@@ -9,6 +9,7 @@ import { OptionList } from "./option-list";
 import { Picture } from "./picture";
 import { PriceChange } from "./price-change";
 import { Each, Hint } from "./section";
+import { Converted, Price, useMoney } from "../lib/use-money";
 
 interface FlightOptionsProps {
   trip: TripState;
@@ -36,12 +37,12 @@ const legSaid = (leg: FlightLeg) => (
   </>
 );
 const ROWS: CompareRow<FlightOffer>[] = [
-  { label: "Price", value: (flight) => <><strong>{formatMoney(flight.price)}</strong><PriceChange offer={flight} all /></> },
+  { label: "Price", value: (flight) => <><strong><Price of={flight.price} /></strong><PriceChange offer={flight} all /></> },
   { label: "Out", value: ({ outbound }) => legSaid(outbound) },
   { label: "Back", value: ({ inbound }) => legSaid(inbound) },
   { label: "Bags", value: (flight) => flightTerms(flight).bags },
-  { label: "Changes before departure", value: (flight) => flightTerms(flight).changes },
-  { label: "Refunds before departure", value: (flight) => flightTerms(flight).refunds },
+  { label: "Changes before departure", value: (flight) => <Converted>{flightTerms(flight).changes}</Converted> },
+  { label: "Refunds before departure", value: (flight) => <Converted>{flightTerms(flight).refunds}</Converted> },
 ];
 
 export function FlightOptions({ trip, onView, ...actions }: FlightOptionsProps) {
@@ -74,6 +75,7 @@ export function FlightOptions({ trip, onView, ...actions }: FlightOptionsProps) 
 
 /** Shared by the list in the planner and the cards in the chat. */
 export function FlightFacts({ flight }: { flight: FlightOffer }) {
+  const { pricesIn } = useMoney();
   return (
     <>
       <strong className="flex items-center gap-2">
@@ -83,14 +85,14 @@ export function FlightFacts({ flight }: { flight: FlightOffer }) {
       </strong>
       <Leg leg={flight.outbound} />
       <Leg leg={flight.inbound} />
-      <Hint>{flightTermsSaid(flight)}</Hint>
+      <Hint>{pricesIn(flightTermsSaid(flight))}</Hint>
     </>
   );
 }
 
 export const FlightPrice = ({ flight, travellers }: { flight: FlightOffer; travellers: number }) => (
   <>
-    <strong className="text-base">{formatMoney(flight.price)}</strong>
+    <strong className="text-base"><Price of={flight.price} /></strong>
     <Hint>for {plural(travellers, "traveller")}</Hint>
     <PriceChange offer={flight} />
     <Each prices={[flight.price]} travellers={travellers} />

@@ -1,6 +1,6 @@
 import { type FormEvent, useRef, useState } from "react";
 import type { TripState } from "../agent/state";
-import { formatDate, formatEuros, formatMoney } from "../domain/format";
+import { formatDate } from "../domain/format";
 import { NOT_SAVED, type WatchRequest } from "../domain/watch";
 import { supportsPush } from "../lib/notifications";
 import { ActionButton } from "./action-button";
@@ -9,6 +9,7 @@ import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { NativeSelect, NativeSelectOption } from "./ui/native-select";
+import { useMoney } from "../lib/use-money";
 
 interface PriceWatchProps {
   trip: TripState;
@@ -26,6 +27,7 @@ const SHOWN_CHECKS = 7;
 const moment = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 export function PriceWatchCard({ trip, saved, onStart, onCheck, onStop, onNotify }: PriceWatchProps) {
+  const { money, euros } = useMoney();
   const { watch, flights, demo, busy } = trip;
   const [notice, setNotice] = useState<string>();
   const card = useRef<HTMLDivElement>(null);
@@ -52,11 +54,11 @@ export function PriceWatchCard({ trip, saved, onStart, onCheck, onStop, onNotify
           <p>
             {watch.from} to {watch.to}, {formatDate(watch.departOn)} to {formatDate(watch.returnOn)}, checked
             every {watch.every} at {watch.time} ({watch.timeZone.replaceAll("_", " ")} time). Target:{" "}
-            {formatEuros(watch.target)} for one traveller.
+            {euros(watch.target)} for one traveller.
           </p>
           {watch.typical && (
             <Hint>
-              Usual price: {formatEuros(watch.typical[0])} to {formatEuros(watch.typical[1])}
+              Usual price: {euros(watch.typical[0])} to {euros(watch.typical[1])}
             </Hint>
           )}
           {watch.problem && <p className="text-destructive">{watch.problem}</p>}
@@ -72,7 +74,7 @@ export function PriceWatchCard({ trip, saved, onStart, onCheck, onStop, onNotify
                       <th scope="row">{moment.format(new Date(at))}</th>
                       <td>
                         {price.amount <= watch.target && <Badge variant="success" className="mr-2">On target</Badge>}
-                        {formatMoney(price)}
+                        {money(price)}
                       </td>
                     </tr>
                   ))}

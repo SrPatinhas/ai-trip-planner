@@ -5,6 +5,7 @@ import { type ChatMessage, errorOf } from "../../agent/state";
 import type { FailedMessage, UnsentMessage } from "../../lib/unsent";
 import { Button } from "../ui/button";
 import { CopyButton } from "./copy-button";
+import { useMoney } from "../../lib/use-money";
 
 const AgentIcon = () => (
   <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground">
@@ -57,6 +58,7 @@ interface MessagesProps {
 
 /** The conversation, with what was not sent at the end. */
 export function Messages({ messages, failed, ...actions }: MessagesProps) {
+  const { pricesIn } = useMoney();
   const known = new Set(messages.map(({ id }) => id));
   return (
     <>
@@ -66,7 +68,7 @@ export function Messages({ messages, failed, ...actions }: MessagesProps) {
         ) : message.role === "user" ? (
           <FromUser key={message.id} text={message.text} hasFailed={errorOf(messages, message.id) !== null} />
         ) : (
-          <FromAgent key={message.id} text={message.text} />
+          <FromAgent key={message.id} text={pricesIn(message.text)} />
         ),
       )}
       {failed

@@ -1,10 +1,11 @@
 import type { RefObject } from "react";
 import { answered, bestDates, type DateResearch, datesToTake, describeFees, describeStay, lowestOf, lowestOption, type PriceRange, rangesOf, type ResearchOption } from "../../domain/date-research";
-import { formatDateRange, formatMoney, plural } from "../../domain/format";
+import { formatDateRange, plural } from "../../domain/format";
 import { ActionButton } from "../action-button";
 import { Hint, SourceNote } from "../section";
 import { Badge } from "../ui/badge";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../ui/collapsible";
+import { Price, useMoney } from "../../lib/use-money";
 
 interface ResearchCardsProps {
   research: DateResearch;
@@ -82,9 +83,9 @@ const Row = ({ name, range }: { name: string; range: PriceRange | null }) => (
     </th>
     {range ? (
       <>
-        <td className="font-semibold">{formatMoney(range.lowest)}</td>
-        <td>{formatMoney(range.average)}</td>
-        <td>{formatMoney(range.highest)}</td>
+        <td className="font-semibold"><Price of={range.lowest} /></td>
+        <td><Price of={range.average} /></td>
+        <td><Price of={range.highest} /></td>
       </>
     ) : (
       <td colSpan={3} className="text-muted-foreground">
@@ -100,6 +101,7 @@ interface ChoicesProps extends Pick<ResearchCardsProps, "busy" | "next"> {
 }
 
 function Choices({ option, busy, next, onTake }: ChoicesProps) {
+  const { money } = useMoney();
   const { dates, isMonth, label } = option;
   const best = bestDates(option);
   const taken = datesToTake(option);
@@ -111,7 +113,7 @@ function Choices({ option, busy, next, onTake }: ChoicesProps) {
           <p>
             {isMonth && (best ? "Lowest together: " : "Lowest flight: ")}
             {isMonth && <strong>{formatDateRange(taken.departOn, taken.returnOn)}</strong>}
-            {best && `${isMonth ? ", " : "Lowest together: "}${formatMoney(best.total)}`}
+            {best && `${isMonth ? ", " : "Lowest together: "}${money(best.total)}`}
           </p>
           <ActionButton blocked={busy} next={next} label={`Choose ${isMonth ? `${formatDateRange(taken.departOn, taken.returnOn)}, the best dates in ${label}` : label}`} onAction={() => onTake(null)}>
             {isMonth ? "Choose these dates" : "Choose"}
@@ -130,7 +132,7 @@ function Choices({ option, busy, next, onTake }: ChoicesProps) {
                   <li key={one.departOn} className="flex flex-wrap items-center justify-between gap-2">
                     <span className="grid">
                       {when}
-                      <Hint>{total ? `from ${formatMoney(total)} together` : stay ? `flights ${formatMoney(flight!)}, stays ${formatMoney(stay)}` : `flights from ${formatMoney(flight!)}, no stays`}</Hint>
+                      <Hint>{total ? `from ${money(total)} together` : stay ? `flights ${money(flight!)}, stays ${money(stay)}` : `flights from ${money(flight!)}, no stays`}</Hint>
                     </span>
                     <ActionButton quiet blocked={busy} next={next} label={`Choose ${when}`} onAction={() => onTake(one.departOn)}>
                       Choose

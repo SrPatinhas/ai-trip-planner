@@ -3091,4 +3091,4 @@ E7, this pull request: a "Map" tab in the trip planner with the flight as a line
 
 **Outcome**
 
-Three steps. E8, this pull request: the sidebar and the settings popup. The two map points were already fixed by the last commit of #36. E9, the next one: the start of a chat, the form in the chat and a planner to read. E10, after that: the language and the currency.
+Three steps. E8, this pull request: the sidebar and the settings popup. The two map points were already fixed by the last commit of #36. E9, the next one: the start of a chat, the form in the chat and a planner to read. E10 is the currency and E11 the language, as two steps because they have nothing in common.

@@ -14,12 +14,13 @@ import {
   LENGTHS,
   type Visit,
 } from "../domain/experiences";
-import { formatDate, formatDateRange, formatMoney, plural } from "../domain/format";
+import { formatDate, formatDateRange, plural } from "../domain/format";
 import { ActionButton } from "./action-button";
 import { Empty } from "./empty-tab";
 import { Picture } from "./picture";
 import { Field, FIELDS, Hint, Searching, Section, SourceNote } from "./section";
 import { NativeSelect, NativeSelectOption } from "./ui/native-select";
+import { useMoney } from "../lib/use-money";
 
 export interface ExperienceActions {
   /** `day` is null for any day at that place. Each resolves to why nothing was done, or to null. */
@@ -118,6 +119,7 @@ function Finder({ trip, visits, onFind, onAdd }: { trip: TripState; visits: Retu
 }
 
 function Filters({ experiences, filter, onFilter }: { experiences: Experience[]; filter: ExperienceFilter; onFilter: (filter: ExperienceFilter) => void }) {
+  const { euros } = useMoney();
   // A kind that nothing has would only leave an empty list.
   const categories = CATEGORIES.filter((category) => category === filter.category || experiences.some((one) => one.categories.includes(category)));
   return (
@@ -144,7 +146,7 @@ function Filters({ experiences, filter, onFilter }: { experiences: Experience[];
         <NativeSelect value={filter.maxPrice ?? ""} onChange={({ target }) => onFilter({ ...filter, maxPrice: target.value ? Number(target.value) : null })}>
           <NativeSelectOption value="">Any price</NativeSelectOption>
           {MAX_PRICES.map((price) => (
-            <NativeSelectOption key={price} value={price}>Up to €{price}</NativeSelectOption>
+            <NativeSelectOption key={price} value={price}>Up to {euros(price)}</NativeSelectOption>
           ))}
         </NativeSelect>
       </Field>
@@ -211,6 +213,7 @@ function Added({ trip, onRemove, next }: { trip: TripState; onRemove: Experience
 }
 
 function Card({ experience, number, travellers, children }: { experience: Experience; number?: number; travellers: number; children: ReactNode }) {
+  const { money } = useMoney();
   const { title, photo, rating, reviews, freeCancellation, price } = experience;
   const reviewCount = plural(reviews, "review");
   const reviewSummary = reviews === 0 ? "No reviews yet" : rating === null ? `${reviewCount} (rating unavailable)` : `${rating}/5 from ${reviewCount}`;
@@ -225,9 +228,9 @@ function Card({ experience, number, travellers, children }: { experience: Experi
           {freeCancellation && <Hint>Free cancellation, see the terms there</Hint>}
         </span>
         <span className="ml-auto grid justify-items-end text-right tabular-nums">
-          <strong className="text-base">from {formatMoney(price)}</strong>
+          <strong className="text-base">from {money(price)}</strong>
           <Hint>for one adult</Hint>
-          {travellers > 1 && <Hint>about {formatMoney(estimate(experience, travellers))} for {travellers}</Hint>}
+          {travellers > 1 && <Hint>about {money(estimate(experience, travellers))} for {travellers}</Hint>}
         </span>
       </div>
       {children}

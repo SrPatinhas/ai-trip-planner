@@ -18,6 +18,7 @@ import { Button } from "../ui/button";
 import { describeCall } from "./call-bar";
 import { useCall } from "./call-provider";
 import { Orb } from "./orb";
+import { useMoney } from "../../lib/use-money";
 
 interface VoiceModeProps {
   conversationId: string;
@@ -40,6 +41,7 @@ const LINES_WITH_CARDS = 1;
 /** Talking to the planner. Opening it starts no call, because there are only a few a day. */
 export function VoiceMode({ conversationId, trip, onSend, onChoose, onSearch, onPlace, onPlanner, onView, dates, form }: VoiceModeProps) {
   const call = useCall();
+  const { pricesIn } = useMoney();
   const { failed, send, discard, say } = useUnsent(conversationId, onSend, trip.messages);
   const view = useRef<HTMLDivElement>(null);
   const list = shownList(trip);
@@ -76,7 +78,7 @@ export function VoiceMode({ conversationId, trip, onSend, onChoose, onSearch, on
                   className={cn("wrap-anywhere", index === lines.length - 1 ? "text-lg" : "text-sm text-muted-foreground")}
                 >
                   <span className="font-semibold">{message.role === "user" ? "You: " : "Planner: "}</span>
-                  {message.text}
+                  {message.role === "user" ? message.text : pricesIn(message.text)}
                 </li>
               ),
             )}

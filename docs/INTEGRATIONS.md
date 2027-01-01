@@ -15,6 +15,7 @@ What each service does, how to set it up and which variables it needs. Checked o
 | [Wikipedia](#7-wikipedia-destination-photos) | Destination photos, and texts about places to choose from | None | R3, E4 | Free, no account |
 | [OpenStreetMap](#7-wikipedia-destination-photos) | The map of places to choose from, and of the trip | None | E4, E7 | Free for light use, no account |
 | [Viator](#8-viator-experiences) | Things to do | `VIATOR_API_KEY`, `EXPERIENCES` | R6 | Free affiliate account |
+| [Frankfurter](#9-frankfurter-exchange-rates) | Prices in another currency | None | E10 | Free, no account |
 
 ## Without any account
 
@@ -264,6 +265,18 @@ A working key returns a list of places.
 - Viator asks to cache its lists of places and labels and to refresh them weekly, so they are cached for a week. Search results are kept only in the trip.
 - Each browser can search 20 times a day, and everyone together 200 times (`src/domain/limits.ts`).
 - **To confirm with a real key:** the fields of `/destinations` and `/products/tags`, the duration of a product, whether some prices are for a group, the request limits, and that a week of caching works for the list of places. The code is in `src/providers/viator.ts`.
+
+## 9. Frankfurter (exchange rates)
+
+**For:** showing prices in the currency that the user chose in Settings. Needs no key and no account.
+
+- The page asks this app for the rates at `/api/rates`, and only when someone chose a currency. The Worker asks `https://api.frankfurter.dev/v2/rates`. Frankfurter therefore never gets the user's address, and nothing about the user or the trip is sent.
+- Cloudflare keeps the answer for 6 hours. Frankfurter has no daily limit, but limits how fast requests come.
+- These are reference rates of central banks. What a bank or card charges is different, so a converted price has the sign ≈. Approvals, bookings and the budget stay in the provider's currency.
+- Without an answer, prices stay as they are and Settings says so.
+- In demo mode the rates are invented and nothing is asked.
+
+Documentation: <https://frankfurter.dev/>
 
 ## Setup checklist
 

@@ -11,6 +11,7 @@ import { ITINERARY, ItineraryDays } from "./itinerary";
 import { Hint, Section } from "./section";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
+import { useMoney } from "../lib/use-money";
 
 const TEST_NOTE = "These are test bookings. Nothing is reserved, and no ticket is valid.";
 
@@ -23,6 +24,7 @@ function show(id: string) {
 
 /** The confirmation, once the provider confirmed the flight and every stay. */
 export function BookedTrip({ trip, itinerary, onExperiences }: { trip: TripState; itinerary: Itinerary; onExperiences: () => void }) {
+  const { about } = useMoney();
   const { totals, extras } = summaryOf(trip);
   const { destination, departOn } = trip.details;
   const count = trip.booking!.items.filter(({ status }) => status === "booked").length;
@@ -35,7 +37,7 @@ export function BookedTrip({ trip, itinerary, onExperiences }: { trip: TripState
       </p>
       <p className="flex w-full flex-wrap justify-between gap-x-3 border-t pt-3 text-lg font-semibold">
         <span>{extras.length > 0 ? "Estimated total" : "Total"}</span>
-        <span className="tabular-nums">{totals.map(formatMoney).join(" + ")}</span>
+        <span className="tabular-nums">{totals.map((total) => formatMoney(total) + about(total)).join(" + ")}</span>
       </p>
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" onClick={() => show(ITINERARY)}>

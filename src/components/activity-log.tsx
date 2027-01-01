@@ -3,6 +3,7 @@ import { useId, useState } from "react";
 import type { Activity, ActivityType } from "../agent/activity";
 import { Hint, Section } from "./section";
 import { Button } from "./ui/button";
+import { useMoney } from "../lib/use-money";
 
 const SHOWN = 5;
 const moment = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short" });
@@ -28,6 +29,7 @@ const ICONS: Record<ActivityType, LucideIcon | null> = {
 export function ActivityLog({ activity }: { activity: Activity[] }) {
   const [isOpen, setOpen] = useState(false);
   const list = useId();
+  const { pricesIn } = useMoney();
   if (activity.length === 0) return null;
   const latest = activity.toReversed();
   return (
@@ -44,10 +46,10 @@ export function ActivityLog({ activity }: { activity: Activity[] }) {
                 <strong className="text-sm">{text}</strong>
                 {from && to ? (
                   <span className="text-[0.8125rem]">
-                    From {from} to {to}
+                    From {pricesIn(from)} to {pricesIn(to)}
                   </span>
                 ) : (
-                  (from ?? to) && <span className="text-[0.8125rem]">{from ?? to}</span>
+                  (from ?? to) && <span className="text-[0.8125rem]">{pricesIn((from ?? to)!)}</span>
                 )}
                 <Hint>
                   <time dateTime={at}>{moment.format(new Date(at))}</time>
