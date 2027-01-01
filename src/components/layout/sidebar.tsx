@@ -47,6 +47,8 @@ export const Logo = () => (
 /** The app's name and the conversations. Collapsed, it is a narrow bar of icons. */
 export function Sidebar({ expanded, onToggle, conversations, openId, name, onOpen, onStart, onPin, onRename, onDelete, onSettings }: SidebarProps) {
   const isFull = conversations.length >= MAX_CONVERSATIONS && !conversations.some(({ usedAt }) => usedAt === null);
+  // One that nobody has used yet is no trip. It appears with its first message.
+  const used = conversations.filter(({ usedAt }) => usedAt !== null);
   return (
     <div className={cn("flex h-full flex-col gap-5 py-4", expanded ? "px-4" : "items-center px-2")}>
       <div className={cn("flex items-center gap-3", !expanded && "flex-col")}>
@@ -76,12 +78,13 @@ export function Sidebar({ expanded, onToggle, conversations, openId, name, onOpe
       )}
       <nav aria-label="Conversations" className={cn("relative min-h-0 flex-1 overflow-y-auto", expanded && "-mx-1 px-1")}>
         {expanded && <h2 className="pb-2 text-sm font-semibold">Your trips</h2>}
-        {expanded && !onOpen && conversations.some(({ id }) => id !== openId) && (
+        {expanded && used.length === 0 && <Hint className="block">A trip appears here with your first message.</Hint>}
+        {expanded && !onOpen && used.some(({ id }) => id !== openId) && (
           <Hint className="block pb-2">The open trip isn't saved. Delete it before you open another one.</Hint>
         )}
         <TooltipProvider>
           <ul className={cn("grid gap-1", !expanded && "justify-items-center")}>
-            {conversations.map((conversation) => (
+            {used.map((conversation) => (
               <Trip
                 key={conversation.id}
                 conversation={conversation}
