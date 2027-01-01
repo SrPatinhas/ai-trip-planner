@@ -65,6 +65,17 @@ describe("numbers", () => {
 describe("private details in other languages", () => {
   it.each<[Language, string, string]>([
     ["pt", "Chamo-me Ana da Silva e quero ir a Roma", "Chamo-me [removed] e quero ir a Roma"],
+    ["pt", "Chamo-me Ana e procuro um voo para Roma", "Chamo-me [removed] e procuro um voo para Roma"],
+    ["es", "Me llamo Ana y busco un vuelo a Roma", "Me llamo [removed] y busco un vuelo a Roma"],
+    ["de", "Ich heiße Anna und möchte nach Rom", "Ich heiße [removed] und möchte nach Rom"],
+    ["fr", "Je m'appelle Marie et voudrais aller à Rome", "Je m'appelle [removed] et voudrais aller à Rome"],
+    ["it", "Mi chiamo Anna e cerco un volo per Roma", "Mi chiamo [removed] e cerco un volo per Roma"],
+    ["es", "Nombres: Ana García, José López", "Nombres: [removed]"],
+    ["es", "Nombres: ana garcía, josé lópez, y busco un vuelo", "Nombres: [removed], y busco un vuelo"],
+    ["es", "Me llamo Ana, quiero ir a Roma", "Me llamo [removed], quiero ir a Roma"],
+    ["de", "Ich bin am 3. Mai 1990 geboren", "Ich bin am [removed] geboren"],
+    ["fr", "je suis née en 1990 et voudrais aller à Rome", "je suis née en [removed] et voudrais aller à Rome"],
+    ["fr", "je suis né en 1990", "je suis né en [removed]"],
     ["es", "me llamo José García, nací el 3 de mayo de 1985", "me llamo [removed], nací [removed]"],
     ["fr", "Je m'appelle Zoé et mon passeport est AB123456", "Je m'appelle [removed] et mon passeport [removed]"],
     ["fr", "Je m'appelle Zoé Martin et j’aimerais aller à Rome", "Je m'appelle [removed] et j’aimerais aller à Rome"],
@@ -132,13 +143,19 @@ describe("a trip in another language", () => {
     expect(messages.find(({ role }) => role === "user")).toMatchObject({ text: "I want to go to Rome", local: "Quero ir a Roma" });
   });
 
-  it.each([["12/05", "12 May"], ["1.500 €", "1500 €"]])("normalizes %s without translation and keeps what was typed", async (written, english) => {
+  it.each([["12/05", "12 May"], ["1.500 €", "1500 €"], ["1.000.000,00 €", "1000000.00 €"]])("normalizes %s without translation and keeps what was typed", async (written, english) => {
     const toEnglish = vi.fn(async () => null);
     const { agent, read, state } = await start({ toEnglish });
     await agent.sendMessage(written);
     expect(read).toHaveBeenCalledWith(english, expect.anything(), expect.anything());
     expect(toEnglish).not.toHaveBeenCalled();
     expect((await state()).messages.find(({ role }) => role === "user")).toMatchObject({ text: english, local: written });
+  });
+
+  it("still removes a phone number before interpreting numeric input", async () => {
+    const { agent, state } = await start({});
+    await agent.sendMessage("+351 912 345 678");
+    expect((await state()).messages.find(({ role }) => role === "user")).toMatchObject({ text: "[removed]" });
   });
 
   it("shows a reply once it is translated, and keeps the English one for a changed price", async () => {
@@ -231,6 +248,9 @@ describe("a trip in another language", () => {
   it.each([
     ["pt", "chamo-me ana silva e quero ir a Roma", "chamo-me [removed] e quero ir a Roma"],
     ["es", "Nombres: Ana García y José López y quiero ir a Roma", "Nombres: [removed] y quiero ir a Roma"],
+    ["de", "Ich bin am 3. Mai 1990 geboren", "Ich bin am [removed] geboren"],
+    ["fr", "je suis née en 1990", "je suis née en [removed]"],
+    ["es", "Nombres: Ana García, José López", "Nombres: [removed]"],
     ["de", "Reisepassnummer C01X00T47", "Reisepassnummer [removed]"],
   ] as const)("redacts private details in %s before storage or translation", async (language, written, clean) => {
     const toEnglish = vi.fn(async () => null);

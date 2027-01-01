@@ -86,22 +86,27 @@ const BORN = {
   it: "nat[oa] il|nat[oa] nel|data di nascita",
 } as const;
 const NAMED = {
-  pt: "(?:o )?meu nome é|chamo-me|me chamo|nomes?:",
-  es: "mi nombre es|me llamo|nombres?:",
-  fr: "mon nom est|je m['’]appelle|noms?:",
-  de: "mein name ist|ich hei(?:ß|ss)e|namen?:",
-  it: "il mio nome è|mi chiamo|nom(?:e|i):",
+  pt: "(?:o )?meu nome é|chamo-me|me chamo|nome:",
+  es: "mi nombre es|me llamo|nombre:",
+  fr: "mon nom est|je m['’]appelle|nom:",
+  de: "mein name ist|ich hei(?:ß|ss)e|name:",
+  it: "il mio nome è|mi chiamo|nome:",
 } as const;
+const NAME_LIST = { pt: "nomes:", es: "nombres:", fr: "noms:", de: "namen:", it: "nomi:" } as const;
 const DOCUMENTS = "passaporte|pasaporte|passeport|reisepass(?:nummer)?|passnummer|passaporto|cart[ãa]o de cidad[ãa]o|dni|carte d['’]identité|personalausweis|carta d['’]identità";
 
 // These words signal that the sentence has moved on from the name.
 const AFTER_NAME = {
-  pt: "(?:e +)?(?:(?:eu|nós) +)?(?:quero|queremos|gostaria|preciso|vou|vamos|nasci)",
-  es: "(?:[ye] +)?(?:(?:yo|nosotros) +)?(?:quiero|queremos|quisiera|necesito|voy|vamos|nací)",
-  fr: "(?:et +)?(?:je|j['’]\\p{L}*|nous|mon +passeport|ma +carte)",
-  de: "(?:und +)?(?:ich|wir|geboren)",
-  it: "(?:e +)?(?:(?:io|noi) +)?(?:voglio|vogliamo|vorrei|devo|andiamo|sono)",
+  pt: "(?:e +)?(?:(?:eu|nós) +)?(?:quero|queremos|gostaria|preciso|procuro|procuramos|vou|vamos|nasci)",
+  es: "(?:[ye] +)?(?:(?:yo|nosotros) +)?(?:quiero|queremos|quisiera|necesito|busco|buscamos|voy|vamos|nací)",
+  fr: "(?:et +)?(?:je|j['’]\\p{L}*|nous|voudrais|voudrions|cherche|cherchons|mon +passeport|ma +carte)",
+  de: "(?:und +)?(?:ich|wir|möchte|möchten|suche|suchen|geboren)",
+  it: "(?:e +)?(?:(?:io|noi) +)?(?:voglio|vogliamo|vorrei|devo|cerco|cerchiamo|andiamo|sono)",
 } as const;
+
+// German can put the date before "geboren", including with a month in words.
+const GERMAN_MONTH = "(?:Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember)";
+const BEFORE_GEBOREN = `(?<![\\p{L}\\d./-])(\\d{1,2}\\.\\s*${GERMAN_MONTH}\\s+\\d{4}|\\d{1,2}[./-]\\d{1,2}[./-]\\d{2,4}|\\d{4}-\\d{1,2}-\\d{1,2})(\\s+geboren)(?!\\p{L})`;
 
 /**
  * Takes out names, birth dates and document numbers that are introduced in
@@ -111,12 +116,21 @@ const AFTER_NAME = {
 export function withoutForeignDetails(text: string, language: Language): string {
   if (language === "en") return text;
   const boundary = AFTER_NAME[language].replaceAll(" +", "\\s+");
-  return text
-    .replace(new RegExp(`(?<!\\p{L})(${DOCUMENTS})(?!\\p{L})[^.;!?\\n\\d]{0,25}?(?=[a-z]*\\d)[a-z0-9]{5,}`, "giu"), `$1 ${REMOVED}`)
-    .replace(new RegExp(`(?<!\\p{L})(${BORN[language]})(?!\\p{L})[^.;!?\\n\\d]{0,20}\\d{1,4}(?:[./ -]+(?:de |del )?[\\p{L}\\d]+\\.?(?:[./ -]*(?:de |del )?\\d{2,4})?)?`, "giu"), `$1 ${REMOVED}`)
-    // Redact whole names regardless of case, including particles and joined names.
-    .replace(
-      new RegExp(`(?<!\\p{L})(${NAMED[language]})\\s*\\p{L}[\\p{L}\\p{M}'’-]*(?:\\s+(?!(?:${boundary})(?!\\p{L}))\\p{L}[\\p{L}\\p{M}'’-]*)*`, "giu"),
-      `$1 ${REMOVED}`,
-    );
+  const nameWord = "\\p{L}[\\p{L}\\p{M}'’-]*";
+  const name = (label: string, separator: string) =>
+    new RegExp(`(?<!\\p{L})(${label})\\s*${nameWord}(?:${separator}(?!(?:${boundary})(?!\\p{L}))${nameWord})*`, "giu");
+  const birthAfter = `(?<!\\p{L})(${BORN[language]})(?!\\p{L})[^.;!?\\n\\d]{0,20}\\d{1,4}(?:[./ -]+(?:de |del )?[\\p{L}\\d]+\\.?(?:[./ -]*(?:de |del )?\\d{2,4})?)?`;
+  const birth = new RegExp(language === "de" ? `${BEFORE_GEBOREN}|${birthAfter}` : birthAfter, "giu");
+  const withoutDocuments = text
+    .replace(new RegExp(`(?<!\\p{L})(${DOCUMENTS})(?!\\p{L})[^.;!?\\n\\d]{0,25}?(?=[a-z]*\\d)[a-z0-9]{5,}`, "giu"), `$1 ${REMOVED}`);
+  const withoutBirthDates = language === "de"
+    ? withoutDocuments.replace(birth, (_match, before, born, label) => before ? `${REMOVED}${born}` : `${label} ${REMOVED}`)
+    : withoutDocuments.replace(birth, `$1 ${REMOVED}`);
+  const clean = language === "fr"
+    ? withoutBirthDates.replace(/(?<!\p{L})(n[ée]e?\s+en)\s+\d{4}(?!\d)/giu, `$1 ${REMOVED}`)
+    : withoutBirthDates;
+  return clean
+    // Only an explicit list label allows a comma to join names.
+    .replace(name(NAME_LIST[language], "(?:\\s*,\\s*|\\s+)"), `$1 ${REMOVED}`)
+    .replace(name(NAMED[language], "\\s+"), `$1 ${REMOVED}`);
 }
