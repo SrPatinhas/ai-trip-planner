@@ -213,8 +213,8 @@ export class LlmAssistant implements Assistant {
     });
     // The LLM sometimes misses a plain "skip Siena".
     const missed = removedStop(message, context.stops);
-    // And sometimes a plain "May or June?".
-    const compare = readCompare(output.compare) ?? (output.dates ? null : readPlainCompare(message, context.today));
+    // And sometimes a plain "May or June?", or it takes that for something else.
+    const compare = readCompare(output.compare) ?? readPlainCompare(message, context.today);
     const stops = output.stops?.length ? output.stops.slice(0, MAX_STOPS * 2) : missed ? [missed] : null;
     return { ...output, dates: readDates(output.dates), compare: compare && { options: compare.options, nights: output.compare?.nights }, view: readView(output.view), request: readRequest(output.request), stops, answer: checkedAnswer(output.answer, message) };
   }
