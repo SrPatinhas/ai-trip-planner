@@ -15,6 +15,7 @@ import { type Conversation, type ConversationSummary, forgetTrip, keepTrip } fro
 import { subscribeToPush, unsubscribeFromPush } from "../lib/notifications";
 import { type PlannerTab, stageOf } from "../lib/stage";
 import type { Send } from "../lib/unsent";
+import { useLanguage } from "../lib/use-language";
 import { workingOn } from "../lib/working";
 import { lockOn } from "./booking-lock";
 import { ActivityLog } from "./activity-log";
@@ -132,6 +133,11 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
     // The limits belong to the browser, so the agent has to know it first.
     void reportBrowser(openTrip).catch(console.error).then(refreshUsage);
   }, [agent, online, saved, openTrip]);
+
+  const { language } = useLanguage();
+  useEffect(() => {
+    if (online && openTrip) void agent.stub.setLanguage(language).catch(console.error);
+  }, [agent, online, openTrip, language]);
 
   const destination = trip?.details.destination ?? null;
   const country = (trip && placeOf(trip)?.country) ?? null;

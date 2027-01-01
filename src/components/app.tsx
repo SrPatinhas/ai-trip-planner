@@ -1,3 +1,4 @@
+import { isLanguage } from "../domain/language";
 import { useEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import {
@@ -13,6 +14,7 @@ import {
 } from "../lib/browser-id";
 import { isCurrency } from "../domain/currency";
 import { useSavedText } from "../lib/preferences";
+import { LanguageContext } from "../lib/use-language";
 import { ExchangeContext, useExchange } from "../lib/use-money";
 import { DeleteAll } from "./delete-all";
 import { DeleteConversation } from "./delete-conversation";
@@ -31,6 +33,8 @@ export function App() {
   const [deleting, setDeleting] = useState<Conversation>();
   const [renamingId, setRenamingId] = useState<string>();
   const [name, setName] = useSavedText("name", "");
+  const [savedLanguage, setLanguage] = useSavedText("language", "");
+  const language = isLanguage(savedLanguage) ? savedLanguage : "en";
   const [savedCurrency, setCurrency] = useSavedText("currency", "");
   const currency = isCurrency(savedCurrency) ? savedCurrency : null;
   const { exchange, failed } = useExchange(currency);
@@ -83,60 +87,64 @@ export function App() {
   }
 
   return (
-    <ExchangeContext value={exchange}>
-      <TripApp
-        // Everything on screen belongs to one conversation.
-        key={openId}
-        id={openId}
-        owner={owner}
-        saved={saved}
-        moved={moved}
-        summary={summary}
-        onDescribe={(summary, used) => void describeConversation(openId, summary, used).catch(console.error)}
-        sidebar={{
-          conversations,
-          openId,
-          name,
-          // Leaving a conversation that isn't saved would lose it.
-          onOpen: saved ? open : undefined,
-          onStart: saved ? start : undefined,
-          onPin: saved ? (id, pinned) => void pinConversation(id, pinned).catch(console.error) : undefined,
-          onRename: saved ? setRenamingId : undefined,
-          onDelete: saved ? (id) => setDeleting(conversations.find((conversation) => conversation.id === id)) : undefined,
-          onSettings: () => setSettings(true),
-        }}
-      />
-      {renaming && (
-        <RenameConversation
-          conversation={renaming}
-          onClose={() => setRenamingId(undefined)}
-          onRename={(name) => void renameConversation(renaming.id, name).catch(console.error)}
-        />
-      )}
-      {deleting && (
-        <DeleteConversation
-          conversation={deleting}
-          onClose={() => setDeleting(undefined)}
-          onDelete={async () => {
-            if (deleting.id === openId) await replace(openId);
+    <LanguageContext value={language}>
+      <ExchangeContext value={exchange}>
+        <TripApp
+          // Everything on screen belongs to one conversation.
+          key={openId}
+          id={openId}
+          owner={owner}
+          saved={saved}
+          moved={moved}
+          summary={summary}
+          onDescribe={(summary, used) => void describeConversation(openId, summary, used).catch(console.error)}
+          sidebar={{
+            conversations,
+            openId,
+            name,
+            // Leaving a conversation that isn't saved would lose it.
+            onOpen: saved ? open : undefined,
+            onStart: saved ? start : undefined,
+            onPin: saved ? (id, pinned) => void pinConversation(id, pinned).catch(console.error) : undefined,
+            onRename: saved ? setRenamingId : undefined,
+            onDelete: saved ? (id) => setDeleting(conversations.find((conversation) => conversation.id === id)) : undefined,
+            onSettings: () => setSettings(true),
           }}
-          onDeleted={() => setDeleting(undefined)}
         />
-      )}
-      <Settings
-        open={settings}
-        onOpenChange={setSettings}
-        name={name}
-        onName={setName}
-        currency={currency}
-        onCurrency={(next) => setCurrency(next ?? "")}
-        ratesOf={exchange?.date ?? null}
-        ratesFailed={failed}
-        onDeleteAll={() => {
-          setSettings(false);
-          setDeletingAll(true);
-        }}
-      />
-    </ExchangeContext>
+        {renaming && (
+          <RenameConversation
+            conversation={renaming}
+            onClose={() => setRenamingId(undefined)}
+            onRename={(name) => void renameConversation(renaming.id, name).catch(console.error)}
+          />
+        )}
+        {deleting && (
+          <DeleteConversation
+            conversation={deleting}
+            onClose={() => setDeleting(undefined)}
+            onDelete={async () => {
+              if (deleting.id === openId) await replace(openId);
+            }}
+            onDeleted={() => setDeleting(undefined)}
+          />
+        )}
+        <Settings
+          open={settings}
+          onOpenChange={setSettings}
+          name={name}
+          onName={setName}
+          language={language}
+          onLanguage={setLanguage}
+          currency={currency}
+          onCurrency={(next) => setCurrency(next ?? "")}
+          ratesOf={exchange?.date ?? null}
+          ratesFailed={failed}
+          onDeleteAll={() => {
+            setSettings(false);
+            setDeletingAll(true);
+          }}
+        />
+      </ExchangeContext>
+    </LanguageContext>
   );
 }

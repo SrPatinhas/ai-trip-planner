@@ -51,6 +51,8 @@ import { countryName, formatDate, formatDateRange, formatEuros, formatMoney, for
 import { canView, filtersSaid, type ListName, type ListView, MAX_SHOWN, sortSaid } from "../domain/list-view";
 import type { AiUse, DailyUsage } from "../domain/ai-use";
 import { type Limited, limitMessage, MAX_CALL_MINUTES, MAX_WATCHES } from "../domain/limits";
+import { LlmTranslator, type Translator } from "./translator";
+import { isLanguage, type Language, phraseIn, phraseInEnglish, withoutForeignDetails } from "../domain/language";
 import { removePrivateDetails } from "../domain/private-details";
 import { type Money, samePrice } from "../domain/money";
 import { flightQuoteKey, MAX_EARLIER, type EarlierPrice, stayQuoteKey } from "../domain/price-history";
@@ -300,6 +302,10 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
   private usageQueue: Promise<void> = Promise.resolve();
 
   private readonly assistant: Assistant = chooseAssistant(this.env);
+  /** Null without AI. The chat then only has its fixed texts in other languages. */
+  private readonly translator: Translator | null = this.assistant instanceof LlmAssistant ? LlmTranslator.onWorkersAI(this.env.AI) : null;
+  /** The replies that are being translated, by their IDs. */
+  private readonly translating = new Map<string, Promise<void>>();
   /** Stops searches that are still running when the trip is cleared. */
   private readonly searches = new AbortController();
 
@@ -393,6 +399,8 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
           moreStays: resumeAll(option.moreStays),
         })),
         busy: false,
+        // Nothing translates these any more.
+        messages: saved.messages.map(({ pending: _, ...message }) => message),
         details: { ...this.initialState.details, ...saved.details },
         flights: resume(saved.flights),
         transport: resume(saved.transport),
@@ -467,7 +475,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     // Removing private details can make a retained message longer than the original.
     if (!typed || (typed.length > MAX_MESSAGE_LENGTH && !(
       errorOf(this.state.messages, id) &&
-      this.state.messages.some((message) => message.id === id && message.role === "user" && message.text === text)
+      this.state.messages.some((message) => message.id === id && message.role === "user" && (message.local ?? message.text) === text)
     ))) throw new Error("Invalid message");
     // One that ended in an error can be sent again.
     const isKnown = () => this.state.messages.some((message) => message.id === id) && !errorOf(this.state.messages, id);
@@ -486,12 +494,13 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     let failure: unknown = null;
     await this.work(async () => {
       // From here on, only the cleaned message is stored and sent to the LLM.
-      const { text: message, removed } = removePrivateDetails(typed, this.tripToday());
+      const { text: written, removed: wasPrivate } = this.withoutPrivate(typed);
       this.update({ messages: this.state.messages.filter((earlier) => earlier.id !== id && earlier.error?.messageId !== id) });
       // What got no answer would only confuse the LLM.
       const history = this.state.messages.filter((earlier) => !earlier.error && !errorOf(this.state.messages, earlier.id));
       this.answering = { messageId: id, seen: seen ?? null };
-      this.say("user", message, id);
+      this.say("user", written, id);
+      const { text: message, removed } = await this.inEnglish(id, written, wasPrivate);
       // Without the LLM, so that it also works when the free AI is used up.
       if (asksForForm(message)) {
         this.update({ filling: true });
@@ -750,6 +759,67 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     const { messages } = this.state;
     const replies = messages.slice(messages.findLastIndex(({ role }) => role === "user") + 1);
     return forSpeech(replies.map(({ text }) => text).join(" "));
+  }
+
+  /** What the user writes and reads in the chat. What was said before stays as it is. */
+  @callable()
+  async setLanguage(language: Language): Promise<void> {
+    if (isLanguage(language) && language !== this.state.language) this.update({ language });
+  }
+
+  private withoutPrivate(text: string): { text: string; removed: boolean } {
+    const clean = removePrivateDetails(withoutForeignDetails(text, this.state.language), this.tripToday()).text;
+    return { text: clean, removed: clean !== text };
+  }
+
+  /** The English for what the user wrote, which everything after this works with. The chat keeps their own words. */
+  private async inEnglish(id: string, written: string, removed: boolean): Promise<{ text: string; removed: boolean }> {
+    const { language, messages } = this.state;
+    // A number or the name of something on screen needs no translation, and a translation could change the name.
+    const isPlain = !/\p{L}/u.test(written) || (unclearPlace(this.state)?.choices ?? []).some((choice) => choice.toLowerCase() === written.trim().toLowerCase());
+    if (language === "en" || isPlain) return { text: written, removed };
+    let english = phraseInEnglish(written, language);
+    if (english === null && this.translator) {
+      const asked = messages.findLast(({ role, error }) => role === "assistant" && !error)?.text ?? null;
+      try {
+        english = await this.translator.toEnglish(written, language, asked, (use) => this.countAi(use));
+      } catch (error) {
+        // The user can't be told more than that there is no AI left.
+        if (isAiUsedUp(error)) throw error;
+        console.error("Could not translate a message", error);
+      }
+    }
+    // The LLM that reads the message knows these languages too, only less reliably.
+    if (english === null || english === written) return { text: written, removed };
+    const clean = removePrivateDetails(english, this.tripToday());
+    this.change(id, { text: clean.text, ...(!clean.removed && { local: written }) });
+    return { text: clean.text, removed: removed || clean.removed };
+  }
+
+  /** Translates the replies that wait for it. One that can't be translated stays in English. */
+  private async translateReplies(): Promise<void> {
+    const { language, messages } = this.state;
+    const waiting = messages.filter(({ pending }) => pending);
+    for (const { id, text } of waiting) {
+      if (this.translating.has(id)) continue;
+      const work = (async () => {
+        let local: string | null = null;
+        try {
+          // The user may have gone back to English in the meantime.
+          if (language !== "en") local = await this.translator!.fromEnglish(text, language, (use) => this.countAi(use));
+        } catch (error) {
+          this.recordAiRefusal(error);
+          console.error("Could not translate a reply", error);
+        }
+        this.change(id, { pending: undefined, ...(local && { local }) });
+      })().finally(() => this.translating.delete(id));
+      this.translating.set(id, work);
+    }
+    await Promise.all(waiting.map(({ id }) => this.translating.get(id)));
+  }
+
+  private change(id: string, changes: Partial<ChatMessage>): void {
+    this.update({ messages: this.state.messages.map((message) => (message.id === id ? { ...message, ...changes } : message)) });
   }
 
   /** Opens or closes the form in the chat. */
@@ -1728,7 +1798,8 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     this.refusal = null;
     let refusal: string | null = null;
     this.current = this.finish(action, onFailure).then(() => {
-      refusal = this.refusal;
+      const { messages } = this.state;
+      refusal = messages.findLast(({ text }) => text === this.refusal)?.local ?? this.refusal;
     });
     await this.current;
     return refusal;
@@ -1752,6 +1823,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       this.refusal = text;
       this.say("assistant", text, undefined, this.answering ?? { messageId: null, seen: null });
     } finally {
+      await this.translateReplies();
       this.answering = null;
       this.update({ busy: false });
     }
@@ -2745,8 +2817,14 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
   }
 
   private say(role: ChatMessage["role"], text: string, id: string = crypto.randomUUID(), error?: ChatMessage["error"]): void {
-    const message: ChatMessage = { id, role, text, ...(error && { error }) };
+    const { language, busy } = this.state;
+    const isForeign = role === "assistant" && language !== "en";
+    const local = isForeign ? phraseIn(text, language) : null;
+    const pending = isForeign && local === null && this.translator !== null;
+    const message: ChatMessage = { id, role, text, ...(local && { local }), ...(pending && { pending }), ...(error && { error }) };
     this.update({ messages: [...this.state.messages, message].slice(-MAX_MESSAGES) });
+    // An action translates what it said once it is done. Anything else has nobody waiting for it.
+    if (pending && !busy) this.ctx.waitUntil(this.translateReplies());
   }
 
   private update(changes: Partial<TripState>): void {

@@ -1,5 +1,6 @@
 import { CURRENCIES, type Currency, isCurrency } from "../domain/currency";
 import { formatDate } from "../domain/format";
+import { isLanguage, type Language, LANGUAGES } from "../domain/language";
 import { Field, Hint } from "./section";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogTitle } from "./ui/dialog";
@@ -14,6 +15,8 @@ interface SettingsProps {
   onOpenChange: (open: boolean) => void;
   name: string;
   onName: (name: string) => void;
+  language: Language;
+  onLanguage: (language: Language) => void;
   /** Null for the currency of each provider. */
   currency: Currency | null;
   onCurrency: (currency: Currency | null) => void;
@@ -23,7 +26,7 @@ interface SettingsProps {
   onDeleteAll: () => void;
 }
 
-export function Settings({ open, onOpenChange, name, onName, currency, onCurrency, ratesOf, ratesFailed, onDeleteAll }: SettingsProps) {
+export function Settings({ open, onOpenChange, name, onName, language, onLanguage, currency, onCurrency, ratesOf, ratesFailed, onDeleteAll }: SettingsProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
@@ -33,6 +36,21 @@ export function Settings({ open, onOpenChange, name, onName, currency, onCurrenc
             <Input value={name} maxLength={40} autoComplete="off" onChange={(event) => onName(event.target.value)} />
           </Field>
           <Hint>Shown in the sidebar. It stays in this browser and is never sent.</Hint>
+        </div>
+        <div className="grid gap-1">
+          <Field label="Language of the chat">
+            <NativeSelect value={language} onChange={({ target }) => isLanguage(target.value) && onLanguage(target.value)}>
+              {Object.entries(LANGUAGES).map(([code, name]) => (
+                <NativeSelectOption key={code} value={code} lang={code}>
+                  {name}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          </Field>
+          <Hint>
+            Write in it, and the planner answers in it. The trip planner and the lists stay in English. Each translation uses some of the
+            free AI of the day.
+          </Hint>
         </div>
         <div className="grid gap-1">
           <Field label="Show prices in">

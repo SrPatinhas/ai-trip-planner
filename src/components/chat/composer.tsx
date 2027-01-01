@@ -1,6 +1,7 @@
 import { PencilLine, Send } from "lucide-react";
 import { type FormEvent, type KeyboardEvent, useId } from "react";
 import { MAX_MESSAGE_LENGTH } from "../../agent/state";
+import { useLanguage } from "../../lib/use-language";
 import { Hint } from "../section";
 import { Button } from "../ui/button";
 import { Textarea } from "../ui/textarea";
@@ -18,6 +19,7 @@ interface ComposerProps {
 export function Composer({ draft, busy, onDraft, onSubmit, onForm }: ComposerProps) {
   const id = useId();
   const hint = useId();
+  const { t } = useLanguage();
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -35,7 +37,7 @@ export function Composer({ draft, busy, onDraft, onSubmit, onForm }: ComposerPro
     <>
       <form className="flex items-end gap-2" onSubmit={submit}>
         <label className="sr-only" htmlFor={id}>
-          Message
+          {t("Message")}
         </label>
         <Textarea
           id={id}
@@ -43,7 +45,7 @@ export function Composer({ draft, busy, onDraft, onSubmit, onForm }: ComposerPro
           className="max-h-40 min-h-11 py-2.5"
           value={draft}
           maxLength={MAX_MESSAGE_LENGTH}
-          placeholder="Lisbon to Rome, 12 to 16 May, 2 people, €900"
+          placeholder={t("Lisbon to Rome, 12 to 16 May, 2 people, €900")}
           autoComplete="off"
           enterKeyHint="send"
           aria-describedby={hint}
@@ -52,15 +54,15 @@ export function Composer({ draft, busy, onDraft, onSubmit, onForm }: ComposerPro
         />
         <Button type="submit" size="lg" aria-disabled={busy || !draft.trim()}>
           <Send aria-hidden />
-          Send
+          {t("Send")}
         </Button>
       </form>
       <div className="flex min-h-8 flex-wrap items-center justify-between gap-x-4">
-        <Hint id={hint}>Please leave out names, birth dates and contact details.</Hint>
+        <Hint id={hint}>{t("Please leave out names, birth dates and contact details.")}</Hint>
         {onForm && (
           <Button variant="ghost" size="sm" className="-mr-2" onClick={onForm}>
             <PencilLine aria-hidden />
-            Fill in a form
+            {t("Fill in a form")}
           </Button>
         )}
       </div>

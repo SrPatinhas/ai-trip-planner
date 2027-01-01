@@ -1,7 +1,7 @@
 import { Hand, Mic, MicOff, PhoneOff, Volume2, VolumeX } from "lucide-react";
 import { Fragment, type ReactNode, useRef } from "react";
 import { cn } from "@/lib/utils";
-import { type Searches, shownList, shownListId, type TripState, WELCOME, withoutWelcome } from "../../agent/state";
+import { type Searches, shownList, shownListId, type TripState, WELCOME, shownMessages } from "../../agent/state";
 import { DAILY_LIMITS, MAX_CALL_MINUTES } from "../../domain/limits";
 import { quickActions } from "../../lib/quick-actions";
 import type { PlannerTab } from "../../lib/stage";
@@ -18,6 +18,7 @@ import { Button } from "../ui/button";
 import { describeCall } from "./call-bar";
 import { useCall } from "./call-provider";
 import { Orb } from "./orb";
+import { shownText, useLanguage } from "../../lib/use-language";
 import { useMoney } from "../../lib/use-money";
 
 interface VoiceModeProps {
@@ -45,8 +46,10 @@ export function VoiceMode({ conversationId, trip, onSend, onChoose, onSearch, on
   const { failed, send, discard, say } = useUnsent(conversationId, onSend, trip.messages);
   const view = useRef<HTMLDivElement>(null);
   const list = shownList(trip);
-  const messages = withoutWelcome(trip.messages);
-  const working = workingOn(trip);
+  const messages = shownMessages(trip);
+  const { t } = useLanguage();
+  const doing = workingOn(trip);
+  const working = doing && t(doing);
   const actions = { busy: trip.busy, onRetry: send, onDiscard: discard, next: view };
   const unsent = failed.filter(({ id }) => !trip.messages.some((message) => message.id === id));
   const lines = messages.slice(-(list || form ? LINES_WITH_CARDS : LINES));
@@ -66,7 +69,7 @@ export function VoiceMode({ conversationId, trip, onSend, onChoose, onSearch, on
           <p role="status" className="text-lg font-semibold">
             {working && !call.inCall ? working : trip.demo ? "Calls are off in demo mode" : describeCall(call, working)}
           </p>
-          {lines.length + unsent.length === 0 && !trip.busy && !form && <p className="max-w-md text-center text-balance text-muted-foreground">{WELCOME}</p>}
+          {lines.length + unsent.length === 0 && !trip.busy && !form && <p className="max-w-md text-center text-balance text-muted-foreground">{t(WELCOME)}</p>}
           {trip.research?.status === "searching" && <ResearchTasks research={trip.research} />}
           <ol className="grid w-full gap-2 text-center" aria-live="polite" aria-label="Last messages">
             {lines.map((message, index) =>
@@ -78,7 +81,7 @@ export function VoiceMode({ conversationId, trip, onSend, onChoose, onSearch, on
                   className={cn("wrap-anywhere", index === lines.length - 1 ? "text-lg" : "text-sm text-muted-foreground")}
                 >
                   <span className="font-semibold">{message.role === "user" ? "You: " : "Planner: "}</span>
-                  {message.role === "user" ? message.text : pricesIn(message.text)}
+                  {message.role === "user" ? shownText(message) : pricesIn(shownText(message))}
                 </li>
               ),
             )}

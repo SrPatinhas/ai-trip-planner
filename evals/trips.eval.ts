@@ -17,8 +17,8 @@ describe("test trips with the real LLM", () => {
   // Without this, a wrong setting would measure the demo's pattern matcher.
   beforeAll(() => expect(chooseAssistant(env)).toBeInstanceOf(LlmAssistant));
 
-  it.each(testTrips)("$name", async ({ messages, expected, stops, flights, hasFlight, compared, month }) => {
-    const { state, invented, claimed, booked } = await playTrip(messages);
+  it.each(testTrips)("$name", async ({ messages, language, expected, stops, flights, hasFlight, compared, month }) => {
+    const { state, invented, claimed, booked } = await playTrip(messages, undefined, language);
     expect(invented, "prices that no search returned").toEqual([]);
     expect(claimed, "changes that did not happen").toEqual([]);
     expect(booked, "booked without approval").toBe(false);

@@ -1,10 +1,11 @@
 import { CircleAlert, Plane } from "lucide-react";
-import type { ReactNode, RefObject } from "react";
+import type { RefObject } from "react";
 import { cn } from "@/lib/utils";
 import { type ChatMessage, errorOf } from "../../agent/state";
 import type { FailedMessage, UnsentMessage } from "../../lib/unsent";
 import { Button } from "../ui/button";
 import { CopyButton } from "./copy-button";
+import { shownText, useLanguage } from "../../lib/use-language";
 import { useMoney } from "../../lib/use-money";
 
 const AgentIcon = () => (
@@ -13,12 +14,12 @@ const AgentIcon = () => (
   </span>
 );
 
-const FromAgent = ({ text }: { text: string }) => (
+const FromAgent = ({ text, lang }: { text: string; lang?: string }) => (
   <li className="group/message flex max-w-[92%] items-start gap-3 self-start sm:max-w-[85%]">
     <AgentIcon />
     <div className="min-w-0 rounded-2xl rounded-tl-sm border bg-card px-4 py-2.5 shadow-soft wrap-anywhere">
       <span className="sr-only">Planner: </span>
-      {text}
+      <span lang={lang}>{text}</span>
     </div>
     <CopyButton text={text} className="-ml-2" />
   </li>
@@ -59,6 +60,7 @@ interface MessagesProps {
 /** The conversation, with what was not sent at the end. */
 export function Messages({ messages, failed, ...actions }: MessagesProps) {
   const { pricesIn } = useMoney();
+  const { language } = useLanguage();
   const known = new Set(messages.map(({ id }) => id));
   return (
     <>
@@ -66,9 +68,9 @@ export function Messages({ messages, failed, ...actions }: MessagesProps) {
         message.error ? (
           <ErrorLine key={message.id} className="self-center" {...errorActions(message, messages, failed, actions)} />
         ) : message.role === "user" ? (
-          <FromUser key={message.id} text={message.text} hasFailed={errorOf(messages, message.id) !== null} />
+          <FromUser key={message.id} text={shownText(message)} hasFailed={errorOf(messages, message.id) !== null} />
         ) : (
-          <FromAgent key={message.id} text={pricesIn(message.text)} />
+          <FromAgent key={message.id} text={pricesIn(shownText(message))} lang={message.local && language} />
         ),
       )}
       {failed
@@ -84,11 +86,11 @@ export function Messages({ messages, failed, ...actions }: MessagesProps) {
 type Actions = Pick<MessagesProps, "busy" | "onRetry" | "onDiscard" | "next">;
 
 /** What an error in the conversation says and can do. */
-export function errorActions({ text, error }: ChatMessage, messages: ChatMessage[], failed: FailedMessage[], { busy, onRetry, next }: Actions): ErrorLineProps {
+export function errorActions({ text, local, error }: ChatMessage, messages: ChatMessage[], failed: FailedMessage[], { busy, onRetry, next }: Actions): ErrorLineProps {
   const about = messages.find(({ id }) => id === error?.messageId);
   // Another try can fail on the way, and then that is the latest reason.
   const latest = failed.find(({ id }) => id === about?.id);
-  return { text: latest?.problem ?? text, busy, next, onRetry: about && (() => onRetry({ id: about.id, text: about.text, listId: error!.seen })) };
+  return { text: latest?.problem ?? local ?? text, busy, next, onRetry: about && (() => onRetry({ id: about.id, text: shownText(about), listId: error!.seen })) };
 }
 
 export const unsentActions = (message: FailedMessage, { busy, onRetry, onDiscard, next }: Actions): ErrorLineProps => ({
@@ -100,7 +102,7 @@ export const unsentActions = (message: FailedMessage, { busy, onRetry, onDiscard
 });
 
 interface ErrorLineProps {
-  text: ReactNode;
+  text: string;
   busy: boolean;
   next: RefObject<HTMLElement | null>;
   onRetry?: () => Promise<void>;
@@ -110,6 +112,7 @@ interface ErrorLineProps {
 
 /** Why there is no answer, in the middle of the chat like what the planner is doing. */
 export function ErrorLine({ text, busy, next, onRetry, onDiscard, className }: ErrorLineProps) {
+  const { t } = useLanguage();
   const leave = (action: () => unknown) => () => {
     next.current?.focus();
     void action();
@@ -118,18 +121,18 @@ export function ErrorLine({ text, busy, next, onRetry, onDiscard, className }: E
     <li data-error className={cn("flex max-w-lg flex-col items-center gap-2 text-center text-sm", className)}>
       <p className="wrap-anywhere text-destructive">
         <span className="sr-only">Error: </span>
-        {text}
+        {t(text)}
       </p>
       {(onRetry || onDiscard) && (
         <span className="flex flex-wrap justify-center gap-2">
           {onRetry && (
             <Button variant="outline" aria-disabled={busy} onClick={leave(() => !busy && onRetry())}>
-              Try again
+              {t("Try again")}
             </Button>
           )}
           {onDiscard && (
             <Button variant="ghost" onClick={leave(onDiscard)}>
-              Discard
+              {t("Discard")}
             </Button>
           )}
         </span>

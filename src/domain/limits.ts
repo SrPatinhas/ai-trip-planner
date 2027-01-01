@@ -3,7 +3,7 @@
  * covers everyone, so strangers cannot use up the accounts behind the app.
  */
 export const DAILY_LIMITS = {
-  /** Each message is one LLM call of about 45 Neurons, so 200 stay near the 10,000 free ones. */
+  /** Each message is one LLM call of about 45 Neurons, so 200 stay near the 10,000 free ones. In another language than English it also takes two translations. */
   messages: { browser: 60, total: 200 },
   flights: { browser: 20, total: 200 },
   stays: { browser: 20, total: 200 },
