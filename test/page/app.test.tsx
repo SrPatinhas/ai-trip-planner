@@ -8,6 +8,7 @@ import { BookingsLeft } from "../../src/components/bookings-left";
 import type { SidebarContent } from "../../src/components/layout/sidebar";
 import { Sidebar } from "../../src/components/layout/sidebar";
 import type { BookingItem } from "../../src/domain/booking";
+import { unsubscribeFromPush } from "../../src/lib/notifications";
 import { connectTrip } from "../../src/lib/all-trips";
 import * as browser from "../../src/lib/browser-id";
 
@@ -192,6 +193,19 @@ describe("deleting one chat of the list", () => {
     expect(screen.queryByText("Rome")).toBeNull();
     // It was the only trip, and the new chat is none yet, so the traveller details go too.
     expect(localStorage.getItem("trip-planner:party")).toBeNull();
+  });
+
+  it("forgets the trip in this browser even when its notifications can't be turned off", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(unsubscribeFromPush).mockRejectedValueOnce(new Error("no service worker"));
+    render(<App />);
+    const first = await openId();
+    await act(() => use(first, `trip-${first}`));
+    await userEvent.click(await screen.findByRole("button", { name: "Options for Rome" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Delete it" }));
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect((await browser.openBrowser()).conversations.map(({ id }) => id)).not.toContain(first);
   });
 
   it("shows the bookings that would stay behind, and names them to the server", async () => {

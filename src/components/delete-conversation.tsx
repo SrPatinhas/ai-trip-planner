@@ -65,8 +65,10 @@ export function DeleteConversation({ conversation, onClose, onDelete, onDeleted 
       // When another trip answered, the saved one is gone: its deletion finished after an earlier try gave up.
       const gone = savedTrip && savedTrip !== tripId ? [tripId, savedTrip] : [tripId];
       for (const one of gone) {
-        await unsubscribeFromPush(one);
-        await forgetTrip(id, one);
+        // One that fails must not keep the other from being cleaned up.
+        const results = await Promise.allSettled([unsubscribeFromPush(one), forgetTrip(id, one)]);
+        const failed = results.find((result) => result.status === "rejected");
+        if (failed) throw failed.reason;
       }
       deleted.current = true;
       onDeleted();
