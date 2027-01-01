@@ -26,6 +26,8 @@ export interface Conversation {
   lastMessageId: string | null;
   /** When something last happened, or null for a conversation that nobody has used. */
   usedAt: number | null;
+  /** The trip this replacement can be rolled back to, until someone else opens the replacement. */
+  rollbackFor?: string;
   /** What the user calls it. Without one, it has the name of the destination. */
   name?: string;
   /** Kept above the others. */
@@ -69,6 +71,14 @@ const latestFirst = (list: Conversation[]) =>
 const pinnedFirst = (list: Conversation[]) =>
   latestFirst(list).sort((a, b) => Number(b.pinned ?? false) - Number(a.pinned ?? false));
 
+/** Adopting a replacement protects it from rollback without counting as use. */
+function adoptConversation(list: Conversation[], open: Conversation): Conversation[] {
+  if (open.rollbackFor === undefined) return list;
+  const adopted = { ...open };
+  delete adopted.rollbackFor;
+  return list.map((conversation) => conversation === open ? adopted : conversation);
+}
+
 /**
  * The conversations of this browser, with at least one in them.
  *
@@ -76,7 +86,7 @@ const pinnedFirst = (list: Conversation[]) =>
  * transactions one at a time across tabs. Two tabs that open together
  * therefore always get the same first conversation.
  */
-export async function openBrowser(): Promise<Browser> {
+export async function openBrowser({ adoptOpen = false }: { adoptOpen?: boolean } = {}): Promise<Browser> {
   try {
     const browser = await withStore(async (store) => {
       const { list, openId } = await readConversations(store);
@@ -84,10 +94,11 @@ export async function openBrowser(): Promise<Browser> {
       const owner = typeof savedOwner === "string" ? savedOwner : crypto.randomUUID();
       const open = list.find(({ id }) => id === openId) ?? list[0] ?? newConversation();
       if (list.length === 0) list.push(open);
+      const conversations = adoptOpen ? adoptConversation(list, open) : list;
       store.put(owner, OWNER);
-      store.put(list, CONVERSATIONS);
+      store.put(conversations, CONVERSATIONS);
       store.put(open.id, OPEN);
-      return { owner, conversations: pinnedFirst(list), openId: open.id };
+      return { owner, conversations: pinnedFirst(conversations), openId: open.id };
     });
     return { ...browser, saved: true };
   } catch (error) {
@@ -102,40 +113,44 @@ export async function openBrowser(): Promise<Browser> {
  * undefined when the list is full. `replacing` names one that is about to be
  * deleted, so that the new one always fits.
  */
-export const startConversation = (replacing?: string): Promise<string | undefined> => start(replacing);
-
-/** Makes room for a trip being deleted and records the replacement ID only if this call created it. */
-export async function startReplacement(replacing: string) {
-  const candidate = crypto.randomUUID();
-  const openId = await start(replacing, candidate);
-  return { openId, createdId: openId === candidate ? candidate : undefined };
+export async function startConversation(replacing?: string): Promise<string | undefined> {
+  return (await chooseConversation(replacing)).id;
 }
 
-const start = (replacing?: string, candidate?: string): Promise<string | undefined> =>
-  change((list) => {
+/** Starts a replacement and tells the deletion dialog if it owns the new conversation. */
+export const startReplacement = (replacing: string) => chooseConversation(replacing);
+
+async function chooseConversation(replacing?: string) {
+  let created = false;
+  const id = await change((list) => {
     const unused = list.find(({ id, usedAt }) => usedAt === null && id !== replacing);
-    if (unused) return { list, openId: unused.id };
+    if (unused) return { list: adoptConversation(list, unused), openId: unused.id };
     if (list.length >= MAX_CONVERSATIONS && !replacing) return { list };
-    const conversation = newConversation(candidate);
+    const conversation = newConversation();
+    if (replacing) conversation.rollbackFor = replacing;
+    created = true;
     return { list: [...list, conversation], openId: conversation.id };
   });
+  return { id, created };
+}
 
 /**
- * Takes back a replacement when the deletion did not happen and the list would
- * stay above its limit. Returns the conversation to open again, if so.
+ * Takes back a replacement when the deletion failed, the list is over its
+ * limit, and nobody has adopted or used the replacement. Returns the trip to reopen.
  */
 export const undoReplacement = (kept: string, replacement: string): Promise<string | undefined> =>
-  change((list, savedOpenId) => {
-    if (list.length <= MAX_CONVERSATIONS || !list.some(({ id, usedAt }) => id === replacement && usedAt === null)) return { list };
-    const rest = list.filter(({ id }) => id !== replacement);
-    const openId = rest.find(({ id }) => id === kept)?.id
-      ?? (savedOpenId === replacement ? latestFirst(rest)[0]?.id : savedOpenId);
-    return { list: rest, openId };
+  change((list) => {
+    if (list.length <= MAX_CONVERSATIONS || !list.some(({ id }) => id === kept)) return { list };
+    const extra = list.find(({ id, usedAt, rollbackFor }) => id === replacement && usedAt === null && rollbackFor === kept);
+    return extra ? { list: list.filter((conversation) => conversation !== extra), openId: kept } : { list };
   });
 
 /** Remembers which conversation to open after a refresh. */
 export async function rememberOpen(id: string): Promise<void> {
-  await change((list) => ({ list, openId: list.find((conversation) => conversation.id === id)?.id }));
+  await change((list) => {
+    const open = list.find((conversation) => conversation.id === id);
+    return open ? { list: adoptConversation(list, open), openId: id } : { list };
+  });
 }
 
 /** Keeps a conversation above the others, or no longer. */
