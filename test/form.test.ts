@@ -18,6 +18,13 @@ describe("asking for the form", () => {
   });
 });
 
+it("answers quickly for a message that is made to be slow", () => {
+  const start = performance.now();
+  expect(asksForForm(`${"see a form, please, ".repeat(25)}x`)).toBe(false);
+  expect(asksForForm(`${"see a form, please, ".repeat(25)}see a form`)).toBe(true);
+  expect(performance.now() - start).toBeLessThan(1_000);
+});
+
 describe("the form in the chat", () => {
   it.each([
     "I want to fill it in manually",
