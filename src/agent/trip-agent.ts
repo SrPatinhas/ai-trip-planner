@@ -299,7 +299,13 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
   /** Stops searches that are still running when the trip is cleared. */
   private readonly searches = new AbortController();
 
-  override transcriber: Transcriber | undefined = this.env.AI && meteredTranscriber(new WorkersAIFluxSTT(this.env.AI), (use) => this.countAi(use));
+  override transcriber: Transcriber | undefined = this.env.AI && meteredTranscriber(
+    new WorkersAIFluxSTT(this.env.AI),
+    (use) => this.countAi(use),
+    (error) => {
+      if (isAiUsedUp(error)) this.report(() => this.usage.aiUsedUp());
+    },
+  );
   override tts: TTSProvider | undefined = this.env.AI && meteredSpeech(new WorkersAITTS(this.env.AI), (use) => this.countAi(use));
 
   /** The connection that is on a call, and the timer that ends it. */
@@ -449,8 +455,12 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
   @callable()
   async sendMessage(text: string, seen?: string | null, messageId?: string): Promise<string | null> {
     const typed = typeof text === "string" ? text.trim() : "";
-    if (!typed || typed.length > MAX_MESSAGE_LENGTH) throw new Error("Invalid message");
     const id = isRandomId(messageId) ? messageId : crypto.randomUUID();
+    // Removing private details can make a retained message longer than the original.
+    if (!typed || (typed.length > MAX_MESSAGE_LENGTH && !(
+      errorOf(this.state.messages, id) &&
+      this.state.messages.some((message) => message.id === id && message.role === "user" && message.text === text)
+    ))) throw new Error("Invalid message");
     // One that ended in an error can be sent again.
     const isKnown = () => this.state.messages.some((message) => message.id === id) && !errorOf(this.state.messages, id);
     if (isKnown()) return null;

@@ -1,8 +1,9 @@
 import { runInDurableObject } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
 import { getAgentByName } from "agents";
+import { WorkersAIFluxSTT } from "agents/voice";
 import { MockLanguageModelV4 } from "ai/test";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { meteredSpeech, meteredTranscriber } from "../src/agent/ai-meter";
 import { LlmAssistant } from "../src/agent/assistant";
 import type { TripAgent } from "../src/agent/trip-agent";
@@ -52,6 +53,19 @@ describe("counting what the AI does", () => {
     await llm(answer).read("hi", context, (use) => used.push(use));
     expect(used[0]!.read).toBeGreaterThan(1000);
     expect(used[0]!.written).toBeGreaterThan(50);
+  });
+
+  it("observes a provider refusal without swallowing the voice startup failure", async () => {
+    const error = new Error("4006: you have used up your daily free allocation");
+    const ai = { run: async () => { throw error; } } as unknown as Ai;
+    const onUse = vi.fn();
+    const observe = vi.fn();
+    const onFatalError = vi.fn();
+    const session = meteredTranscriber(new WorkersAIFluxSTT(ai), onUse, observe).createSession({ onFatalError });
+    await expect(session.waitUntilReady!()).rejects.toBe(error);
+    expect(observe).toHaveBeenCalledExactlyOnceWith(error);
+    expect(onFatalError).toHaveBeenCalledExactlyOnceWith(error);
+    expect(onUse).not.toHaveBeenCalled();
   });
 
   it("measures speech by its length, and not what failed", async () => {

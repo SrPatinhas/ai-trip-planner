@@ -16,14 +16,16 @@ beforeEach(() => void (call.inCall = false));
 
 it("shows what is used and left, and opens to the rest", async () => {
   const onRefresh = vi.fn();
-  render(<UsageMeter usage={usage({ read: 30_000, written: 1_000 })} busy={false} onRefresh={onRefresh} />);
+  render(<UsageMeter usage={{ ...usage({ read: 30_000, written: 1_000 }), left: { ...left, prices: 1, manualPrices: 0 } }} busy={false} onRefresh={onRefresh} />);
   expect(line()).toContain("About 1,005 of 10,000 free Neurons used today · 60 messages left");
-  expect(onRefresh).not.toHaveBeenCalled();
+  expect(onRefresh).toHaveBeenCalledTimes(1);
   await userEvent.click(screen.getByRole("button"));
   expect(screen.getByText(/30,000 tokens read, 1,000 written: about 1,005 Neurons/)).toBeTruthy();
   expect(screen.getByText("Flight searches").nextElementSibling!.textContent).toBe("20");
   expect(screen.getByText(/estimate for everyone on this site/)).toBeTruthy();
-  expect(onRefresh).toHaveBeenCalledTimes(1);
+  expect(screen.getByText("Price checks").nextElementSibling!.textContent).toBe("1");
+  expect(screen.getByText('Checks with "Check now"').nextElementSibling!.textContent).toBe("0");
+  expect(onRefresh).toHaveBeenCalledTimes(2);
 });
 
 it("says in words that little or nothing is left", () => {
@@ -46,6 +48,7 @@ it("reads the numbers again after each answer and each call", () => {
   const onRefresh = vi.fn();
   const show = (busy: boolean) => <UsageMeter usage={usage()} busy={busy} onRefresh={onRefresh} />;
   const { rerender } = render(show(false));
+  onRefresh.mockClear();
   rerender(show(true));
   expect(onRefresh).not.toHaveBeenCalled();
   rerender(show(false));
@@ -55,4 +58,25 @@ it("reads the numbers again after each answer and each call", () => {
   call.inCall = false;
   rerender(show(false));
   expect(onRefresh).toHaveBeenCalledTimes(2);
+});
+
+it("refreshes at midnight UTC while the page stays open", () => {
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(new Date("2027-01-01T23:59:59Z"));
+    const onRefresh = vi.fn();
+    const { unmount } = render(<UsageMeter usage={usage({ usedUp: true })} busy={false} onRefresh={onRefresh} />);
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(999);
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(1);
+    expect(onRefresh).toHaveBeenCalledTimes(2);
+    vi.advanceTimersByTime(86_400_000);
+    expect(onRefresh).toHaveBeenCalledTimes(3);
+    unmount();
+    vi.advanceTimersByTime(86_400_000);
+    expect(onRefresh).toHaveBeenCalledTimes(3);
+  } finally {
+    vi.useRealTimers();
+  }
 });

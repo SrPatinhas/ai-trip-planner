@@ -11,8 +11,7 @@ const LOW = 0.8;
 /** How often the numbers are read during a call, which uses the AI all the time. */
 const CALL_REFRESH_MS = 20_000;
 
-/** "Check now" is left out, because it is a part of the price checks. */
-const SHOWN = ["messages", "calls", "flights", "stays", "comparisons", "experiences", "transport", "places", "prices", "bookings"] as const satisfies Limited[];
+const SHOWN = ["messages", "calls", "flights", "stays", "comparisons", "experiences", "transport", "places", "prices", "manualPrices", "bookings"] as const satisfies Limited[];
 
 const number = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 0 });
 const time = new Intl.DateTimeFormat("en-GB", { timeStyle: "short" });
@@ -45,6 +44,22 @@ export function UsageMeter({ usage, busy, onRefresh }: UsageMeterProps) {
       refresh.current();
     };
   }, [inCall]);
+
+  // TripApp fetches the first report after identifying the browser.
+  const hasRetainedUsage = useRef(usage !== null);
+  useEffect(() => {
+    if (hasRetainedUsage.current) refresh.current();
+    let timer: ReturnType<typeof setTimeout>;
+    const schedule = () => {
+      const now = new Date();
+      timer = setTimeout(() => {
+        refresh.current();
+        schedule();
+      }, nextReset(now).getTime() - now.getTime());
+    };
+    schedule();
+    return () => clearTimeout(timer);
+  }, []);
 
   useEffect(() => {
     // Someone else can have used something in the meantime, or a new day started.
