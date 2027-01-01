@@ -1,18 +1,21 @@
 import { runInDurableObject } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
+import { JSONParseError, NoObjectGeneratedError } from "ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { explainFailure, isAiUsedUp, type Reading, type ReadingContext } from "../src/agent/assistant";
 import { errorOf } from "../src/agent/state";
 import type { TripAgent } from "../src/agent/trip-agent";
 
 const USED_UP = new Error("4006: you have used up your daily free allocation of 10,000 neurons, please upgrade");
+const QUOTED = `{ ${USED_UP.message}`;
 
 describe("why there is no answer", () => {
   it.each<[string, unknown, boolean]>([
     ["the error of Workers AI", USED_UP, true],
     ["a retry of the AI SDK around it", Object.assign(new Error("Failed after 2 attempts"), { lastError: USED_UP }), true],
     ["a cause", new Error("No output", { cause: USED_UP }), true],
-    ["an answer with the code", Object.assign(new Error("Bad request"), { responseBody: '{"errors":[{"code":4006}]}' }), true],
+    ["the error as the AI SDK's provider passes it on", new Error("AiError: AiError: you have used up your daily free allocation of 10,000 neurons, please upgrade"), true],
+    ["an unreadable answer that quotes it", new NoObjectGeneratedError({ message: "No object generated", text: QUOTED, cause: new JSONParseError({ text: QUOTED, cause: new Error("bad") }), response: {} as never, usage: {} as never, finishReason: "stop" }), false],
     ["another error", new Error("3040: no capacity, try again"), false],
     ["a longer number", new Error("request 140061 failed"), false],
     ["no error", null, false],
