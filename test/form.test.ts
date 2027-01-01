@@ -19,10 +19,13 @@ describe("asking for the form", () => {
 });
 
 describe("the form in the chat", () => {
-  it("opens without the LLM, also when that can't be used", async () => {
+  it.each([
+    "I want to fill it in manually",
+    "Show me a form. I want to fill in the fields manually.",
+  ])("opens without the LLM, also when that can't be used: %s", async (message) => {
     await inTrip(async (instance) => {
-      const read = vi.spyOn((instance as unknown as { assistant: { read: () => Promise<never> } }).assistant, "read");
-      await instance.sendMessage("I want to fill it in manually");
+      const read = vi.spyOn((instance as unknown as { assistant: { read: () => Promise<never> } }).assistant, "read").mockRejectedValue(new Error("No AI"));
+      await instance.sendMessage(message);
       expect(read).not.toHaveBeenCalled();
       expect(instance.state.filling).toBe(true);
       expect(instance.state.messages.at(-1)!.text).toMatch(/^Here is a form/);
