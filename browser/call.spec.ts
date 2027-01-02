@@ -11,13 +11,20 @@ test("a call may read the microphone", async ({ page }) => {
   // The demo has no calls. So the page is told that this is no demo, and the server's part of the call is played here.
   await page.routeWebSocket(/\/agents\/trip-agent\//, (socket) => {
     const server = socket.connectToServer();
-    server.onMessage((data) => socket.send(typeof data === "string" ? data.replaceAll('"demo":true', '"demo":false') : data));
+    // The server first says that there is no call. Before that, an answer from here would be taken back.
+    const greeted = Promise.withResolvers<void>();
+    server.onMessage((data) => {
+      socket.send(typeof data === "string" ? data.replaceAll('"demo":true', '"demo":false') : data);
+      if (typeof data === "string" && data.includes('"type":"status"')) greeted.resolve();
+    });
     socket.onMessage((data) => {
       if (typeof data !== "string") return void sound++;
       const { type } = JSON.parse(data) as { type?: string };
       if (type === "start_call") {
-        socket.send(JSON.stringify({ type: "audio_config", format: "mp3", sampleRate: 16_000 }));
-        socket.send(JSON.stringify({ type: "status", status: "listening" }));
+        void greeted.promise.then(() => {
+          socket.send(JSON.stringify({ type: "audio_config", format: "mp3", sampleRate: 16_000 }));
+          socket.send(JSON.stringify({ type: "status", status: "listening" }));
+        });
       } else if (!["hello", "end_call", "start_of_speech", "end_of_speech", "interrupt"].includes(type ?? "")) server.send(data);
     });
   });
