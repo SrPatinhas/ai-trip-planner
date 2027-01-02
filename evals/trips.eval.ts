@@ -58,7 +58,7 @@ describe("ideas from the real LLM, with pages of the real travel guide", () => {
   ])("$name", async ({ request, language }) => {
     const pages = await new Wikivoyage().pages(request);
     const input = { request, pages, months: request.place ? months.map((month) => ({ month, weather: null })) : [], seen: [], language };
-    const ideas = await LlmGuide.onWorkersAI(env.AI).suggest(input, () => {});
+    const ideas = await LlmGuide.onWorkersAI(env.AI!).suggest(input, () => {});
     console.log(JSON.stringify(ideas, null, 1));
     // Numbers, prices, links and unknown months are gone by now, so this counts what is left to show.
     expect(ideas.length).toBeGreaterThanOrEqual(3);
