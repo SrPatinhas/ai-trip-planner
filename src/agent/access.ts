@@ -9,10 +9,37 @@ export function isTripConnection(request: Request): boolean {
   return TRIP_PATH.test(new URL(request.url).pathname) && !request.headers.has(SUB_AGENT_HEADER);
 }
 
-/** Adds the headers that keep other sites from framing the page, and the page from leaking its address. */
-export function secured(response: Response): Response {
+/**
+ * What the page may load and run. A script needs to be a file of ours or carry
+ * the nonce, a random code that is new for each answer. Development adds scripts
+ * of its own without one, so there every script may run.
+ */
+export function contentPolicy(nonce: string, origin: string, development = false): string {
+  return [
+    "default-src 'self'",
+    // A call builds the script that reads the microphone by itself, as a blob.
+    !development && `script-src 'self' 'nonce-${nonce}' blob:`,
+    development && "script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:",
+    // Menus and popups are placed with style attributes.
+    "style-src 'self' 'unsafe-inline'",
+    // Photos of hotels and activities come from many addresses, so any secure one is fine.
+    "img-src 'self' data: blob: https:",
+    // Some browsers don't count a WebSocket to the same address as 'self'.
+    `connect-src 'self' ${origin.replace(/^http/, "ws")}`,
+    "media-src 'self' blob:",
+    "font-src 'self' data:",
+    "worker-src 'self' blob:",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+    "base-uri 'self'",
+    "object-src 'none'",
+  ].filter(Boolean).join("; ");
+}
+
+/** Adds the headers that limit what the page loads, keep other sites from framing it, and keep its address private. */
+export function secured(response: Response, policy = "default-src 'none'; frame-ancestors 'none'"): Response {
   const copy = new Response(response.body, response);
-  copy.headers.set("Content-Security-Policy", "frame-ancestors 'none'; base-uri 'self'; object-src 'none'");
+  copy.headers.set("Content-Security-Policy", policy);
   copy.headers.set("Permissions-Policy", "camera=(), geolocation=(), microphone=(self)");
   copy.headers.set("Referrer-Policy", "same-origin");
   copy.headers.set("X-Content-Type-Options", "nosniff");

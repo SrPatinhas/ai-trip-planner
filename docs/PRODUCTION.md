@@ -75,7 +75,7 @@ Checked on 2 January 2027, on the code of steps R0 to E13.
 - The first load is about 1 MB of server code and one 86 KB file for the page, compressed. Fast enough today.
 - `src/agent/trip-agent.ts` has 3,130 lines. It is well tested but slow to change. Split it before the next large feature.
 - Three tests load the whole page. With an empty build cache, they can take longer than their limit of 60 seconds on a slow computer, and pass when run again. It happened twice during this check, and not on GitHub.
-- The security headers limit framing, but not yet which scripts may run.
+- The page may show pictures from any secure address, because photos of hotels and activities come from many. Scripts only run when they are ours.
 - Automatic reviews by CodeRabbit are at the end of their trial, so the last pull requests may get none.
 
 ## Proposal for the next phase
@@ -83,7 +83,7 @@ Checked on 2 January 2027, on the code of steps R0 to E13.
 In this order, one pull request each:
 
 1. **Steady demo:** the paid AI plan with a spending limit, credits, a separate allowance for the evals, and a message when errors rise.
-2. **Safety net:** branch protection, weekly dependency updates, one browser test in CI, a full content security policy.
+2. **Safety net:** weekly dependency updates, browser tests on GitHub and a full content security policy are done (S1). Branch protection is still to be turned on.
 3. **Tidy up:** split `trip-agent.ts`, and delete trips that nobody opened for some months.
 4. **Accounts:** sign in by email, the same trips on every device, limits for each person.
 5. **Share a trip** with the people who travel along, to read or to vote.

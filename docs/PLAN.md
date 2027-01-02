@@ -140,6 +140,12 @@ A new interface in the Coastal Blue style, with several conversations, date alte
 | E12. Calls in that language | The same language in voice calls | A call is understood and answered in the chosen language | None new |
 | E13. Discover and surprise me | A new way to start: from a place, a month or a day, three ideas on cards with the best season or another place, what to do there, the weather, sources and a flight price | Nothing of the trip changes before one is chosen, and no price comes from the LLM or a web page | Weather history, and optional credits for the web search |
 
+### Ready for visitors
+
+| PR | Content | Done when | Accounts needed |
+|---|---|---|---|
+| S1. Safety net | A content security policy, a browser test on GitHub, weekly dependency updates | A script from outside can't run, and a booking and a call still work in Chrome | None new |
+
 ## Risks
 
 | Risk | Response |
