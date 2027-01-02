@@ -3160,3 +3160,18 @@ E13, this pull request.
 **Outcome**
 
 `docs/PRODUCTION.md` and a fixed dependency of the development tools, this pull request.
+
+## 053: Run the evals
+
+- **Date:** 2027-01-02
+- **Tool:** Claude Code (Claude Opus 5.6)
+
+**Prompts**
+
+> all PRs merged, run npm run eval
+
+> logged in, run the remaining 13 evals
+
+**Outcome**
+
+The results in `docs/EVALS.md`, this pull request. The fix for "Surprise me" that they led to is in the pull request of E13.

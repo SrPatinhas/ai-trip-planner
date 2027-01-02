@@ -13,15 +13,14 @@ Checked on 2 January 2027, on the code of steps R0 to E13.
 
 1. **Turn on the Workers Paid plan, or accept that the chat can stop.** Development, `npm run eval` and the public site share the same 10,000 free Neurons a day. They were used up on 2 January, so the public chat could not answer either. Filling in the form still works.
 2. **Load a few AI Gateway credits.** Without them, airport transport can't be searched, and ideas for "Surprise me" only come from Wikivoyage.
-3. **Run `npx cf login` and `npm run eval`** for the 13 tests that are left. All trips have never run together, and nobody has seen ideas from the real LLM yet.
-4. **Protect `main` on GitHub.** Every merge goes live, and today a pull request can be merged while its checks fail.
-5. **Try the four things that need a person:** a sandbox booking with its cancellation, a real voice call in English and in Portuguese, the calendar file, and the public site on a phone.
+3. **Protect `main` on GitHub.** Every merge goes live, and today a pull request can be merged while its checks fail.
+4. **Try the four things that need a person:** a sandbox booking with its cancellation, a real voice call in English and in Portuguese, the calendar file, and the public site on a phone.
 
 ## What was checked
 
 | Check | Result |
 |---|---|
-| Types, build and tests | No errors, 1,298 tests pass |
+| Types, build and tests | No errors, 1,300 tests pass |
 | Dependencies | `npm audit` found four new problems in `ws`, which only the development tools use. Fixed here by using 8.23.4. Nothing that goes live was affected |
 | Secrets | No keys in the Git history, by a search for the known formats. GitHub also blocks pushes with known keys |
 | Public site | Answers in 0.3 seconds, with its security headers. An invalid trip address is refused, an unknown page gives 404 |
@@ -29,7 +28,8 @@ Checked on 2 January 2027, on the code of steps R0 to E13.
 | Booking in the demo | Three items approved and booked on a computer and a phone screen: no console errors, no sideways scroll, readable contrast |
 | Two tabs, blocked browser storage | Work, apart from the first known limit below |
 | Surprise me in the demo | Works on both screen sizes. Open-Meteo and Wikivoyage were also asked for real |
-| The real LLM | **Partly:** 11 of 24 tests ran and passed. The Cloudflare login ended before the other 13, among them the ideas for "Surprise me" |
+| The real LLM | All 21 trips were understood and no rule was broken. "Surprise me" first gave no ideas at all. That is fixed, and its three tests passed three times in a row |
+| Surprise me with the real LLM and the flight sandbox | Three cards in 20 seconds, and choosing one filled in the trip. The web search was refused, so the pages came from Wikivoyage |
 | Viator, notifications, a screen reader | **Not checked** this time |
 
 ## What this phase added
@@ -70,6 +70,7 @@ Checked on 2 January 2027, on the code of steps R0 to E13.
 
 ## Known limits
 
+- The texts on the "Surprise me" cards can be general, or not fit the weather next to them: a beach town was suggested for March, with rain on 15 days. They are only as good as the pages behind them, so credits for the web search may help.
 - "Delete all my data" counts the trips when it asks. A trip that another tab starts in an empty chat before you confirm is deleted too.
 - The first load is about 1 MB of server code and one 86 KB file for the page, compressed. Fast enough today.
 - `src/agent/trip-agent.ts` has 3,130 lines. It is well tested but slow to change. Split it before the next large feature.

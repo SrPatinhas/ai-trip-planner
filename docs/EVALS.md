@@ -30,15 +30,17 @@ A run takes two to three minutes.
 | 1 Jan 2027, first run | `llama-3.3-70b-instruct-fp8-fast` | 13 of 14 | None that were checked. But a reply said that Siena was removed, and it was not |
 | 1 Jan 2027, after the fix | The same | 16 of 16 | None |
 | 1 Jan 2027, again | The same | 15 of 16 | None |
-| 2 Jan 2027, stopped early | The same | 11 of the 11 that ran | None. 13 more could not run, because the Cloudflare login ended |
+| 2 Jan 2027, in two parts | The same | 21 of 21 | None |
 
 **First run:** for "let's skip Siena", the LLM wrote "I removed Siena from your trip" and did not ask for the removal. Four more tries gave the same. Since then, an answer is only shown when the user asked something and when it claims no change. The prompt has more examples, and code also recognises plain sentences such as "skip Siena".
 
 **Third run:** the LLM wrote "Cais do Sodre" without its accent, which the comparison counts as misread. Six more tries had the accent. The test was not loosened at that time. Since then, a missing accent counts as correct, because the place is understood and the search finds it.
 
-**Comparing dates:** two more trips can't decide between two months or two dates. Once, the LLM left the comparison out of its answer. Code now recognises plain sentences such as "May or June?" too, and four more tries were right. All trips have not run together with the real LLM yet.
+**Comparing dates:** two more trips can't decide between two months or two dates. Once, the LLM left the comparison out of its answer. Code now recognises plain sentences such as "May or June?" too, and four more tries were right. On 2 January all 21 trips passed, in two parts, because the Cloudflare login ended in between: 11 in the first and 10 in the second.
 
 **Ideas for a surprise:** three more tests let the real LLM write ideas from real pages of Wikivoyage, once in Portuguese. They check that enough is left after the code has removed everything with a number, a price or a link.
+
+At first all three failed: the LLM answered with an empty list, or with ideas that named no place, because the format allowed both. Now the format asks for at least three ideas with every part filled in. Since then the three tests passed in three runs in a row. The tests were not changed.
 
 ## Limits
 
