@@ -12,6 +12,7 @@ import { QuickActions } from "./chat/quick-actions";
 import { ResearchTasks } from "./chat/research-tasks";
 import { Welcome } from "./chat/welcome";
 import { Working } from "./chat/working";
+import type { IdeaActions } from "./chat/idea-cards";
 import type { DateActions } from "./date-options";
 import type { OnView } from "./list-controls";
 
@@ -24,6 +25,8 @@ interface ChatProps {
   onSearch: (part: keyof Searches) => Promise<string | null>;
   onPlace: (field: "origin" | "destination", name: string) => Promise<string | null>;
   dates: DateActions;
+  /** For a surprise. Without it, the page offers none. */
+  ideas?: IdeaActions;
   onView: OnView;
   /** Opens a tab of the trip planner. */
   onPlanner: (tab: PlannerTab) => void;
@@ -35,14 +38,14 @@ interface ChatProps {
   onForm?: () => void;
 }
 
-export function Chat({ conversationId, trip, onSend, onChoose, onSearch, onPlace, onPlanner, onView, dates, children, form, formRequest = 0, onForm }: ChatProps) {
+export function Chat({ conversationId, trip, onSend, onChoose, onSearch, onPlace, onPlanner, onView, dates, ideas, children, form, formRequest = 0, onForm }: ChatProps) {
   const { busy } = trip;
   const messages = shownMessages(trip);
   const { draft, failed, change: changeUnsent, send, discard, say } = useUnsent(conversationId, onSend, messages);
   const scroller = useRef<HTMLDivElement>(null);
   const lastId = messages.at(-1)?.id;
   const listId = shownListId(trip);
-  const hasPlaces = shownList(trip) === "places";
+  const hasPlaces = ["places", "ideas"].includes(shownList(trip) ?? "");
   const { t } = useLanguage();
   const doing = workingOn(trip);
   const working = doing && t(doing);
@@ -98,11 +101,11 @@ export function Chat({ conversationId, trip, onSend, onChoose, onSearch, onPlace
         <Working on={working}>{trip.research?.status === "searching" && <ResearchTasks research={trip.research} />}</Working>
         {isEmpty && (
           <div className="absolute inset-0 grid place-items-center overflow-y-auto p-6">
-            <Welcome />
+            <Welcome onDiscover={ideas?.onOpen} />
           </div>
         )}
         {form}
-        <ShownList trip={trip} onChoose={onChoose} onPlanner={onPlanner} onPlace={onPlace} onView={onView} dates={dates} next={scroller} />
+        <ShownList trip={trip} onChoose={onChoose} onPlanner={onPlanner} onPlace={onPlace} onView={onView} dates={dates} ideas={ideas} next={scroller} />
       </div>
       <div className="mx-auto grid w-full max-w-3xl gap-3 px-4 pt-1 pb-4 sm:px-6">
         <QuickActions

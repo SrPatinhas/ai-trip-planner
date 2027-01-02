@@ -5,7 +5,7 @@ import { meteredModel, type OnAiUse } from "./ai-meter";
 import { MODEL } from "./assistant";
 
 /** The names that the LLM gets. */
-const NAMES: Record<Language, string> = {
+export const LANGUAGE_NAMES: Record<Language, string> = {
   en: "English",
   pt: "European Portuguese",
   es: "Spanish",
@@ -37,7 +37,7 @@ export class LlmTranslator implements Translator {
     const source = withEnglishNumbers(message);
     const english = await this.translate(
       [
-        `Translate a message from someone who plans a trip from ${NAMES[language]} to English. If it is in English already, repeat it.`,
+        `Translate a message from someone who plans a trip from ${LANGUAGE_NAMES[language]} to English. If it is in English already, repeat it.`,
         "Write places with their usual English names, such as Rome for Roma. A word that can be a place is one: Praia is a city and not a beach, unless the message clearly means a beach.",
         "Keep every number, price and date as it is written. Keep [removed] as it is. Don't add, explain or leave out anything.",
         asked ? "What the planner said before it is between <before> tags. Use it only to understand the message." : "",
@@ -53,7 +53,7 @@ export class LlmTranslator implements Translator {
   async fromEnglish(reply: string, language: Language, onUse: OnAiUse): Promise<string | null> {
     const translation = await this.translate(
       [
-        `Translate what a travel planner says from English to ${NAMES[language]}. Use the friendly, polite tone of a travel agent.`,
+        `Translate what a travel planner says from English to ${LANGUAGE_NAMES[language]}. Use the friendly, polite tone of a travel agent.`,
         "Copy every number, price, time and date number exactly, so €1,317.32 stays €1,317.32. Translate the names of months and days. Never write a number as a word, or a word as a number.",
         "Keep the names of airlines, hotels, rooms and airport codes. Keep the names of buttons in English: Approve, Settings, Check now, and everything in quotation marks.",
         "Don't add, explain or leave out anything.",

@@ -20,6 +20,8 @@ export interface TestTrip {
   compared?: string[];
   /** The month in which the trip must start at the end, as YYYY-MM. */
   month?: string;
+  /** Whether the planner must ask what they know, to surprise them with the rest. */
+  discovers?: boolean;
 }
 
 const year = new Date().getUTCFullYear() + 1;
@@ -49,6 +51,12 @@ export const testTrips: TestTrip[] = [
       travellers: 1,
       budget: 600,
     },
+  },
+  {
+    name: "wants to be surprised",
+    messages: ["There are 2 of us in Lisbon and we have no idea where to go. Can you suggest something different?"],
+    expected: { origin: "Lisbon", destination: null, travellers: 2 },
+    discovers: true,
   },
   {
     name: "counts the user among the travellers",

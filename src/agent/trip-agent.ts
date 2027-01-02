@@ -43,6 +43,23 @@ import {
   withoutStopLengths,
   WHICH_DATES,
 } from "../domain/date-research";
+import {
+  announceIdeas,
+  asksForOthers,
+  asksForSurprise,
+  asksToClose,
+  chosenIdea,
+  datesIn,
+  describeIdea,
+  describeRequest,
+  type Discovery,
+  type DiscoverRequest,
+  type Idea,
+  MAX_IDEAS,
+  nextMonths,
+  readDiscovery,
+  WHICH_IDEA,
+} from "../domain/discovery";
 import { MAX_EXPERIENCES } from "../domain/experiences";
 import { askForPlace, chosenPlace, describeChoice, mentionsPlace, placeNamed, type PlaceOption, type PlaceQuestion, stayTown } from "../domain/place-choice";
 import { bestFlights, type FlightOffer } from "../domain/flights";
@@ -51,14 +68,16 @@ import { countryName, formatDate, formatDateRange, formatEuros, formatMoney, plu
 import { canView, filtersSaid, type ListName, type ListView, MAX_SHOWN, sortSaid } from "../domain/list-view";
 import { type AiUse, type DailyUsage, extraFor } from "../domain/ai-use";
 import { type Limited, limitMessage, MAX_CALL_MINUTES, MAX_WATCHES } from "../domain/limits";
+import { DemoGuide, type Guide, LlmGuide, type Suggestion } from "./guide";
 import { LlmTranslator, type Translator } from "./translator";
 import { forSpeech, hasOwnVoice, isLanguage, type Language, phraseIn, phraseInEnglish, withEnglishNumbers, withoutForeignDetails } from "../domain/language";
 import { removePrivateDetails } from "../domain/private-details";
-import { type Money, samePrice } from "../domain/money";
+import { cheapest, type Money, samePrice } from "../domain/money";
 import { flightQuoteKey, MAX_EARLIER, type EarlierPrice, stayQuoteKey } from "../domain/price-history";
 import { bestStays, fullPrice, sharedCountry, type StayOffer, type StayQuery } from "../domain/stays";
 import { exactPlace, FIRST_STAY, MAX_STOP_NIGHTS, MAX_STOPS, samePlace, stayKey, stayKeys, type Stop, type StopRequest, tooManyNights } from "../domain/stops";
 import {
+  addDays,
   ANYWHERE,
   type DetailChanges,
   type DetailField,
@@ -100,6 +119,8 @@ import { priceProvider } from "../providers/prices";
 import { canPush, type Notice, sendPush, subscriptionSchema } from "../providers/push";
 import { stayProvider } from "../providers/stays";
 import { transportProvider } from "../providers/transport";
+import { weatherProvider } from "../providers/weather";
+import { webProvider } from "../providers/web";
 import type { BookingParams } from "../workflows/booking";
 import { isRandomId } from "./access";
 import { meteredSpeech, meteredTranscriber } from "./ai-meter";
@@ -176,6 +197,9 @@ const MAX_QUOTES = 2_000;
 /** The silence after which someone on a call has finished. */
 const PAUSE_MS = 800;
 const FORM_OPEN = "Here is a form for your trip. Fill in what you know and save it, and I'll go on from there.";
+const DISCOVER_OPEN = "Tell me below what you know already: a place, a month or a day. I'll look for the rest.";
+/** A photo is nice to have, so nobody waits long for one. */
+const MAX_PHOTO_WAIT_MS = 8_000;
 export const PRIVATE =
   "I removed personal details from your message. You don't need to share them in the chat.";
 
@@ -306,6 +330,8 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
   private readonly assistant: Assistant = chooseAssistant(this.env);
   /** Null without AI. The chat then only has its fixed texts in other languages. */
   private readonly translator: Translator | null = this.env.AI && this.assistant instanceof LlmAssistant ? LlmTranslator.onWorkersAI(this.env.AI) : null;
+  /** Null without AI. */
+  private readonly guide: Guide | null = this.env.DEMO === "true" && this.env.EVAL !== "true" ? new DemoGuide() : this.env.AI ? LlmGuide.onWorkersAI(this.env.AI) : null;
   /** The replies that are being translated, by their IDs. */
   private readonly translating = new Map<string, Promise<void>>();
   /** Stops searches that are still running when the trip is cleared. */
@@ -405,6 +431,8 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
         stays: resume(saved.stays),
         moreStays: resumeAll(saved.moreStays),
         research: saved.research?.status === "searching" ? { ...saved.research, status: "stopped" } : saved.research,
+        // The form is still there to start it again.
+        ...(saved.discovery?.status === "searching" && { discovery: null, discovering: true }),
         placeQuestion: saved.placeQuestion && { ...saved.placeQuestion, loading: false },
         experiences: saved.experiences.status === "searching" ? this.initialState.experiences : saved.experiences,
       })),
@@ -501,9 +529,11 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       const { text: message, removed } = await this.inEnglish(id, written, wasPrivate);
       // Without the LLM, so that it also works when the free AI is used up.
       if (asksForForm(message)) {
-        this.update({ filling: true });
+        this.update({ filling: true, discovering: false });
         return this.say("assistant", [removed ? PRIVATE : null, FORM_OPEN].filter(Boolean).join(" "));
       }
+      if (asksForSurprise(message)) return this.openDiscovery([removed ? PRIVATE : null]);
+      if (await this.talkAboutIdeas(message, removed ? PRIVATE : null, seen)) return;
       if (await this.talkAboutPlace(message, removed ? PRIVATE : null, seen)) return;
       if (await this.talkAboutResearch(message, removed ? PRIVATE : null)) return;
       const { changes, pick, pickKind, watch, answer, view, stops, request, compare, dates: asksForDates } = await this.assistant.read(message, {
@@ -546,8 +576,17 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
         }
       }
       const before = this.state;
+      if (request?.action === "discover") {
+        const problems = [...checked.problems, ...this.applyDetails(checked.changes)];
+        return this.openDiscovery([removed ? PRIVATE : null, ...problems]);
+      }
+      if (shownList(before) === "ideas" && !request && !compare) {
+        const { destination } = checked.changes;
+        const named = typeof destination === "string" ? chosenIdea(destination, before.discovery!)?.idea : null;
+        if (named || pick !== null) return this.pickIdea(named ?? before.discovery!.ideas[pick! - 1], !named, seen, [removed ? PRIVATE : null, ...checked.problems]);
+      }
       const opensForm = request?.action === "form";
-      if (opensForm) this.update({ filling: true });
+      if (opensForm) this.update({ filling: true, discovering: false });
       const question = openPlace(before);
       let unpicked: string | null = null;
       if (question && question.options.length > 0) {
@@ -860,7 +899,43 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
   /** Opens or closes the form in the chat. */
   @callable()
   async showForm(open: boolean): Promise<void> {
-    if (!this.state.cleared) this.update({ filling: open === true });
+    if (!this.state.cleared) this.update({ filling: open === true, ...(open === true && { discovering: false }) });
+  }
+
+  /** Opens or closes the questions before a surprise. */
+  @callable()
+  async showDiscovery(open: boolean): Promise<void> {
+    if (!this.state.cleared) this.update({ discovering: open === true, ...(open === true && { filling: false }) });
+  }
+
+  /** Looks for ideas with what the user knows. Nothing of the trip changes until one is chosen. */
+  @callable()
+  async discover(asked: Partial<Record<keyof DiscoverRequest, unknown>>): Promise<string | null> {
+    const read = readDiscovery(asked ?? {}, this.tripToday());
+    // The form shows it next to its button, so the chat doesn't say it too.
+    if ("problem" in read) return read.problem;
+    return this.work(() => this.findIdeas(read.request, []));
+  }
+
+  /** Looks for ideas that were not shown before. */
+  @callable()
+  async discoverOthers(discoveryId: string): Promise<string | null> {
+    return this.work(async () => {
+      const { discovery } = this.state;
+      if (discovery?.status !== "ready" || discovery.id !== discoveryId) return this.refuse("These ideas have changed. Look at the chat for the latest ones.");
+      await this.findIdeas(discovery.request, discovery.seen);
+    });
+  }
+
+  /** Makes an idea the place and the dates of the trip, or closes them all without an ID. */
+  @callable()
+  async takeIdea(discoveryId: string, ideaId: string | null): Promise<string | null> {
+    return this.work(async () => {
+      const { discovery } = this.state;
+      if (discovery?.status !== "ready" || discovery.id !== discoveryId) return this.refuse("These ideas have changed. Look at the chat for the latest ones.");
+      if (ideaId === null) return this.closeIdeas([]);
+      await this.pickIdea(discovery.ideas.find(({ id }) => id === ideaId), false, undefined, []);
+    });
   }
 
   /** Saves changes made in the trip details form. `closes` takes the form away once they are in, before the searches start. */
@@ -1903,8 +1978,11 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     // While it waits, other details are what it waits for. Dates are an answer of their own.
     const endsResearch = !keepResearch && research && (research.status === "waiting" ? hasNewDates : COMPARED.some((field) => before[field] !== details[field]));
     if (endsResearch && research.status === "ready") problems.push(CLOSED);
+    const { discovery } = this.state;
+    const endsIdeas = discovery?.status === "ready" && (["origin", "destination", "departOn", "returnOn", "travellers"] as const).some((field) => before[field] !== details[field]);
     this.update({
       details,
+      ...(endsIdeas && { discovery: null }),
       ...(endsResearch && { research: null }),
       alternatives,
       ...(outdated.flights && { flights: noChoice }),
@@ -1929,6 +2007,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
       this.say("assistant", [...lead, text].filter(Boolean).join(" "));
 
     this.update({ comparing: false });
+    if (this.state.discovery?.status === "ready") return reply(WHICH_IDEA);
     const { research } = this.state;
     if (research?.status === "ready") return reply(WHICH_DATES);
     // Everything else depends on where the trip goes, so nothing is asked or searched before that is clear.
@@ -2349,6 +2428,179 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
     return option ? { action: "choose", letter: option.letter } : `There is no option ${number}.`;
   }
 
+  private openDiscovery(lead: (string | null)[]): void {
+    const locked = this.datesLocked();
+    if (locked) return this.refuse([...lead, locked].filter(Boolean).join(" "));
+    this.update({ discovering: true, filling: false, discovery: null });
+    this.say("assistant", [...lead, DISCOVER_OPEN].filter(Boolean).join(" "));
+  }
+
+  /** What a message about the open ideas needs no LLM for. Returns whether that was all. */
+  private async talkAboutIdeas(message: string, lead: string | null, seen: string | null | undefined): Promise<boolean> {
+    const { discovery, discovering } = this.state;
+    if (discovering && asksToClose(message)) {
+      this.update({ discovering: false });
+      await this.continueTrip([lead]);
+      return true;
+    }
+    if (discovery?.status !== "ready") return false;
+    if (asksToClose(message)) await this.closeIdeas([lead]);
+    else if (asksForOthers(message)) await this.findIdeas(discovery.request, discovery.seen, [lead]);
+    else {
+      const chosen = chosenIdea(message, discovery);
+      if (!chosen) return false;
+      await this.pickIdea(chosen.idea, chosen.isNumber, seen, [lead]);
+    }
+    return true;
+  }
+
+  private async closeIdeas(lead: (string | null)[]): Promise<void> {
+    this.update({ discovery: null });
+    await this.continueTrip([...lead, "I closed the ideas."]);
+  }
+
+  /** `isNumber` is true when only its position says which one is meant. */
+  private async pickIdea(idea: Idea | undefined, isNumber: boolean, seen: string | null | undefined, lead: (string | null)[]): Promise<void> {
+    const { discovery } = this.state;
+    const refuse = (text: string) => this.refuse([...lead, text].filter(Boolean).join(" "));
+    if (isNumber && seen !== undefined && seen !== discovery!.id) return refuse("The options have changed since you chose, so I didn't select one.");
+    if (!idea) return refuse("There is no such idea.");
+    if (idea.departOn <= this.tripToday()) return refuse("The departure date has to be after today.");
+    const { origin, travellers } = discovery!.request;
+    const { place: destination, departOn, returnOn } = idea;
+    const chosen = { origin, destination, departOn, returnOn, travellers };
+    const problems = this.applyDetails(chosen);
+    const { details } = this.state;
+    if ((Object.keys(chosen) as (keyof typeof chosen)[]).some((field) => details[field] !== chosen[field])) return refuse(problems.join(" ") || "I couldn't use this idea.");
+    // It may be what the trip had already.
+    this.update({ discovery: null });
+    await this.continueTrip([...lead, ...problems, `Your trip now goes to ${destination}, ${formatDateRange(departOn, returnOn)}.`]);
+  }
+
+  /** Searches the web, lets the LLM choose from what it found, and checks each idea with the providers. */
+  private async findIdeas(request: DiscoverRequest, seen: string[], lead: (string | null)[] = []): Promise<void> {
+    const before = { discovery: this.state.discovery ?? null, discovering: this.state.discovering ?? false };
+    /** The page shows it next to the button, and the questions stay open to change them. */
+    const refuse = (text: string) => {
+      this.update(before);
+      this.refuse([...lead, text].filter(Boolean).join(" "));
+    };
+    const locked = this.datesLocked();
+    if (locked) return refuse(locked);
+    const { guide } = this;
+    if (!guide) return refuse("Ideas need Workers AI, which isn't set up yet.");
+    const today = this.tripToday();
+    const { signal } = this.searches;
+    const isOthers = seen.length > 0;
+    if (!isOthers) {
+      // Before anything is searched, because flights from or to an unclear place can't be priced.
+      for (const place of [request.origin, request.place]) {
+        const problem = place && (await this.whyUnclear(place, signal));
+        if (problem) return refuse(problem);
+      }
+    }
+    if (!(await this.mayUse("discoveries"))) return refuse(limitMessage("discoveries"));
+
+    const discovery: Discovery = { id: crypto.randomUUID(), status: "searching", step: "web", request, ideas: [], seen };
+    // Other ideas were asked for in the chat, or by a button that says it.
+    if (!isOthers) this.say("user", describeRequest(request));
+    this.update({ discovery, discovering: false });
+    try {
+      const pages = await webProvider(this.env).pages(request, signal);
+      if (pages.length === 0) return refuse("The web search found nothing for that. Try another place or month.");
+      const weather = request.place ? await this.weatherAt(request.place, signal) : null;
+      this.update({ discovery: { ...discovery, step: "ideas" } });
+      const months = request.place ? nextMonths(today).map((month) => ({ month, weather: weather?.[Number(month.slice(5)) - 1] ?? null })) : [];
+      const suggestions = await guide.suggest({ request, pages, months, seen, language: this.state.language }, (use) => this.countAi(use));
+      this.update({ discovery: { ...discovery, step: "checks" } });
+      const clear = request.place ? suggestions.slice(0, MAX_IDEAS) : await this.clearSuggestions(suggestions, request.origin, signal);
+      const ideas = await Promise.all(
+        clear.map(async (suggestion, index): Promise<Idea> => {
+          const place = request.place ?? suggestion.place!;
+          const { departOn, returnOn } = request.departOn
+            ? { departOn: request.departOn, returnOn: addDays(request.departOn, request.nights) }
+            : datesIn(suggestion.month ?? request.month!, request.nights, today);
+          const [flight, photo, own] = await Promise.all([
+            this.cheapestFlight({ origin: request.origin, destination: place, departOn, returnOn, travellers: request.travellers }, signal),
+            request.place ? null : this.photoOf(place, signal),
+            request.place ? weather : this.weatherAt(place, signal),
+          ]);
+          const { title, why, todo } = suggestion;
+          return {
+            id: String(index + 1), place, departOn, returnOn, title, why, todo, flight, photo,
+            sources: suggestion.pages.map((page) => ({ title: pages[page]!.title, url: pages[page]!.url })),
+            weather: own?.[Number(departOn.slice(5, 7)) - 1] ?? null,
+          };
+        }),
+      );
+      if (this.state.cleared) return;
+      if (ideas.length === 0) return refuse(isOthers ? "I found no other ideas. Choose one of these, or start again with something else." : "I found no ideas that fit. Try another month or another kind of place.");
+      const done: Discovery = { ...discovery, status: "ready", ideas, seen: [...seen, ...ideas.map((idea) => (request.place ? idea.departOn.slice(0, 7) : idea.place))] };
+      this.update({ discovery: done });
+      this.say("assistant", [...lead, announceIdeas(done)].filter(Boolean).join(" "));
+    } catch (error) {
+      this.update(before);
+      if (this.state.cleared || !(error instanceof ProviderError)) throw error;
+      refuse(error.message);
+    }
+  }
+
+  /** Why flights to or from this place can't be searched, or null. */
+  private async whyUnclear(place: string, signal: AbortSignal): Promise<string | null> {
+    try {
+      const unclear = await placeProvider(this.env).choices(place, signal);
+      if (!unclear) {
+        this.clearPlaces.add(place);
+        return null;
+      }
+      const names = new Intl.ListFormat("en", { type: "disjunction" }).format(unclear.options.slice(0, 5).map(({ name }) => `“${name}”`));
+      return names ? `I need one city with an airport for “${place}”. You could use ${names}.` : `I couldn't find “${place}”, or an airport near it. Try a nearby city, by its English name.`;
+    } catch (error) {
+      if (this.state.cleared) throw error;
+      // The flight search looks it up again. Without an answer, the ideas just have no price.
+      console.warn("Could not check a place", error);
+      return null;
+    }
+  }
+
+  /** The first suggestions that flights can go to. */
+  private async clearSuggestions(suggestions: Suggestion[], origin: string, signal: AbortSignal): Promise<Suggestion[]> {
+    const clear: Suggestion[] = [];
+    const others = suggestions.filter(({ place }) => cityOf(place!).toLowerCase() !== cityOf(origin).toLowerCase());
+    for (let start = 0; start < others.length && clear.length < MAX_IDEAS; start += MAX_IDEAS) {
+      const batch = others.slice(start, start + MAX_IDEAS);
+      const problems = await Promise.all(batch.map(({ place }) => this.whyUnclear(place!, signal)));
+      clear.push(...batch.filter((_, index) => problems[index] === null));
+    }
+    return clear.slice(0, MAX_IDEAS);
+  }
+
+  /** What an idea can do without. Only a deleted trip stops everything. */
+  private async optional<T>(what: string, find: () => Promise<T>): Promise<T | null> {
+    try {
+      return await find();
+    } catch (error) {
+      if (this.state.cleared) throw error;
+      console.warn(`An idea goes without ${what}`, error);
+      return null;
+    }
+  }
+
+  private weatherAt(place: string, signal: AbortSignal) {
+    return this.optional("weather", async () => {
+      const spot = await placeProvider(this.env).spot(place, signal);
+      return spot && weatherProvider(this.env).months(spot.at, signal);
+    });
+  }
+
+  private photoOf(place: string, signal: AbortSignal) {
+    return this.optional("a photo", async () => (await placeProvider(this.env).find(place, AbortSignal.any([signal, AbortSignal.timeout(MAX_PHOTO_WAIT_MS)]))).photo);
+  }
+
+  private cheapestFlight(trip: Parameters<ReturnType<typeof flightProvider>["search"]>[0], signal: AbortSignal): Promise<Money | null> {
+    return this.optional("a flight price", async () => cheapest(await flightProvider(this.env).search(trip, signal), ({ price }) => price.amount)?.price ?? null);
+  }
+
   /** What a message about the comparison that is open needs no LLM for. Returns whether that was all. */
   private async talkAboutResearch(message: string, lead: string | null): Promise<boolean> {
     const { research } = this.state;
@@ -2692,6 +2944,8 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
   /** The detail the user is being asked for, if any. */
   private asked(): DetailField | null {
     const { details, flights, research } = this.state;
+    // It asks which idea, so "hello" is no destination.
+    if (this.state.discovery?.status === "ready") return null;
     const question = openPlace(this.state);
     if (question) return question.field;
     if (research?.status === "waiting") return TO_COMPARE.find((field) => details[field] === null) ?? null;
@@ -2702,6 +2956,7 @@ export class TripAgent extends VoiceAgent<Env, TripState> {
   /** The open list as text for the LLM. */
   private openOptions(): string[] {
     const open = shownList(this.state);
+    if (open === "ideas") return this.state.discovery!.ideas.map((idea) => describeIdea(this.state.discovery!.request, idea));
     if (open === "places") return openPlace(this.state)!.options.map(({ name }) => name);
     if (open === "research") return this.state.research!.options.map(describeResearch);
     if (open === "dates") return this.describeDates();

@@ -20,6 +20,11 @@ export const DAILY_LIMITS = {
   experiences: { browser: 20, total: 200 },
   /** Each one takes up to 16 searches for flights and 16 for stays, which don't count as searches above. */
   comparisons: { browser: 2, total: 10 },
+  /**
+   * Each one takes two web searches, about 200 Neurons, and looks up to six places and three flights up, which don't count as searches above.
+   * Asking for other ideas is another one.
+   */
+  discoveries: { browser: 4, total: 12 },
   bookings: { browser: 10, total: 100 },
   /** SerpApi's free plan has 250 searches a month, so 8 a day is the most it can take. */
   prices: { browser: 3, total: 8 },
@@ -45,6 +50,7 @@ export const LIMIT_NAMES: Record<Limited, string> = {
   places: "destination lookups",
   experiences: "experience searches",
   comparisons: "date comparisons",
+  discoveries: "surprises",
   bookings: "bookings",
   prices: "price checks",
   manualPrices: 'checks with "Check now"',

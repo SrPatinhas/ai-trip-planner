@@ -28,6 +28,7 @@ function knownAmounts(trip: TripState, found: Money[]): number[] {
     }),
     ...flights.options.flatMap(({ terms }) => [terms?.refund?.fee ?? [], terms?.change?.fee ?? []].flat()),
     ...trip.experiences.options.map(({ price }) => price),
+    ...(trip.discovery?.ideas ?? []).flatMap(({ flight }) => flight ?? []),
     ...trip.added.map(({ price }) => price),
     ...(trip.research?.options ?? []).flatMap((option) => {
       const { flights, stays } = rangesOf(option);
