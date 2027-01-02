@@ -4,7 +4,7 @@ Plan a trip by chat or voice. An agent collects the details, finds flights, airp
 
 Built on [Cloudflare Agents](https://developers.cloudflare.com/agents/) with TypeScript, React and TanStack Start.
 
-> **Status:** every planned step is built. What was checked, and what still needs real accounts, is in [docs/QA.md](docs/QA.md).
+> **Status:** every planned step is built. Whether it is ready for production is in [docs/PRODUCTION.md](docs/PRODUCTION.md).
 >
 > **Bookings are tests.** The app uses sandbox accounts, so no real flight or room is reserved and no money moves.
 
@@ -38,6 +38,7 @@ Open the address that Vite prints. `npm run dev` uses Workers AI, so it needs a 
 | [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) | Each external service, how to set it up and its variables |
 | [docs/AUDIT.md](docs/AUDIT.md) | An audit of the code, what was fixed and what is still open |
 | [docs/REDESIGN.md](docs/REDESIGN.md) | The audit and plan for the new interface |
+| [docs/PRODUCTION.md](docs/PRODUCTION.md) | Whether it is ready for production, what this phase added and what comes next |
 | [docs/QA.md](docs/QA.md) | The final check, what is still to test and the known limits |
 | [docs/EVALS.md](docs/EVALS.md) | How the planner is tested, and the daily limits |
 | [PROMPTS.md](PROMPTS.md) | Every prompt used to build this project with AI |

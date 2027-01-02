@@ -3147,3 +3147,16 @@ Answers to the questions about it: "Three ideas on cards (Recommended)", "A flig
 **Outcome**
 
 E13, this pull request.
+
+## 052: Project check and production readiness
+
+- **Date:** 2027-01-02
+- **Tool:** Claude Code (Claude Opus 5.6)
+
+**Prompt**
+
+> After you do this features, do a project check, validate everything and check if its production ready. Do a quick resume of the features and integrations in this phase and what can be done for the next phase. Do this in another PR overnight so I can check on the morning
+
+**Outcome**
+
+`docs/PRODUCTION.md` and a fixed dependency of the development tools, this pull request.
