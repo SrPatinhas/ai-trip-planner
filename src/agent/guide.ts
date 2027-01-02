@@ -54,6 +54,13 @@ const ideasSchema = z.object({
   ),
 });
 
+/** What the LLM has to fill in. It leaves out whatever it may: with a looser format it gave no ideas, or ideas without a place. */
+const askedSchema = ({ request, months }: GuideInput) => {
+  const text = { title: z.string(), why: z.string(), todo: z.array(z.string()), pages: z.array(z.number().int()) };
+  const idea = request.known === "place" ? z.object({ month: z.enum(months.map(({ month }) => month)), ...text }) : z.object({ place: z.string(), ...text });
+  return z.object({ ideas: z.array(idea).min(MAX_IDEAS) });
+};
+
 const PLACE = /^[\p{L}\p{M}'’. -]{2,40}, [\p{L}\p{M}'’. -]{2,40}$/u;
 
 /** Keeps only text without numbers, prices, links and claims, because nothing here comes from a provider. */
@@ -102,7 +109,7 @@ ${pages.map(({ title, text }, index) => `${index + 1}. ${JSON.stringify(title)}:
 ${byTime ? `\nMonths to choose from, with the weather of the last years:\n${months.map(({ month, weather }) => `- ${month}: ${weather ? describeWeather(weather) : "unknown"}`).join("\n")}\n` : ""}
 ${seen.length ? `Already shown, so choose others: ${seen.map((one) => JSON.stringify(one)).join(", ")}\n` : ""}
 For each idea:
-- ${byTime ? `month: one of the months above, as YYYY-MM. place: null.` : `place: the city and its country in English, such as "Tbilisi, Georgia". month: null.`}
+- ${byTime ? `month: one of the months above, as YYYY-MM.` : `place: the city and its country in English, such as "Tbilisi, Georgia".`}
 - title: what makes it special, in at most six words.
 - why: one or two short sentences on why that is a good time to be there.
 - todo: ${MAX_TODO} things to do there at that time of the year, each in a few words. Name real festivals, sights or activities only if you are sure or a page names them.
@@ -121,9 +128,9 @@ export class LlmGuide implements Guide {
   async suggest(input: GuideInput, onUse: OnAiUse): Promise<Suggestion[]> {
     const { output } = await generateText({
       model: meteredModel(this.model, onUse),
-      output: Output.object({ schema: ideasSchema }),
+      output: Output.object({ schema: askedSchema(input) }),
       system: guidePrompt(input),
-      prompt: "Give me the ideas.",
+      prompt: `Give me all ${input.request.known === "place" ? MAX_IDEAS : ASKED_PLACES} ideas, each with its title, why and todo.`,
       // Another idea each time is the point of a surprise.
       temperature: 0.7,
       maxOutputTokens: 1_500,
