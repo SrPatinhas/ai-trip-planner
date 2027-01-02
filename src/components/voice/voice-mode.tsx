@@ -1,4 +1,4 @@
-import { Hand, Mic, MicOff, PhoneOff, Volume2, VolumeX } from "lucide-react";
+import { Hand, Mic, MicOff, PhoneOff, Sparkles, Volume2, VolumeX } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useRef } from "react";
 import { cn } from "@/lib/utils";
 import { type Searches, shownList, shownListId, type TripState, WELCOME, shownMessages } from "../../agent/state";
@@ -12,6 +12,7 @@ import { ErrorLine, errorActions, unsentActions } from "../chat/message";
 import { ResearchTasks } from "../chat/research-tasks";
 import { ShownList } from "../chat/shown-list";
 import { QuickActions } from "../chat/quick-actions";
+import type { IdeaActions } from "../chat/idea-cards";
 import type { DateActions } from "../date-options";
 import type { OnView } from "../list-controls";
 import { Hint } from "../section";
@@ -31,6 +32,8 @@ interface VoiceModeProps {
   onPlace: (field: "origin" | "destination", name: string) => Promise<string | null>;
   onPlanner: (tab: PlannerTab) => void;
   dates: DateActions;
+  /** For a surprise. Without it, the page offers none. */
+  ideas?: IdeaActions;
   onView: OnView;
   /** The trip as a form, while the user fills it in. */
   form?: ReactNode;
@@ -42,7 +45,7 @@ const LINES = 4;
 const LINES_WITH_CARDS = 1;
 
 /** Talking to the planner. Opening it starts no call, because there are only a few a day. */
-export function VoiceMode({ conversationId, trip, onSend, onChoose, onSearch, onPlace, onPlanner, onView, dates, form, formRequest = 0 }: VoiceModeProps) {
+export function VoiceMode({ conversationId, trip, onSend, onChoose, onSearch, onPlace, onPlanner, onView, dates, ideas, form, formRequest = 0 }: VoiceModeProps) {
   const call = useCall();
   const { pricesIn } = useMoney();
   const { failed, send, discard, say } = useUnsent(conversationId, onSend, trip.messages);
@@ -87,6 +90,12 @@ export function VoiceMode({ conversationId, trip, onSend, onChoose, onSearch, on
             {working && !call.inCall ? working : trip.demo ? "Calls are off in demo mode" : t(describeCall(call, working))}
           </p>
           {lines.length + unsent.length === 0 && !trip.busy && !form && <p className="max-w-md text-center text-balance text-muted-foreground">{t(WELCOME)}</p>}
+          {lines.length + unsent.length === 0 && !trip.busy && !form && !list && ideas && (
+            <Button variant="outline" onClick={ideas.onOpen}>
+              <Sparkles aria-hidden />
+              {t("Discover and surprise me")}
+            </Button>
+          )}
           {trip.research?.status === "searching" && <ResearchTasks research={trip.research} />}
           <ol className="grid w-full gap-2 text-center" aria-live="polite" aria-label="Last messages">
             {lines.map((message, index) =>
@@ -119,7 +128,7 @@ export function VoiceMode({ conversationId, trip, onSend, onChoose, onSearch, on
         {form && <div className="pt-4">{form}</div>}
         {list && (
           <div className="pt-4">
-            <ShownList trip={trip} onChoose={onChoose} onPlanner={onPlanner} onPlace={onPlace} onView={onView} dates={dates} next={view} />
+            <ShownList trip={trip} onChoose={onChoose} onPlanner={onPlanner} onPlace={onPlace} onView={onView} dates={dates} ideas={ideas} next={view} />
           </div>
         )}
       </div>

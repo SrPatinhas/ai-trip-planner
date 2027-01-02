@@ -1,5 +1,6 @@
 import { type Booking, isHeld } from "../domain/booking";
 import type { DateResearch } from "../domain/date-research";
+import type { Discovery } from "../domain/discovery";
 import type { AddedExperience, Experience, Visit } from "../domain/experiences";
 import type { FlightOffer } from "../domain/flights";
 import { arrange, defaultView, type ListName, type ListView } from "../domain/list-view";
@@ -136,6 +137,10 @@ export interface TripState {
   details: TripDetails;
   /** True while the chat shows the trip as a form to fill in. */
   filling?: boolean;
+  /** True while the chat asks what the user knows already, to surprise them with the rest. */
+  discovering?: boolean;
+  /** Ideas for a trip, before one of them becomes its place and dates. */
+  discovery?: Discovery | null;
   /** The places after the first destination, in the order of the trip. Every date option has the same ones. */
   stops: Stop[];
   flights: Choice<FlightOffer>;
@@ -262,13 +267,14 @@ export const shownStays = ({ stays, views }: Pick<TripState, "stays" | "views">)
 
 /** The list that the chat shows, which is what "the second one" is about. */
 export const shownList = (
-  trip: WithStays & Pick<TripState, "flights" | "comparing" | "alternatives"> & Partial<Pick<TripState, "research" | "details" | "placeQuestion">>,
-): "places" | "research" | "dates" | "flights" | "stays" | null =>
-  trip.details && openPlace({ ...trip, details: trip.details })?.options.length ? "places" : trip.research?.status === "ready" ? "research" : (trip.comparing && trip.alternatives.length > 0 ? "dates" : openList(trip));
+  trip: WithStays & Pick<TripState, "flights" | "comparing" | "alternatives"> & Partial<Pick<TripState, "research" | "details" | "placeQuestion" | "discovery">>,
+): "ideas" | "places" | "research" | "dates" | "flights" | "stays" | null =>
+  trip.discovery?.status === "ready" ? "ideas" : trip.details && openPlace({ ...trip, details: trip.details })?.options.length ? "places" : trip.research?.status === "ready" ? "research" : (trip.comparing && trip.alternatives.length > 0 ? "dates" : openList(trip));
 
 /** Names what is in that list, so that a choice from an older one is not mixed up. */
 export function shownListId(trip: TripState): string | null {
   const list = shownList(trip);
+  if (list === "ideas") return trip.discovery!.id;
   if (list === "places") return trip.placeQuestion!.id;
   if (list === "research") return trip.research!.id;
   if (list === "dates") return [trip.option, ...trip.alternatives].map(({ id }) => id).toSorted().join();

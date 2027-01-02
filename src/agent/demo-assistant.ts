@@ -2,6 +2,7 @@ import type { AskedDates } from "../domain/date-research";
 import { namesOtherCurrency } from "../domain/amounts";
 import { ANYWHERE, type DetailChanges, STAY_TYPES } from "../domain/trip";
 import { simple } from "../domain/cities";
+import { asksForSurprise } from "../domain/discovery";
 import type { Assistant, Reading, ReadingContext, TripRequest, ViewRequest } from "./assistant";
 import { samePlace, type StopRequest } from "../domain/stops";
 import type { DateRequest } from "./date-options";
@@ -33,6 +34,8 @@ export class DemoAssistant implements Assistant {
       const reading = asksForForm(withoutForm) ? onlyChanges({}) : await this.read(withoutForm, context);
       return { ...reading, request: { action: "form" } };
     }
+
+    if (asksForSurprise(typed)) return { ...onlyChanges({}), request: { action: "discover" } };
 
     const watch = readWatch(message);
     if (watch) return { changes: {}, pick: null, ...watch };

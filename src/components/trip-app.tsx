@@ -22,6 +22,7 @@ import { ActivityLog } from "./activity-log";
 import { BookedTrip } from "./booked-trip";
 import { BookingPanel } from "./booking-panel";
 import { Chat } from "./chat";
+import { DiscoverForm } from "./chat/discover-form";
 import { TripForm } from "./chat/trip-form";
 import { type DateDraft, type DateActions, DateOptions } from "./date-options";
 import { DeleteTrip } from "./delete-trip";
@@ -233,6 +234,8 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
 
   const showForm = (open: boolean) => run(() => agent.stub.showForm(open));
 
+  const showDiscovery = (open: boolean) => run(() => agent.stub.showDiscovery(open));
+
   const cancelItem = (approvalId: string) => attempt(() => agent.stub.cancelItem(approvalId));
 
   /** `released` names the bookings that the user chose to leave behind. */
@@ -361,7 +364,14 @@ export function TripApp({ id, owner, saved: listSaved, moved, summary, onDescrib
             onPlanner: openPlanner,
             dates,
             onView,
-            form: trip.filling && (
+            ideas: {
+              onOpen: () => void showDiscovery(true),
+              onTake: (discovery: string, idea: string | null) => attempt(() => agent.stub.takeIdea(discovery, idea)),
+              onOthers: (discovery: string) => attempt(() => agent.stub.discoverOthers(discovery)),
+            },
+            form: trip.discovering ? (
+              <DiscoverForm trip={trip} onDiscover={(asked) => attempt(() => agent.stub.discover(asked))} onClose={() => showDiscovery(false)} />
+            ) : trip.filling && (
               <TripForm
                 trip={trip}
                 edits={edits}

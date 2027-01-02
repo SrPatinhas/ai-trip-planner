@@ -17,8 +17,10 @@ const say = (label: string, text: string): QuickAction => ({ kind: "say", label,
 const search = (label: string, part: keyof Searches): QuickAction => ({ kind: "search", label, part });
 
 /** What fits the trip right now, three at most. */
-export function quickActions(trip: WithStays & Pick<TripState, "details" | "flights" | "booking" | "comparing" | "alternatives"> & Partial<Pick<TripState, "research" | "placeQuestion">>): QuickAction[] {
+export function quickActions(trip: WithStays & Pick<TripState, "details" | "flights" | "booking" | "comparing" | "alternatives"> & Partial<Pick<TripState, "research" | "placeQuestion" | "discovery">>): QuickAction[] {
   const { tab, action } = stageOf(trip);
+  // The ideas have their own buttons.
+  if (trip.discovery?.status === "ready") return [];
   const status = trip.research?.status;
   if (status === "stopped") return [say("Compare the dates again", "Compare the dates again."), say("Don't compare", "Don't compare the dates.")];
   if (status === "ready") return [say("Close the comparison", "Close the comparison.")];

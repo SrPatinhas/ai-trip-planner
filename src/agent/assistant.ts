@@ -36,7 +36,7 @@ export interface Reading {
   answer: string | null;
 }
 
-export const REQUESTS = ["cheaper", "change", "about", "costs", "find-experiences", "add-experience", "remove-experience", "form"] as const;
+export const REQUESTS = ["cheaper", "change", "about", "costs", "find-experiences", "add-experience", "remove-experience", "form", "discover"] as const;
 
 /** Something to do with the trip as it is, without naming its details again. Code decides whether and how. */
 export interface TripRequest {

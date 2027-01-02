@@ -96,9 +96,9 @@ export interface DateResearch {
 
 export const noTask: SearchTask = { status: "waiting", prices: [], problem: null };
 
-const MONTH = /^\d{4}-(?:0[1-9]|1[0-2])$/;
+export const MONTH = /^\d{4}-(?:0[1-9]|1[0-2])$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
-const isDay = (value: unknown): value is string =>
+export const isDay = (value: unknown): value is string =>
   typeof value === "string" && DAY.test(value) && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
 
 const monthName = new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
@@ -124,7 +124,7 @@ export function readWishes(options: AskedDates[], today: string): { wishes: Date
 }
 
 /** The Tuesdays and Fridays of a month that are still to come. */
-function departuresIn(month: string, today: string): string[] {
+export function departuresIn(month: string, today: string): string[] {
   const days: string[] = [];
   for (let day = `${month}-01`; day.startsWith(month); day = addDays(day, 1)) {
     if (day > today && [2, 5].includes(new Date(`${day}T00:00:00Z`).getUTCDay())) days.push(day);

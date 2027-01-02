@@ -7,7 +7,7 @@ What each service does, how to set it up and which variables it needs. Checked o
 | Service | Used for | Variables | Needed from | Cost |
 |---|---|---|---|---|
 | [Cloudflare](#1-cloudflare-account-and-workers-ai) | Hosting, agent, LLM, voice | None locally | PR 2 | Free daily allowance |
-| [Cloudflare Web Search](#2-cloudflare-web-search) | Airport transport | None | PR 4 | Prepaid credits, from $0.25 per 1,000 searches |
+| [Cloudflare Web Search](#2-cloudflare-web-search) | Airport transport, and ideas for "Surprise me" | None | PR 4 | Prepaid credits, from $0.25 per 1,000 searches |
 | [Duffel](#3-duffel-flights) | Flight search and test bookings | `DUFFEL_ACCESS_TOKEN` | PR 3 | Free in test mode |
 | [LiteAPI](#4-liteapi-stays) | Stay search and test bookings | `LITEAPI_KEY` | PR 4 | Free in sandbox |
 | [SerpApi](#5-serpapi-live-flight-prices) | Live prices for price watches | `SERPAPI_API_KEY` | PR 7 | Free for 250 searches a month |
@@ -16,6 +16,7 @@ What each service does, how to set it up and which variables it needs. Checked o
 | [OpenStreetMap](#7-wikipedia-destination-photos) | The map of places to choose from, and of the trip | None | E4, E7 | Free for light use, no account |
 | [Viator](#8-viator-experiences) | Things to do | `VIATOR_API_KEY`, `EXPERIENCES` | R6 | Free affiliate account |
 | [Frankfurter](#9-frankfurter-exchange-rates) | Prices in another currency | None | E10 | Free, no account |
+| [Open-Meteo](#10-open-meteo-past-weather) | The usual weather of an idea | None | E13 | Free for non-commercial use, no account |
 
 ## Without any account
 
@@ -75,7 +76,7 @@ Runs the app, the agent, the LLM and voice. Workers AI is connected through a bi
 
 ## 2. Cloudflare Web Search
 
-Finds airport transport options. It uses the same `AI` binding, so it needs no variable, but it does need prepaid credits.
+Finds airport transport options, and pages for "Discover and surprise me". It uses the same `AI` binding, so it needs no variable, but it does need prepaid credits.
 
 1. In the Cloudflare dashboard, open **AI Gateway**.
 2. Check that a gateway named `default` exists. Create it if it does not.
@@ -84,6 +85,8 @@ Finds airport transport options. It uses the same `AI` binding, so it needs no v
 5. Leave automatic top-up off, so spending cannot go past what you loaded.
 
 The search text includes where the user leaves for the airport from. The app asks for an area or station, and refuses text that looks like a street address with a number or a postcode. A search stops after 15 seconds, or when the user clears the trip.
+
+**Ideas for a trip** take two searches each. They contain only the place, or the month and the mood, and nothing about the user. Without credits, without an answer or without results, the ideas come from [Wikivoyage](https://en.wikivoyage.org) instead, which is free. Airport transport has no such replacement and then says that credits are needed. On 2 January 2027 the account had none.
 
 The default search provider, Ceramic, costs $0.25 per 1,000 searches. Local development uses the same credits.
 
@@ -279,6 +282,19 @@ A working key returns a list of places.
 - In demo mode the rates are invented and nothing is asked.
 
 Documentation: <https://frankfurter.dev/>
+
+## 10. Open-Meteo (past weather)
+
+**For:** how warm and how wet a place usually is in a month, on the cards of "Discover and surprise me". Needs no key and no account.
+
+- The Worker asks `https://archive-api.open-meteo.com/v1/archive` for the last three full years at a position rounded to about 10 km. Nothing about the user is sent, and the page itself never asks.
+- The numbers are averages from a weather model. They are no forecast, and can differ from a weather station.
+- **Free for non-commercial use only,** up to 10,000 requests a day. A long period counts as several. A commercial version needs a paid plan, and past weather is only in the larger one.
+- The licence is CC BY 4.0, so the cards name Open-Meteo with a link.
+- Cloudflare keeps an answer for 30 days. Without one, a card has no weather.
+- In demo mode the weather is invented and nothing is asked.
+
+Documentation: <https://open-meteo.com/en/docs/historical-weather-api>
 
 ## Setup checklist
 

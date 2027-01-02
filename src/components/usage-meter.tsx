@@ -14,7 +14,7 @@ const FEW_MESSAGES = 10;
 /** How often the numbers are read during a call, which uses the AI all the time. */
 const CALL_REFRESH_MS = 20_000;
 
-const SHOWN = ["messages", "translations", "calls", "flights", "stays", "comparisons", "experiences", "transport", "places", "prices", "manualPrices", "bookings"] as const satisfies Limited[];
+const SHOWN = ["messages", "translations", "calls", "flights", "stays", "comparisons", "discoveries", "experiences", "transport", "places", "prices", "manualPrices", "bookings"] as const satisfies Limited[];
 
 const number = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 0 });
 const time = new Intl.DateTimeFormat("en-GB", { timeStyle: "short" });

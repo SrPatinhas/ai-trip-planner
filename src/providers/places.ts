@@ -34,9 +34,9 @@ export function placeProvider(env: Env): PlaceProvider {
 
 const WIKIPEDIA = "https://en.wikipedia.org/w/api.php";
 /** A travel guide by the same people, with a page for most places that travellers go to. */
-const WIKIVOYAGE = "https://en.wikivoyage.org/w/api.php";
+export const WIKIVOYAGE = "https://en.wikivoyage.org/w/api.php";
 /** Wikimedia asks every program to name itself. */
-const HEADERS = { "User-Agent": "trip-planner-demo/1.0" };
+export const HEADERS = { "User-Agent": "trip-planner-demo/1.0" };
 const DAY = 86_400;
 const TIMEOUT_MS = 8_000;
 /** Wide enough for the planner on a sharp screen. */
@@ -46,7 +46,7 @@ const CARD_PHOTO_WIDTH = 500;
 /** Wikimedia refuses programs that ask a lot at once, so these requests go one after another. */
 const PAUSE_MS = 500;
 /** The waits before each new try when it is too busy. The user waits for the first kind, and the second is in the background. */
-const SHORT_WAITS_MS = [1_000, 2_500];
+export const SHORT_WAITS_MS = [1_000, 2_500];
 const LONG_WAITS_MS = [5_000, 15_000, 30_000];
 const MAX_SIGHTS = 5;
 /** The most that one question about files can name. */
@@ -401,7 +401,7 @@ const wait = (ms: number, signal?: AbortSignal): Promise<void> =>
   });
 
 /** Tries again after each of these waits while the service is too busy. */
-async function patiently<T>(ask: () => Promise<T>, waits: number[], signal?: AbortSignal): Promise<T> {
+export async function patiently<T>(ask: () => Promise<T>, waits: number[], signal?: AbortSignal): Promise<T> {
   for (const ms of waits) {
     try {
       return await ask();

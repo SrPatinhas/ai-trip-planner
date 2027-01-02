@@ -16,6 +16,8 @@ A trip planner that a person can talk or type to. It finds the parts of a trip, 
 6. **Booking.** For each item, the app rechecks the price, asks for approval, then books it.
 7. **Price watch.** The user picks a schedule and target price, and gets a notification when the price drops.
 
+**Without a place or dates,** "Discover and surprise me" comes first. It asks what is known already (a place, a month or a day), how long, from where and for how many, and for a mood when the place is open. Choosing one of its three ideas fills in the trip, and step 1 goes on with what is missing.
+
 ## Architecture
 
 ```mermaid
@@ -71,6 +73,8 @@ If someone types such details in the chat, the agent removes contacts, document 
 | Transport as links | The transfer APIs reviewed mostly need a partner agreement | Not booked inside the app |
 | Agent storage instead of browser only | Scheduled checks need data on the server | Some trip data leaves the browser |
 | Separate demo mode | Anyone can try the flow, and tests can run, without accounts | Stand-ins to maintain for each service |
+| Ideas are written by the LLM from web pages, and checked by code | Only the LLM can turn pages into a reason to go | Its texts can be wrong, so the cards say who wrote them and link the pages. Code finds the place, the weather, the dates and the price, and drops every sentence with a number, price or link |
+| Wikivoyage when the web search has no credits | The feature works for free | Fewer pages than the whole web, and no news |
 | English voice first | Keeps the first version small | Other languages came with E12 |
 
 The interface must label test flights and live prices clearly, because they come from different sources.
@@ -134,6 +138,7 @@ A new interface in the Coastal Blue style, with several conversations, date alte
 | E10. Currency | A currency in Settings to show prices in | Approvals always show the provider's own price, and a converted one is marked | Exchange rates |
 | E11. Language | A language in Settings to write in: Portuguese, Spanish, French, German or Italian | Every number in an answer survives the translation, or the answer stays in English | None new |
 | E12. Calls in that language | The same language in voice calls | A call is understood and answered in the chosen language | None new |
+| E13. Discover and surprise me | A new way to start: from a place, a month or a day, three ideas on cards with the best season or another place, what to do there, the weather, sources and a flight price | Nothing of the trip changes before one is chosen, and no price comes from the LLM or a web page | Weather history, and optional credits for the web search |
 
 ## Risks
 

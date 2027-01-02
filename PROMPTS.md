@@ -3131,3 +3131,19 @@ Part of E8, this pull request: deleting stays in its popup, and a new chat opens
 **Outcome**
 
 Fixes in #37 to #41, each in the pull request that it belongs to. In E8, this pull request: a deletion no longer waits without end for another tab, and a failed one never leaves more chats than the limit.
+
+## 051: Discover and surprise me
+
+- **Date:** 2027-01-01
+- **Tool:** Claude Code (Claude Opus 5.6)
+
+**Prompt**
+
+> I want to have a new way of starting a chat, because, right now, we say a place and dates, and awe book a trip. But, before the trip, we want to do a small discovery. We know a location or a date, and the number of days, but we want to "surprise" the rest or get the best season to go, so, we will add a "discover and surprise me". This will then search the web for the best
+>   seasons for a place and what to do in those seasons, or a new place to go to, just to be different.
+
+Answers to the questions about it: "Three ideas on cards (Recommended)", "A flight price on each card" and "Ask me each time" (the mood).
+
+**Outcome**
+
+E13, this pull request.
