@@ -27,6 +27,7 @@
     "@cloudflare/vite-plugin": "2.2.3",
     "@cloudflare/vitest-plugin": "1.13.2",
     "@cloudflare/workers-types": "5.20261217.1",
+    "@playwright/test": "1.66.1",
     "@tailwindcss/vite": "4.3.5",
     "@testing-library/react": "16.3.3",
     "@testing-library/user-event": "14.6.15",
@@ -57,6 +58,7 @@
     "types": "cf workers types",
     "typecheck": "npm run types && tsc",
     "test": "vitest run",
+    "test:browser": "playwright test",
     "eval": "vitest run --mode eval --config vitest.eval.config.ts"
   }
 }

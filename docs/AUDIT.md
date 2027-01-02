@@ -30,7 +30,7 @@ The report below describes commit 2391c07 and is kept as it was written, so its 
 | F-23 | A call that drops can go on for a minute without counting again. Voice connects at the first call | Reconnecting before the server notices the break is still refused |
 | F-24, F-25, F-28, F-30, F-32 | Deadline shown, errors logged without personal data, local dates, no approval while offline, label and unused packages | |
 | F-29 | A slow first connection is explained, with a retry. A page that breaks says so | A check of the saved version |
-| F-31 | Basic security headers | A full content security policy, and comparing LiteAPI's confirmed price |
+| F-31 | Security headers, with a content security policy that only runs our own scripts | Comparing LiteAPI's confirmed price |
 | F-26, F-27, P-1 to P-4 | | Phase 2, or a decision first |
 
 ## Summary
