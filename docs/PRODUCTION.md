@@ -73,6 +73,7 @@ Checked on 2 January 2027, on the code of steps R0 to E13.
 - "Delete all my data" counts the trips when it asks. A trip that another tab starts in an empty chat before you confirm is deleted too.
 - The first load is about 1 MB of server code and one 86 KB file for the page, compressed. Fast enough today.
 - `src/agent/trip-agent.ts` has 3,130 lines. It is well tested but slow to change. Split it before the next large feature.
+- Three tests load the whole page. With an empty build cache, they can take longer than their limit of 60 seconds on a slow computer, and pass when run again. It happened twice during this check, and not on GitHub.
 - The security headers limit framing, but not yet which scripts may run.
 - Automatic reviews by CodeRabbit are at the end of their trial, so the last pull requests may get none.
 
