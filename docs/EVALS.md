@@ -30,10 +30,11 @@ A run takes two to three minutes.
 | 1 Jan 2027, first run | `llama-3.3-70b-instruct-fp8-fast` | 13 of 14 | None that were checked. But a reply said that Siena was removed, and it was not |
 | 1 Jan 2027, after the fix | The same | 16 of 16 | None |
 | 1 Jan 2027, again | The same | 15 of 16 | None |
+| 2 Jan 2027, stopped early | The same | 11 of the 11 that ran | None. 13 more could not run, because the Cloudflare login ended |
 
 **First run:** for "let's skip Siena", the LLM wrote "I removed Siena from your trip" and did not ask for the removal. Four more tries gave the same. Since then, an answer is only shown when the user asked something and when it claims no change. The prompt has more examples, and code also recognises plain sentences such as "skip Siena".
 
-**Last run:** the LLM wrote "Cais do Sodre" without its accent, which the comparison counts as misread. Six more tries had the accent. The test was not loosened at that time. Since then, a missing accent counts as correct, because the place is understood and the search finds it.
+**Third run:** the LLM wrote "Cais do Sodre" without its accent, which the comparison counts as misread. Six more tries had the accent. The test was not loosened at that time. Since then, a missing accent counts as correct, because the place is understood and the search finds it.
 
 **Comparing dates:** two more trips can't decide between two months or two dates. Once, the LLM left the comparison out of its answer. Code now recognises plain sentences such as "May or June?" too, and four more tries were right. All trips have not run together with the real LLM yet.
 

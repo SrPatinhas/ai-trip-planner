@@ -13,7 +13,7 @@ Checked on 2 January 2027, on the code of steps R0 to E13.
 
 1. **Turn on the Workers Paid plan, or accept that the chat can stop.** Development, `npm run eval` and the public site share the same 10,000 free Neurons a day. They were used up on 2 January, so the public chat could not answer either. Filling in the form still works.
 2. **Load a few AI Gateway credits.** Without them, airport transport can't be searched, and ideas for "Surprise me" only come from Wikivoyage.
-3. **Run `npm run eval`** once the AI answers again. All trips have never run together, and nobody has seen ideas from the real LLM yet.
+3. **Run `npx cf login` and `npm run eval`** for the 13 tests that are left. All trips have never run together, and nobody has seen ideas from the real LLM yet.
 4. **Protect `main` on GitHub.** Every merge goes live, and today a pull request can be merged while its checks fail.
 5. **Try the four things that need a person:** a sandbox booking with its cancellation, a real voice call in English and in Portuguese, the calendar file, and the public site on a phone.
 
@@ -29,7 +29,7 @@ Checked on 2 January 2027, on the code of steps R0 to E13.
 | Booking in the demo | Three items approved and booked on a computer and a phone screen: no console errors, no sideways scroll, readable contrast |
 | Two tabs, blocked browser storage | Work, apart from the first known limit below |
 | Surprise me in the demo | Works on both screen sizes. Open-Meteo and Wikivoyage were also asked for real |
-| The real LLM | **Not checked:** the allowance was used up |
+| The real LLM | **Partly:** 11 of 24 tests ran and passed. The Cloudflare login ended before the other 13, among them the ideas for "Surprise me" |
 | Viator, notifications, a screen reader | **Not checked** this time |
 
 ## What this phase added
